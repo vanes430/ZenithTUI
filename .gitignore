@@ -1,0 +1,24 @@
+# Runtime data (WhatsApp DB, chat history, memory, whitelist, temp media)
+data/
+tmpdump/
+
+# Local HOCON configuration (contains secrets; see config.example.conf)
+config.conf
+
+# Local helper scripts containing secrets
+scripts/opus_plan_run.py
+
+# Built binaries
+/zenith
+/zenith.exe
+
+# Temp / cache / log files
+*.tmp
+*.log
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local agent skills
+.agents/
+skills-lock.json

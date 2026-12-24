@@ -1,0 +1,263 @@
+// zenith-tui: WhatsApp AI bot with a Bubble Tea v2 monitoring dashboard.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"zenith-tui/internal/ai"
+	"zenith-tui/internal/config"
+	"zenith-tui/internal/history"
+	"zenith-tui/internal/prompt"
+	"zenith-tui/internal/tui"
+	"zenith-tui/internal/wa"
+)
+
+func main() {
+	configPath := flag.String("config", "config.conf", "path to HOCON config file")
+	flag.Parse()
+
+	if err := run(*configPath); err != nil {
+		fmt.Fprintf(os.Stderr, "zenith-tui: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// loadOptionalPrompt loads a mini-agent prompt file, returning an empty string
+// when the file does not exist so the built-in default prompt is used.
+func loadOptionalPrompt(path string) (string, error) {
+	p, err := prompt.LoadSystem(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		return "", err
+	}
+	return p, nil
+}
+
+// isDeepSeekPeakTime reports whether t falls in the DeepSeek peak window.
+// Peak: 00:30-16:30 UTC (07:30-23:30 WIB); Off-peak: 16:30-00:30 UTC
+// (23:30-07:30 WIB).
+func isDeepSeekPeakTime(t time.Time) bool {
+	u := t.UTC()
+	mins := u.Hour()*60 + u.Minute()
+	return mins >= 30 && mins < 16*60+30
+}
+
+// selectCommandCodeModel picks the model for the current peak/off-peak
+// window, falling back to cfg.Model when the window-specific model is unset.
+func selectCommandCodeModel(cfg config.CommandCode, now time.Time) (model, reasoningEffort, window string) {
+	if isDeepSeekPeakTime(now) {
+		model = cfg.ModelPeakTime
+		window = "peak"
+	} else {
+		model = cfg.ModelOffPeak
+		window = "off-peak"
+	}
+	if model == "" {
+		model = cfg.Model
+	}
+	reasoningEffort = cfg.ReasoningEffort
+	if reasoningEffort == "off" && strings.Contains(strings.ToLower(model), "muse-ember") {
+		// meta/muse-ember-1.1 rejects reasoning_effort "off" with HTTP 400.
+		reasoningEffort = "low"
+	}
+	return model, reasoningEffort, window
+}
+
+func run(configPath string) error {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return err
+	}
+
+	systemPrompt, err := prompt.LoadSystem(cfg.Prompt.SystemFile)
+	if err != nil {
+		return err
+	}
+
+	hist := history.NewStore(cfg.History.Dir, cfg.History.MaxMessages)
+
+	apiKey := cfg.OpenAI.APIKey
+	baseURL := cfg.OpenAI.BaseURL
+	modelName := cfg.OpenAI.Model
+	reasoningEffort := cfg.OpenAI.ReasoningEffort
+	var commandCodeWindow string
+	if cfg.CommandCode.Enabled {
+		apiKey = cfg.CommandCode.APIKey
+		baseURL = cfg.CommandCode.BaseURL
+		modelName, reasoningEffort, commandCodeWindow = selectCommandCodeModel(cfg.CommandCode, time.Now())
+	}
+
+	events := tui.NewEventChannel(256)
+	if cfg.CommandCode.Enabled {
+		events.Emit(tui.LogEvent{
+			Level:   "info",
+			Message: fmt.Sprintf("command_code: %s mode -> model=%s effort=%s", commandCodeWindow, modelName, reasoningEffort),
+			At:      time.Now(),
+		})
+	}
+	aiClient := ai.NewClient(
+		apiKey,
+		baseURL,
+		modelName,
+		systemPrompt,
+		cfg.OpenAI.PromptCacheKeyPrefix,
+		cfg.OpenAI.MaxTokens,
+		reasoningEffort,
+	)
+	promptsDir := filepath.Dir(cfg.Prompt.SystemFile)
+	compactPrompt, err := loadOptionalPrompt(filepath.Join(promptsDir, "compact.md"))
+	if err != nil {
+		return err
+	}
+	searchCleanerPrompt, err := loadOptionalPrompt(filepath.Join(promptsDir, "search_cleaner.md"))
+	if err != nil {
+		return err
+	}
+	fetchCleanerPrompt, err := loadOptionalPrompt(filepath.Join(promptsDir, "fetch_cleaner.md"))
+	if err != nil {
+		return err
+	}
+	hotSystem := prompt.NewHotPrompt(cfg.Prompt.SystemFile, systemPrompt)
+	hotCompact := prompt.NewHotPrompt(filepath.Join(promptsDir, "compact.md"), compactPrompt)
+	hotSearchCleaner := prompt.NewHotPrompt(filepath.Join(promptsDir, "search_cleaner.md"), searchCleanerPrompt)
+	hotFetchCleaner := prompt.NewHotPrompt(filepath.Join(promptsDir, "fetch_cleaner.md"), fetchCleanerPrompt)
+	aiClient.SetSystemPromptGetter(hotSystem.Get)
+	aiClient.SetMiniPrompts(compactPrompt, searchCleanerPrompt, fetchCleanerPrompt)
+	aiClient.SetMiniPromptGetters(hotCompact.Get, hotSearchCleaner.Get, hotFetchCleaner.Get)
+	if cfg.Search.URL != "" {
+		aiClient.RegisterTool(ai.NewBrowserSearchTool(cfg.Search.URL, cfg.Search.APIKey, cfg.Search.Model, aiClient.SummarizeSearch))
+	}
+	if cfg.Tinyfish.APIKey != "" {
+		aiClient.RegisterTool(ai.NewBrowserFetchTool(cfg.Tinyfish.APIKey, aiClient.SummarizeFetch))
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	waClient, err := wa.NewClient(ctx, cfg.WhatsApp.DBPath, cfg.WhatsApp.DebounceMS, aiClient, hist, events)
+	if err != nil {
+		return err
+	}
+	if err := waClient.SetWhitelistPath("data/whitelist.json"); err != nil {
+		return err
+	}
+	waClient.SetCompaction(cfg.History.CompactThresholdTokens, cfg.History.CompactKeepTokens)
+	if cfg.Media.BaseURL != "" && cfg.Media.Model != "" {
+		mediaPrompt, err := loadOptionalPrompt(filepath.Join(promptsDir, "media_analyzer.md"))
+		if err != nil {
+			return err
+		}
+		mediaClient := ai.NewMediaClient(cfg.Media.APIKey, cfg.Media.BaseURL, cfg.Media.Model, mediaPrompt)
+		hotMedia := prompt.NewHotPrompt(filepath.Join(promptsDir, "media_analyzer.md"), mediaPrompt)
+		mediaClient.SetSystemPromptGetter(hotMedia.Get)
+		aiClient.RegisterTool(ai.NewImageVisionTool(mediaClient))
+	}
+
+	// WhatsApp client runs in the background; the TUI owns the terminal.
+	waErr := make(chan error, 1)
+	go func() { waErr <- waClient.Run(ctx) }()
+
+	model := tui.NewModel(events, cfg.TUI.MaxLogs)
+	model.SetConfigPath(configPath)
+	model.SetPromptsDir(promptsDir)
+	model.SetQRSize(cfg.WhatsApp.QRSize)
+	model.SetReconnectHandler(waClient.Reconnect)
+	model.SetDisconnectHandler(waClient.Disconnect)
+	model.SetSessionsHandler(func() (string, error) {
+		sessions, err := hist.ListSessions()
+		if err != nil {
+			return "", err
+		}
+		if len(sessions) == 0 {
+			return "no active history sessions", nil
+		}
+		var b strings.Builder
+		b.WriteString(fmt.Sprintf("active sessions (%d):", len(sessions)))
+		for _, s := range sessions {
+			b.WriteString(fmt.Sprintf("\n%s — %d messages — updated %s", s.UserID, s.Messages, s.UpdatedAt.Format("2006-01-02 15:04:05")))
+		}
+		return b.String(), nil
+	})
+	model.SetResetHandler(func(target string) (string, error) {
+		if strings.EqualFold(strings.TrimSpace(target), "all") {
+			n, err := hist.ResetAll()
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("reset all: removed %d session(s)", n), nil
+		}
+		if err := hist.Reset(target); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("reset %s: history cleared", target), nil
+	})
+	model.SetCompactHandler(func(target string) (string, error) {
+		return waClient.CompactUser(ctx, target)
+	})
+	model.SetManageDataHandler(func() ([]tui.ManageUserItem, []tui.ManageGroupItem, error) {
+		sessions, err := hist.ListSessions()
+		if err != nil {
+			return nil, nil, err
+		}
+		users := make([]tui.ManageUserItem, 0, len(sessions))
+		for _, s := range sessions {
+			memory, err := hist.LoadMemory(s.UserID)
+			if err != nil {
+				return nil, nil, err
+			}
+			users = append(users, tui.ManageUserItem{
+				UserID:    s.UserID,
+				Messages:  s.Messages,
+				HasMemory: strings.TrimSpace(memory) != "",
+				UpdatedAt: s.UpdatedAt.Format("2006-01-02 15:04:05"),
+			})
+		}
+		groups, err := waClient.ListGroups(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		groupItems := make([]tui.ManageGroupItem, 0, len(groups))
+		for _, g := range groups {
+			groupItems = append(groupItems, tui.ManageGroupItem{
+				JID:      g.JID,
+				Name:     g.Name,
+				Unlocked: g.Unlocked,
+			})
+		}
+		return users, groupItems, nil
+	})
+	model.SetToggleGroupHandler(waClient.ToggleGroupLock)
+	program := tea.NewProgram(model)
+	finalModel, runErr := program.Run()
+	stop() // cancel WA context on exit
+
+	select {
+	case err := <-waErr:
+		if err != nil {
+			return fmt.Errorf("whatsapp: %w", err)
+		}
+	default:
+	}
+	if runErr != nil {
+		return fmt.Errorf("tui: %w", runErr)
+	}
+
+	// Exit-code contract with start.sh: 42 = restart the process.
+	if fm, ok := finalModel.(tui.Model); ok && fm.ExitAction() == tui.ExitRestart {
+		os.Exit(42)
+	}
+	return nil
+}

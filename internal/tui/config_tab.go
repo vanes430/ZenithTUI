@@ -1,0 +1,674 @@
+package tui
+
+import (
+	"fmt"
+	"image/color"
+	"reflect"
+	"strconv"
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"zenith-tui/internal/config"
+)
+
+// configFieldDef describes one editable Config form field.
+type configFieldDef struct {
+	section string
+	key     string
+	isInt   bool
+	isBool  bool
+}
+
+// configField is an editable form field with its current value.
+type configField struct {
+	configFieldDef
+	value string
+}
+
+// configFieldDefs is derived by reflection from config.Config so the form
+// stays in sync whenever exported struct fields are added or removed.
+var configFieldDefs = buildConfigFieldDefs()
+
+// buildConfigFieldDefs walks config.Config: each exported struct field is a
+// section, and its exported string, int, and bool fields are the editable
+// keys. Go CamelCase names become snake_case HOCON names.
+func buildConfigFieldDefs() []configFieldDef {
+	t := reflect.TypeOf(config.Config{})
+	defs := make([]configFieldDef, 0, 32)
+	for i := range t.NumField() {
+		section := t.Field(i)
+		if !section.IsExported() || section.Type.Kind() != reflect.Struct {
+			continue
+		}
+		sectionName := camelToSnake(section.Name)
+		for j := range section.Type.NumField() {
+			key := section.Type.Field(j)
+			if !key.IsExported() {
+				continue
+			}
+			def := configFieldDef{section: sectionName, key: camelToSnake(key.Name)}
+			switch key.Type.Kind() {
+			case reflect.String:
+			case reflect.Int:
+				def.isInt = true
+			case reflect.Bool:
+				def.isBool = true
+			default:
+				continue
+			}
+			defs = append(defs, def)
+		}
+	}
+	return defs
+}
+
+// camelToSnake converts a Go CamelCase identifier to snake_case, treating a
+// run of uppercase letters as one acronym (APIKey -> api_key, BaseURL ->
+// base_url, DebounceMS -> debounce_ms, QRSize -> qr_size,
+// CompactThresholdTokens -> compact_threshold_tokens).
+func camelToSnake(s string) string {
+	rs := []rune(s)
+	var b strings.Builder
+	b.Grow(len(s) + 4)
+	for i, r := range rs {
+		if unicode.IsUpper(r) {
+			if i > 0 {
+				prev := rs[i-1]
+				nextLower := i+1 < len(rs) && unicode.IsLower(rs[i+1])
+				if unicode.IsLower(prev) || unicode.IsDigit(prev) ||
+					(unicode.IsUpper(prev) && nextLower) {
+					b.WriteByte('_')
+				}
+			}
+			b.WriteRune(unicode.ToLower(r))
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// Config form row kinds.
+const (
+	configRowBlank = iota
+	configRowSection
+	configRowField
+)
+
+// configRow is one visual row of the Config form: a blank spacer, a section
+// header, or an editable field row.
+type configRow struct {
+	idx      int
+	kind     int
+	section  string
+	fieldIdx int
+}
+
+var configRows = buildConfigRows()
+
+// buildConfigRows assembles the Config form's visual rows, inserting section
+// headers and blank spacers between sections.
+func buildConfigRows() []configRow {
+	rows := make([]configRow, 0, len(configFieldDefs)+9)
+	lastSection := ""
+	for i, def := range configFieldDefs {
+		if def.section != lastSection {
+			if lastSection != "" {
+				rows = append(rows, configRow{idx: len(rows), kind: configRowBlank, fieldIdx: -1})
+			}
+			rows = append(rows, configRow{idx: len(rows), kind: configRowSection, section: def.section, fieldIdx: -1})
+			lastSection = def.section
+		}
+		rows = append(rows, configRow{idx: len(rows), kind: configRowField, section: def.section, fieldIdx: i})
+	}
+	return rows
+}
+
+// fieldsFromConfig converts a loaded Config into editable form fields by
+// walking the struct values with reflection.
+func fieldsFromConfig(c *config.Config) []configField {
+	fields := make([]configField, 0, len(configFieldDefs))
+	if c == nil {
+		return fields
+	}
+	rv := reflect.ValueOf(c).Elem()
+	rt := rv.Type()
+	for i := range rt.NumField() {
+		section := rt.Field(i)
+		if !section.IsExported() || section.Type.Kind() != reflect.Struct {
+			continue
+		}
+		sv := rv.Field(i)
+		sectionName := camelToSnake(section.Name)
+		for j := range section.Type.NumField() {
+			key := section.Type.Field(j)
+			if !key.IsExported() {
+				continue
+			}
+			def := configFieldDef{section: sectionName, key: camelToSnake(key.Name)}
+			fv := sv.Field(j)
+			var value string
+			switch key.Type.Kind() {
+			case reflect.String:
+				value = fv.String()
+			case reflect.Int:
+				def.isInt = true
+				value = strconv.Itoa(int(fv.Int()))
+			case reflect.Bool:
+				def.isBool = true
+				value = strconv.FormatBool(fv.Bool())
+			default:
+				continue
+			}
+			fields = append(fields, configField{configFieldDef: def, value: value})
+		}
+	}
+	return fields
+}
+
+// configFromFields parses the form values into a Config by reflection.
+// Integer and boolean fields are parsed here; validation happens in
+// config.Save.
+func configFromFields(fields []configField) (*config.Config, error) {
+	c := &config.Config{}
+	rv := reflect.ValueOf(c).Elem()
+	for _, f := range fields {
+		v := strings.TrimSpace(f.value)
+		full := f.section + "." + f.key
+		field, ok := configFieldByHOCON(rv, f.section, f.key)
+		if !ok {
+			continue
+		}
+		switch field.Kind() {
+		case reflect.String:
+			field.SetString(v)
+		case reflect.Int:
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return nil, fmt.Errorf("%s: invalid integer %q", full, f.value)
+			}
+			field.SetInt(int64(n))
+		case reflect.Bool:
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return nil, fmt.Errorf("%s: invalid boolean %q", full, f.value)
+			}
+			field.SetBool(b)
+		}
+	}
+	return c, nil
+}
+
+// configFieldByHOCON resolves the settable field addressed by a snake_case
+// section and key pair, reporting false when no matching field exists.
+func configFieldByHOCON(rv reflect.Value, section, key string) (reflect.Value, bool) {
+	rt := rv.Type()
+	for i := range rt.NumField() {
+		sf := rt.Field(i)
+		if !sf.IsExported() || sf.Type.Kind() != reflect.Struct {
+			continue
+		}
+		if camelToSnake(sf.Name) != section {
+			continue
+		}
+		sv := rv.Field(i)
+		st := sv.Type()
+		for j := range st.NumField() {
+			kf := st.Field(j)
+			if !kf.IsExported() || camelToSnake(kf.Name) != key {
+				continue
+			}
+			switch kf.Type.Kind() {
+			case reflect.String, reflect.Int, reflect.Bool:
+				return sv.Field(j), true
+			}
+		}
+	}
+	return reflect.Value{}, false
+}
+
+// loadConfig loads the HOCON config from disk into editable form fields. It
+// is called when the Config tab is opened and when [ ↻ Reload ] is clicked.
+func (m *Model) loadConfig() {
+	m.configScroll = 0
+	m.configFocus = 0
+	m.configLoaded = true
+	m.configDirty = false
+	m.configStatus = ""
+	m.configStatusErr = false
+	if m.configPath == "" {
+		m.configErr = "config path not set"
+		m.configFields = nil
+		return
+	}
+	cfg, err := config.Load(m.configPath)
+	if err != nil {
+		m.configErr = err.Error()
+		m.configFields = nil
+		return
+	}
+	m.configErr = ""
+	m.configFields = fieldsFromConfig(cfg)
+}
+
+// saveConfig parses the form fields, validates, and writes the config file.
+func (m *Model) saveConfig() error {
+	if m.configPath == "" {
+		return fmt.Errorf("config path not set")
+	}
+	cfg, err := configFromFields(m.configFields)
+	if err != nil {
+		return err
+	}
+	if err := config.Save(m.configPath, cfg); err != nil {
+		return err
+	}
+	m.configFields = fieldsFromConfig(cfg)
+	m.configDirty = false
+	return nil
+}
+
+// saveConfigAndReport saves the form and sets the status message. It reports
+// whether the save succeeded.
+func (m *Model) saveConfigAndReport() bool {
+	if err := m.saveConfig(); err != nil {
+		m.configStatus = "✗ " + err.Error()
+		m.configStatusErr = true
+		return false
+	}
+	m.configStatus = "✓ Saved! Click Restart to apply"
+	m.configStatusErr = false
+	return true
+}
+
+// handleConfigKey handles key presses while the Config tab is active. Typing
+// edits the focused field and never reaches the Dashboard console input.
+func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+s":
+		m.saveConfigAndReport()
+		return m, nil
+	case "up", "shift+tab":
+		m.moveConfigFocus(-1)
+		return m, nil
+	case "down", "tab":
+		m.moveConfigFocus(1)
+		return m, nil
+	case "pgup":
+		m.configScroll = clampInt(m.configScroll-m.configPageStep(), 0, m.configScrollLimit())
+		return m, nil
+	case "pgdown":
+		m.configScroll = clampInt(m.configScroll+m.configPageStep(), 0, m.configScrollLimit())
+		return m, nil
+	case "ctrl+u":
+		if m.configFocus >= 0 && m.configFocus < len(m.configFields) {
+			if m.configFields[m.configFocus].value != "" {
+				m.configFields[m.configFocus].value = ""
+				m.configDirty = true
+			}
+		}
+		return m, nil
+	case "backspace":
+		if m.configFocus >= 0 && m.configFocus < len(m.configFields) {
+			f := &m.configFields[m.configFocus]
+			if f.value != "" {
+				r := []rune(f.value)
+				f.value = string(r[:len(r)-1])
+				m.configDirty = true
+			}
+		}
+		return m, nil
+	}
+	if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && msg.Text != "" &&
+		m.configFocus >= 0 && m.configFocus < len(m.configFields) {
+		var b strings.Builder
+		for _, r := range msg.Text {
+			if !unicode.IsControl(r) {
+				b.WriteRune(r)
+			}
+		}
+		if b.Len() > 0 {
+			m.configFields[m.configFocus].value += b.String()
+			m.configDirty = true
+		}
+	}
+	return m, nil
+}
+
+// handleConfigMouse handles left-click releases on the Config tab: the
+// Save/Reload/Save & Restart pills and the editable field rows.
+func (m Model) handleConfigMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	for _, p := range m.configPills() {
+		if msg.Y == p.hit.y && msg.X >= p.hit.x && msg.X < p.hit.x+p.hit.w {
+			switch p.action {
+			case "reload":
+				m.loadConfig()
+			case "save":
+				m.saveConfigAndReport()
+			case "restart":
+				if m.saveConfigAndReport() {
+					return m.exitWith(ExitRestart)
+				}
+			}
+			return m, nil
+		}
+	}
+	px, py, pw, ph := m.configPanelBounds()
+	ix, iy, iw, ih := px+1, py+1, pw-2, ph-2
+	if iw > 0 && ih > 0 && msg.X >= ix && msg.X < ix+iw && msg.Y >= iy && msg.Y < iy+ih {
+		row := m.configScroll + (msg.Y - iy)
+		for _, r := range configRows {
+			if r.idx == row && r.kind == configRowField && r.fieldIdx >= 0 && r.fieldIdx < len(m.configFields) {
+				m.configFocus = r.fieldIdx
+				m.ensureConfigFocusVisible()
+				break
+			}
+		}
+	}
+	return m, nil
+}
+
+// handleConfigWheel scrolls the Config form with the mouse wheel.
+func (m Model) handleConfigWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	if msg.Y < tabH {
+		return m, nil
+	}
+	switch msg.Button {
+	case tea.MouseWheelUp:
+		m.configScroll = clampInt(m.configScroll-3, 0, m.configScrollLimit())
+	case tea.MouseWheelDown:
+		m.configScroll = clampInt(m.configScroll+3, 0, m.configScrollLimit())
+	}
+	return m, nil
+}
+
+// moveConfigFocus moves field focus by delta, wrapping at the ends, and
+// scrolls the form so the focused row stays visible.
+func (m *Model) moveConfigFocus(delta int) {
+	n := len(m.configFields)
+	if n == 0 {
+		return
+	}
+	m.configFocus = (m.configFocus + delta + n) % n
+	m.ensureConfigFocusVisible()
+}
+
+// ensureConfigFocusVisible adjusts configScroll so the focused field row is
+// inside the visible Config content area.
+func (m *Model) ensureConfigFocusVisible() {
+	_, ih := m.configInnerSize()
+	if ih <= 0 {
+		return
+	}
+	row := 0
+	for _, r := range configRows {
+		if r.kind == configRowField && r.fieldIdx == m.configFocus {
+			row = r.idx
+			break
+		}
+	}
+	if row < m.configScroll {
+		m.configScroll = row
+	}
+	if row >= m.configScroll+ih {
+		m.configScroll = row - ih + 1
+	}
+	m.configScroll = clampInt(m.configScroll, 0, max(0, len(configRows)-ih))
+}
+
+// configPanelBounds returns the outer rectangle of the Config panel.
+func (m Model) configPanelBounds() (x, y, w, h int) {
+	w = m.width
+	if w <= 0 {
+		w = 120
+	}
+	h = m.height
+	if h <= 0 {
+		h = 40
+	}
+	h -= tabH
+	if h < 0 {
+		h = 0
+	}
+	return 0, tabH, w, h
+}
+
+// configInnerSize returns the usable Config content width and height.
+func (m Model) configInnerSize() (iw, ih int) {
+	_, _, w, h := m.configPanelBounds()
+	if w < 3 || h < 2 {
+		return 0, 0
+	}
+	return w - 2, h - 2
+}
+
+// configScrollLimit returns the maximum Config scroll offset.
+func (m Model) configScrollLimit() int {
+	_, ih := m.configInnerSize()
+	if ih <= 0 {
+		return 0
+	}
+	return max(0, len(configRows)-ih)
+}
+
+// configPageStep is the number of lines pgup/pgdown scroll the Config panel.
+func (m Model) configPageStep() int {
+	_, ih := m.configInnerSize()
+	step := ih / 2
+	if step < 1 {
+		step = 1
+	}
+	return step
+}
+
+// configPill is one action pill on the Config panel's bottom border.
+type configPill struct {
+	action   string
+	rendered string
+	hit      btnHit
+}
+
+// configPills renders the Save, Reload, and Save & Restart pills right-aligned
+// on the Config panel's bottom border and returns their exact screen hit boxes.
+func (m Model) configPills() []configPill {
+	x, y, w, h := m.configPanelBounds()
+	if w < 2 || h < 2 {
+		return nil
+	}
+	defs := []struct {
+		label  string
+		action string
+		bg     color.Color
+	}{
+		{"[ 💾 Save ]", "save", cEmerald},
+		{"[ ↻ Reload ]", "reload", cCyan},
+		{"[ ↻ Save & Restart ]", "restart", cAmber},
+	}
+	rendered := make([]string, len(defs))
+	total := 0
+	for i, d := range defs {
+		rendered[i] = renderPill(d.bg, cBg, true, d.label)
+		total += lipgloss.Width(rendered[i])
+		if i > 0 {
+			total++
+		}
+	}
+	by := y + h - 1
+	cursor := x + w - 1 - total
+	if cursor < x+1 {
+		cursor = x + 1
+	}
+	var pills []configPill
+	for i, d := range defs {
+		pw := lipgloss.Width(rendered[i])
+		if cursor+pw > x+w-1 {
+			continue
+		}
+		pills = append(pills, configPill{
+			action:   d.action,
+			rendered: rendered[i],
+			hit:      btnHit{x: cursor, y: by, w: pw},
+		})
+		cursor += pw + 1
+	}
+	return pills
+}
+
+// renderConfig draws the full-screen Config panel as an interactive form.
+func (m Model) renderConfig(g *grid, x, y, w, h int) {
+	if w < 2 || h < 2 {
+		return
+	}
+	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Config", cGold, cBg, true)
+	if m.configStatus != "" {
+		style := lipgloss.NewStyle().Foreground(cEmerald).Bold(true)
+		if m.configStatusErr {
+			style = lipgloss.NewStyle().Foreground(cRose).Bold(true)
+		}
+		g.put(x+2, y+h-1, truncateStyled(style.Render(m.configStatus), max(0, w-4)))
+	}
+	for _, p := range m.configPills() {
+		g.put(p.hit.x, p.hit.y, p.rendered)
+	}
+	if iw <= 0 || ih <= 0 {
+		return
+	}
+	if m.configErr != "" {
+		msg := lipgloss.NewStyle().Foreground(cRose).Render("config error: " + sanitizeText(m.configErr))
+		g.put(ix, iy, fitStyled(msg, iw))
+		return
+	}
+	if !m.configLoaded {
+		g.put(ix, iy, fitStyled(dimHint.Render("config not loaded"), iw))
+		return
+	}
+	if len(m.configFields) == 0 {
+		g.put(ix, iy, fitStyled(dimHint.Render("no config fields"), iw))
+		return
+	}
+	scroll := clampInt(m.configScroll, 0, max(0, len(configRows)-ih))
+	labelW := configLabelWidth(iw)
+	for row := range ih {
+		idx := scroll + row
+		if idx >= len(configRows) {
+			break
+		}
+		r := configRows[idx]
+		switch r.kind {
+		case configRowSection:
+			g.put(ix, iy+row, fitStyled(sectionHeader.Render("▸ "+r.section), iw))
+		case configRowField:
+			if r.fieldIdx < len(m.configFields) {
+				g.put(ix, iy+row, fitStyled(m.renderConfigField(r.fieldIdx, labelW, iw), iw))
+			}
+		}
+	}
+}
+
+// configLabelWidth returns the label column width for the Config form.
+func configLabelWidth(iw int) int {
+	maxKey := 0
+	for _, d := range configFieldDefs {
+		if n := lipgloss.Width(d.key); n > maxKey {
+			maxKey = n
+		}
+	}
+	if maxKey > iw/3 {
+		maxKey = iw / 3
+	}
+	if maxKey > iw-8 {
+		maxKey = max(0, iw-8)
+	}
+	if maxKey < 0 {
+		maxKey = 0
+	}
+	return maxKey
+}
+
+// renderConfigField renders one labeled input row. The focused field uses a
+// bright yellow border with a cyan block cursor.
+func (m Model) renderConfigField(fieldIdx, labelW, iw int) string {
+	f := m.configFields[fieldIdx]
+	focused := fieldIdx == m.configFocus
+
+	labelStyle := lipgloss.NewStyle().Foreground(cIndigo)
+	if focused {
+		labelStyle = lipgloss.NewStyle().Foreground(cCyan).Bold(true)
+	}
+	label := fitStyled(labelStyle.Render(truncateStyled(f.key, labelW)), labelW)
+
+	boxW := iw - labelW - 1
+	if boxW < 4 {
+		return label
+	}
+	innerW := boxW - 2
+	bg := cSurface
+	borderStyle := lipgloss.NewStyle().Foreground(cBorder)
+	textStyle := lipgloss.NewStyle().Foreground(cText).Background(bg)
+	if focused {
+		bg = cPillBg
+		borderStyle = lipgloss.NewStyle().Foreground(cGold).Bold(true)
+		textStyle = lipgloss.NewStyle().Foreground(cBright).Background(bg).Bold(true)
+	}
+	bgStyle := lipgloss.NewStyle().Background(bg)
+
+	value := sanitizeConfigLine(f.value)
+	var content string
+	if focused {
+		cursor := lipgloss.NewStyle().Foreground(cCyan).Background(bg).Bold(true).Render("█")
+		cursorW := lipgloss.Width(cursor)
+		avail := max(0, innerW-cursorW)
+		vis := tailFit(value, avail)
+		pad := max(0, innerW-lipgloss.Width(vis)-cursorW)
+		content = textStyle.Render(vis) + cursor + bgStyle.Render(strings.Repeat(" ", pad))
+	} else {
+		vis := tailFit(value, innerW)
+		pad := max(0, innerW-lipgloss.Width(vis))
+		content = textStyle.Render(vis) + bgStyle.Render(strings.Repeat(" ", pad))
+	}
+	box := borderStyle.Render("│") + content + borderStyle.Render("│")
+	return label + " " + box
+}
+
+// tailFit returns the rightmost portion of s that fits in n columns, so the
+// cursor and the end of a long value stay visible.
+func tailFit(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if lipgloss.Width(s) <= n {
+		return s
+	}
+	rs := []rune(s)
+	w := 0
+	i := len(rs)
+	for i > 0 {
+		rw := lipgloss.Width(string(rs[i-1]))
+		if w+rw > n {
+			break
+		}
+		w += rw
+		i--
+	}
+	return string(rs[i:])
+}
+
+// sanitizeConfigLine expands tabs and strips terminal control sequences so a
+// config line renders on exactly one row without breaking the grid.
+func sanitizeConfigLine(s string) string {
+	s = ansi.Strip(s)
+	s = strings.ReplaceAll(s, "\t", "    ")
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r == '\r' || unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}

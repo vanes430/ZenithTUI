@@ -1,0 +1,272 @@
+// Package wa wires the whatsmeow WhatsApp client to the AI client and the TUI
+// event sink. All logging and pairing state goes to the TUI channel — nothing
+// is written to stdout/stderr.
+package wa
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	_ "modernc.org/sqlite"
+
+	"zenith-tui/internal/ai"
+	"zenith-tui/internal/history"
+	"zenith-tui/internal/tui"
+)
+
+// aiClient is the subset of *ai.Client used by the WhatsApp handler.
+type aiClient interface {
+	Reply(ctx context.Context, userID, memory string, hist []history.Message) (*ai.Result, error)
+	Compact(ctx context.Context, existingMemory string, older []history.Message) (string, error)
+	EstimateContextTokens(memory string, hist []history.Message) int
+}
+
+// mediaClient is the subset of *ai.MediaClient used for image analysis.
+type mediaClient interface {
+	AnalyzeImage(ctx context.Context, data []byte, mimeType, caption string) (string, error)
+}
+
+// Client owns the whatsmeow connection and per-user message processing.
+type Client struct {
+	dbPath    string
+	debounce  time.Duration
+	whitelist map[string]struct{}
+	ai        aiClient
+	media     mediaClient
+	hist      *history.Store
+	sink      tui.EventChannel
+	cli       *whatsmeow.Client
+	container *sqlstore.Container
+
+	// metricsMu guards the cumulative cache counters emitted to the TUI.
+	metricsMu        sync.Mutex
+	requests         int64
+	cachedTokens     int64
+	promptTokens     int64
+	completionTokens int64
+	totalAIDuration  time.Duration
+
+	mu      sync.Mutex
+	pending map[string]*pendingUser
+
+	// aiSem bounds concurrent AI requests globally (max 2).
+	aiSem chan struct{}
+
+	// queueMu guards userQueues, the strict per-user FIFO chains, and
+	// activeWorkers, the number of workers currently holding an aiSem slot.
+	queueMu       sync.Mutex
+	userQueues    map[string]*userQueue
+	activeWorkers int
+
+	// reconnectMu serializes Reconnect() calls and guards runCtx, the
+	// context Run() was started with (reused for reconnect attempts).
+	reconnectMu sync.Mutex
+	runCtx      context.Context
+
+	// Token-based history compaction settings (0 disables compaction).
+	compactThreshold int
+	compactKeep      int
+
+	// groupWhitelistMu guards whitelist, groupWhitelist, whitelistEnabled and
+	// whitelistPath.
+	groupWhitelistMu sync.Mutex
+	groupWhitelist   map[string]struct{}
+	whitelistEnabled bool
+	whitelistPath    string
+}
+
+// NewClient creates a WhatsApp client. dbPath is the SQLite file backing the
+// whatsmeow device store; its parent directory is created if needed.
+func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiClient, hist *history.Store, sink tui.EventChannel) (*Client, error) {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		return nil, fmt.Errorf("wa: create db dir: %w", err)
+	}
+	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)", dbPath)
+	container, err := sqlstore.New(ctx, "sqlite", dsn, newSinkLogger(sink))
+	if err != nil {
+		return nil, fmt.Errorf("wa: open device store: %w", err)
+	}
+	device, err := container.GetFirstDevice(ctx)
+	if err != nil {
+		_ = container.Close()
+		return nil, fmt.Errorf("wa: get device: %w", err)
+	}
+	cli := whatsmeow.NewClient(device, newSinkLogger(sink))
+	return &Client{
+		dbPath:     dbPath,
+		debounce:   time.Duration(debounceMS) * time.Millisecond,
+		ai:         aiClient,
+		hist:       hist,
+		sink:       sink,
+		cli:        cli,
+		container:  container,
+		pending:    make(map[string]*pendingUser),
+		aiSem:      make(chan struct{}, 2),
+		userQueues: make(map[string]*userQueue),
+	}, nil
+}
+
+// Run connects (pairing via QR if needed) and serves events until ctx is
+// cancelled. It blocks; call it in a goroutine.
+func (c *Client) Run(ctx context.Context) error {
+	c.reconnectMu.Lock()
+	c.runCtx = ctx
+	c.reconnectMu.Unlock()
+
+	c.cli.AddEventHandler(c.handleEvent)
+
+	if c.cli.Store.ID == nil {
+		// Not paired yet: emit QR codes as they rotate.
+		qrChan, err := c.cli.GetQRChannel(ctx)
+		if err != nil {
+			return fmt.Errorf("wa: qr channel: %w", err)
+		}
+		go func() {
+			for item := range qrChan {
+				if item.Event == whatsmeow.QRChannelEventCode {
+					c.sink.Emit(tui.QRCodeEvent{Code: item.Code})
+				}
+			}
+		}()
+	}
+
+	if err := c.cli.Connect(); err != nil {
+		return fmt.Errorf("wa: connect: %w", err)
+	}
+	<-ctx.Done()
+	// Mark the disconnect as expected so whatsmeow does not auto-reconnect
+	// while we are shutting down.
+	c.cli.Disconnect()
+	return nil
+}
+
+// botNumber returns the logged-in WhatsApp account's phone number (the JID
+// user part), or "" when no device is paired.
+func (c *Client) botNumber() string {
+	if c.cli != nil && c.cli.Store != nil && c.cli.Store.ID != nil {
+		return c.cli.Store.ID.User
+	}
+	return ""
+}
+
+// SetMediaClient configures the optional media mini-agent used to analyze
+// images.
+func (c *Client) SetMediaClient(m mediaClient) {
+	c.media = m
+}
+
+// SetCompaction configures automatic history compaction: once a reply reports
+// compactThreshold or more prompt tokens, older turns are summarized into the
+// user's memory while the most recent compactKeep estimated tokens remain.
+func (c *Client) SetCompaction(thresholdTokens, keepTokens int) {
+	c.compactThreshold = thresholdTokens
+	c.compactKeep = keepTokens
+}
+
+// Disconnect safely disconnects WhatsApp (when connected) and reports the
+// disconnected state to the TUI. It does not stop the TUI or the process.
+// Calls are serialized with Reconnect; if the client was never started (no
+// run context) it is a no-op.
+func (c *Client) Disconnect() {
+	c.reconnectMu.Lock()
+	defer c.reconnectMu.Unlock()
+
+	ctx := c.runCtx
+	if ctx == nil {
+		c.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa disconnect ignored: client not running"})
+		return
+	}
+	if ctx.Err() != nil {
+		c.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa disconnect ignored: client shutting down"})
+		return
+	}
+
+	if c.cli.IsConnected() {
+		c.cli.Disconnect()
+	}
+	c.sink.Emit(tui.LogEvent{Level: "info", Message: "whatsapp disconnect requested"})
+	c.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "disconnected", BotNumber: c.botNumber()})
+}
+
+// Reconnect safely disconnects (when connected) and connects again, re-entering
+// QR pairing flow if the device is not logged in. Calls are serialized; if the
+// client was never started (no run context) it is a no-op.
+func (c *Client) Reconnect() {
+	c.reconnectMu.Lock()
+	defer c.reconnectMu.Unlock()
+
+	ctx := c.runCtx
+	if ctx == nil {
+		c.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa reconnect ignored: client not running"})
+		return
+	}
+	if ctx.Err() != nil {
+		c.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa reconnect ignored: client shutting down"})
+		return
+	}
+
+	c.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "reconnecting", BotNumber: c.botNumber()})
+	c.sink.Emit(tui.LogEvent{Level: "info", Message: "whatsapp reconnect requested"})
+
+	// expectDisconnect marks the teardown as manual so whatsmeow's
+	// auto-reconnect doesn't race our explicit reconnect.
+	c.cli.Disconnect()
+
+	if !c.cli.IsLoggedIn() {
+		qrChan, err := c.cli.GetQRChannel(ctx)
+		if err != nil {
+			c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa reconnect qr channel: %v", err)})
+			return
+		}
+		go func() {
+			for item := range qrChan {
+				if item.Event == whatsmeow.QRChannelEventCode {
+					c.sink.Emit(tui.QRCodeEvent{Code: item.Code})
+				}
+			}
+		}()
+	}
+
+	if err := c.cli.Connect(); err != nil {
+		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa reconnect connect: %v", err)})
+	}
+}
+
+// handleEvent dispatches whatsmeow events to the TUI sink and message
+// pipeline. Runs on whatsmeow's event goroutine; must not block.
+func (c *Client) handleEvent(evt any) {
+	switch e := evt.(type) {
+	case *events.Connected:
+		c.sink.Emit(tui.StatusEvent{Status: tui.StatusConnected, Detail: "connected", BotNumber: c.botNumber()})
+		go func() {
+			if c.cli == nil || c.cli.Store == nil || c.cli.Store.PushName == "" {
+				return
+			}
+			c.reconnectMu.Lock()
+			ctx := c.runCtx
+			c.reconnectMu.Unlock()
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			if err := c.cli.SendPresence(ctx, types.PresenceAvailable); err != nil && ctx.Err() == nil {
+				c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("send presence: %v", err), At: time.Now()})
+			}
+		}()
+	case *events.Disconnected:
+		c.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "disconnected", BotNumber: c.botNumber()})
+	case *events.LoggedOut:
+		c.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "logged out"})
+	case *events.PairError:
+		c.sink.Emit(tui.LogEvent{Level: "error", Message: "pair error: " + e.Error.Error()})
+	case *events.Message:
+		c.handleMessage(e)
+	}
+}

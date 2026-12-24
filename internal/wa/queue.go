@@ -1,0 +1,364 @@
+package wa
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
+
+	"zenith-tui/internal/ai"
+	"zenith-tui/internal/history"
+	"zenith-tui/internal/tui"
+)
+
+// pendingUser accumulates rapid-fire messages for one user during the debounce
+// window before they are flushed as a single combined turn.
+type pendingUser struct {
+	parts        []string
+	displayUser  string
+	replyTo      types.JID
+	quotedID     string
+	quotedSender types.JID
+	quotedMsg    *waE2E.Message
+	timer        *time.Timer
+}
+
+// userJob is one queued AI turn for a user.
+type userJob struct {
+	historyKey   string
+	displayUser  string
+	replyTo      types.JID
+	text         string
+	quotedID     string
+	quotedSender types.JID
+	quotedMsg    *waE2E.Message
+}
+
+// userQueue is a user's strict FIFO queue of pending AI jobs and whether a
+// drain goroutine is currently running.
+type userQueue struct {
+	jobs    []userJob
+	running bool
+}
+
+// enqueueDebounced accumulates rapid-fire messages per user and flushes them
+// as one combined turn after the debounce window.
+func (c *Client) enqueueDebounced(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+	c.mu.Lock()
+	p, ok := c.pending[userID]
+	if !ok {
+		p = &pendingUser{}
+		c.pending[userID] = p
+	}
+	p.parts = append(p.parts, text)
+	p.displayUser = displayUser
+	p.replyTo = replyTo
+	p.quotedID = quotedID
+	p.quotedSender = quotedSender
+	p.quotedMsg = quotedMsg
+	if p.timer != nil {
+		p.timer.Stop()
+	}
+	p.timer = time.AfterFunc(c.debounce, func() {
+		c.mu.Lock()
+		parts := p.parts
+		displayUser := p.displayUser
+		replyTo := p.replyTo
+		quotedID := p.quotedID
+		quotedSender := p.quotedSender
+		quotedMsg := p.quotedMsg
+		delete(c.pending, userID)
+		c.mu.Unlock()
+		c.enqueueUser(userID, displayUser, replyTo, strings.Join(parts, "\n"), quotedID, quotedSender, quotedMsg)
+	})
+	c.mu.Unlock()
+}
+
+// enqueueUser appends a job to the user's strict FIFO queue, starting one
+// drain goroutine if the user's queue is idle.
+func (c *Client) enqueueUser(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+	c.queueMu.Lock()
+	q, ok := c.userQueues[userID]
+	if !ok {
+		q = &userQueue{}
+		c.userQueues[userID] = q
+	}
+	q.jobs = append(q.jobs, userJob{historyKey: userID, displayUser: displayUser, replyTo: replyTo, text: text, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
+	if !q.running {
+		q.running = true
+		go c.drainUserQueue(userID, q)
+	}
+	c.queueMu.Unlock()
+	c.emitWorkerStatus()
+}
+
+// emitWorkerStatus emits the current active worker count and total FIFO queue
+// depth to the TUI.
+func (c *Client) emitWorkerStatus() {
+	c.queueMu.Lock()
+	queued := 0
+	for _, q := range c.userQueues {
+		queued += len(q.jobs)
+	}
+	busy := c.activeWorkers
+	c.queueMu.Unlock()
+	c.sink.Emit(tui.WorkerStatusEvent{Busy: busy, Queued: queued})
+}
+
+// drainUserQueue pops jobs from the head of one user's queue in order,
+// acquiring a global AI slot per job and releasing it before the next job.
+func (c *Client) drainUserQueue(userID string, q *userQueue) {
+	for {
+		c.queueMu.Lock()
+		if len(q.jobs) == 0 {
+			q.running = false
+			if c.userQueues[userID] == q {
+				delete(c.userQueues, userID)
+			}
+			c.queueMu.Unlock()
+			return
+		}
+		job := q.jobs[0]
+		q.jobs[0] = userJob{}
+		q.jobs = q.jobs[1:]
+		c.queueMu.Unlock()
+		c.emitWorkerStatus()
+
+		c.reconnectMu.Lock()
+		ctx := c.runCtx
+		c.reconnectMu.Unlock()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+
+		select {
+		case c.aiSem <- struct{}{}:
+		case <-ctx.Done():
+			c.queueMu.Lock()
+			q.running = false
+			if c.userQueues[userID] == q {
+				delete(c.userQueues, userID)
+			}
+			c.queueMu.Unlock()
+			return
+		}
+		c.queueMu.Lock()
+		c.activeWorkers++
+		c.queueMu.Unlock()
+		c.emitWorkerStatus()
+
+		c.processJobWithSlot(job)
+	}
+}
+
+// processJobWithSlot runs one AI turn while holding an acquired aiSem slot and
+// always releases the slot on return.
+func (c *Client) processJobWithSlot(job userJob) {
+	defer func() {
+		<-c.aiSem
+		c.queueMu.Lock()
+		c.activeWorkers--
+		c.queueMu.Unlock()
+		c.emitWorkerStatus()
+	}()
+	c.processUser(job.historyKey, job.displayUser, job.replyTo, job.text, job.quotedID, job.quotedSender, job.quotedMsg)
+}
+
+// processUser serializes the AI turn per user via the history store lock:
+// append user message → call AI → append assistant reply → send → metrics.
+func (c *Client) processUser(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+	if displayUser == "" {
+		displayUser = userID
+	}
+	var reply string
+	err := c.hist.WithUserLock(userID, func() error {
+		memory, err := c.hist.LoadMemory(userID)
+		if err != nil {
+			return err
+		}
+		hist, err := c.hist.Load(userID)
+		if err != nil {
+			return err
+		}
+		userMsg := history.Message{Role: "user", Content: text, Timestamp: time.Now().UTC()}
+		inMem := append(hist, userMsg)
+		if est := c.ai.EstimateContextTokens(memory, inMem); c.compactThreshold > 0 && est > c.compactThreshold {
+			older, keep := history.SplitForCompaction(hist, c.compactKeep)
+			if len(older) > 0 {
+				c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacting %s (%d estimated tokens > %d)...", userID, est, c.compactThreshold), At: time.Now()})
+				newMem, cerr := c.ai.Compact(context.Background(), memory, older)
+				if cerr == nil && strings.TrimSpace(newMem) != "" {
+					if err := c.hist.SaveMemoryLocked(userID, newMem); err != nil {
+						c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction save memory for %s failed: %v", userID, err), At: time.Now()})
+					} else if err := c.hist.ReplaceLocked(userID, keep); err != nil {
+						c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction replace history for %s failed: %v", userID, err), At: time.Now()})
+					} else {
+						memory = newMem
+						inMem = append(keep, userMsg)
+						c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacted %s: summarized %d turns into memory, kept %d recent turns (~%dk tokens)", userID, len(older), len(keep), c.compactKeep/1000), At: time.Now()})
+					}
+				} else {
+					if cerr == nil {
+						cerr = fmt.Errorf("empty memory returned")
+					}
+					c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction for %s failed: %v", userID, cerr), At: time.Now()})
+				}
+			}
+		}
+		t0 := time.Now()
+		if c.cli != nil {
+			_ = c.cli.SendChatPresence(context.Background(), replyTo, types.ChatPresenceComposing, types.ChatPresenceMediaText)
+			defer func() {
+				_ = c.cli.SendChatPresence(context.Background(), replyTo, types.ChatPresencePaused, types.ChatPresenceMediaText)
+			}()
+		}
+		replyCtx := ai.WithProgressSender(context.Background(), func(pctx context.Context, msg string) error {
+			if err := c.sendReply(pctx, replyTo, msg, quotedID, quotedSender, quotedMsg); err != nil {
+				return err
+			}
+			c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: msg, Timestamp: time.Now()})
+			return nil
+		})
+		replyCtx = ai.WithToolObserver(replyCtx, func(name, args, result string) {
+			c.sink.Emit(tui.LogEvent{Level: "ai", Message: fmt.Sprintf("tool %s(%s) => %s", name, strings.TrimSpace(args), result), At: time.Now()})
+		})
+		res, err := c.ai.Reply(replyCtx, userID, memory, inMem)
+		if err != nil {
+			return err
+		}
+		if err := c.hist.AppendPairLocked(userID, text, res.Reply); err != nil {
+			return err
+		}
+		reply = res.Reply
+		c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: res.Reply, Timestamp: time.Now()})
+
+		c.metricsMu.Lock()
+		c.requests++
+		c.cachedTokens += res.CachedTokens
+		c.promptTokens += res.PromptTokens
+		c.completionTokens += res.CompletionTokens
+		c.totalAIDuration += time.Since(t0)
+		avgTPS := 0.0
+		if c.totalAIDuration > 0 {
+			avgTPS = float64(c.completionTokens) / c.totalAIDuration.Seconds()
+		}
+		reqs, cached, prompt, completion := c.requests, c.cachedTokens, c.promptTokens, c.completionTokens
+		c.metricsMu.Unlock()
+		c.sink.Emit(tui.CacheMetricsEvent{
+			Requests:         reqs,
+			CachedTokens:     cached,
+			PromptTokens:     prompt,
+			CompletionTokens: completion,
+			AvgTPS:           avgTPS,
+		})
+		return nil
+	})
+	if err != nil {
+		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("ai turn for %s: %v", userID, err)})
+		return
+	}
+	if reply == "" {
+		return
+	}
+	if err := c.sendReply(context.Background(), replyTo, reply, quotedID, quotedSender, quotedMsg); err != nil {
+		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("send reply to %s: %v", replyTo, err)})
+	}
+}
+
+// CompactUser manually compacts a user's history into memory.json, keeping
+// the most recent compactKeep tokens of turns.
+func (c *Client) CompactUser(ctx context.Context, target string) (string, error) {
+	var summary string
+	err := c.hist.WithUserLock(target, func() error {
+		memory, err := c.hist.LoadMemory(target)
+		if err != nil {
+			return err
+		}
+		hist, err := c.hist.Load(target)
+		if err != nil {
+			return err
+		}
+		if len(hist) < 2 {
+			summary = "not enough messages to compact"
+			return nil
+		}
+		older, keep := history.SplitForCompaction(hist, c.compactKeep)
+		if len(older) == 0 {
+			mid := len(hist) / 2
+			older, keep = hist[:mid], hist[mid:]
+		}
+		newMem, err := c.ai.Compact(ctx, memory, older)
+		if err != nil {
+			return err
+		}
+		if err := c.hist.SaveMemoryLocked(target, newMem); err != nil {
+			return err
+		}
+		if err := c.hist.ReplaceLocked(target, keep); err != nil {
+			return err
+		}
+		summary = fmt.Sprintf("compacted %s: %d turns -> memory.json, kept %d turns", target, len(older), len(keep))
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return summary, nil
+}
+
+// sendReply delivers an assistant message to a WhatsApp chat.
+func (c *Client) sendReply(ctx context.Context, to types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) error {
+	mentioned := extractOutgoingMentions(text)
+	var msg *waE2E.Message
+	if quotedID == "" && len(mentioned) == 0 {
+		msg = &waE2E.Message{Conversation: proto.String(text)}
+	} else {
+		ctxInfo := &waE2E.ContextInfo{}
+		if len(mentioned) > 0 {
+			ctxInfo.MentionedJID = mentioned
+		}
+		if quotedID != "" {
+			ctxInfo.StanzaID = proto.String(quotedID)
+			ctxInfo.Participant = proto.String(quotedSender.String())
+			ctxInfo.QuotedMessage = quotedMsg
+		}
+		msg = &waE2E.Message{
+			ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+				Text:        proto.String(text),
+				ContextInfo: ctxInfo,
+			},
+		}
+	}
+	_, err := c.cli.SendMessage(ctx, to, msg)
+	return err
+}
+
+// markReadAsync waits 300ms and marks an incoming message as read (blue
+// ticks). Runs in its own goroutine so concurrent messages wait in parallel.
+func (c *Client) markReadAsync(info types.MessageInfo) {
+	if info.ID == "" || c.cli == nil {
+		return
+	}
+	c.reconnectMu.Lock()
+	ctx := c.runCtx
+	c.reconnectMu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	timer := time.NewTimer(300 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+	}
+
+	if err := c.cli.MarkRead(ctx, []types.MessageID{info.ID}, time.Now(), info.Chat, info.Sender); err != nil && ctx.Err() == nil {
+		c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("mark read %s: %v", info.ID, err), At: time.Now()})
+	}
+}

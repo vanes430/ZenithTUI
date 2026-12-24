@@ -1,0 +1,901 @@
+package tui
+
+import (
+	"fmt"
+	"image/color"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+)
+
+// SetPromptsDir sets the directory of *.md prompt files shown in the Prompts
+// tab. Changing the directory invalidates any previously loaded listing.
+func (m *Model) SetPromptsDir(dir string) {
+	if m.promptsDir == dir {
+		return
+	}
+	m.promptsDir = dir
+	m.promptsLoaded = false
+}
+
+// ensurePromptsLoaded lazily loads the prompt file listing the first time the
+// Prompts tab is opened.
+func (m *Model) ensurePromptsLoaded() {
+	if m.promptsLoaded {
+		return
+	}
+	m.loadPrompts()
+}
+
+// loadPrompts reads the prompts directory, keeps sorted *.md files, and loads
+// the focused file into the editor. It is called on tab open and Reload.
+func (m *Model) loadPrompts() {
+	m.promptsLoaded = true
+	m.promptsErr = ""
+	m.promptsStatus = ""
+	m.promptsStatusErr = false
+	previous := m.promptsCurrent
+	m.promptsFiles = nil
+	m.promptsFocus = 0
+	m.promptsListScroll = 0
+	m.promptsCursorRow = 0
+	m.promptsCursorCol = 0
+	m.promptsScroll = 0
+	m.promptsHScroll = 0
+
+	if m.promptsDir == "" {
+		m.promptsErr = "prompts dir not set"
+		m.promptsCurrent = ""
+		m.promptsLines = nil
+		return
+	}
+	entries, err := os.ReadDir(m.promptsDir)
+	if err != nil {
+		m.promptsErr = err.Error()
+		m.promptsCurrent = ""
+		m.promptsLines = nil
+		return
+	}
+	files := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(strings.ToLower(name), ".md") {
+			continue
+		}
+		files = append(files, name)
+	}
+	sort.Strings(files)
+	m.promptsFiles = files
+	if len(files) == 0 {
+		m.promptsCurrent = ""
+		m.promptsLines = nil
+		return
+	}
+	idx := 0
+	if previous != "" {
+		for i, name := range files {
+			if name == previous {
+				idx = i
+				break
+			}
+		}
+	}
+	m.loadPromptFile(idx)
+}
+
+// loadPromptFile reads files[idx] from disk into the editor and resets the
+// cursor and scroll offsets.
+func (m *Model) loadPromptFile(idx int) {
+	if idx < 0 || idx >= len(m.promptsFiles) {
+		return
+	}
+	m.promptsFocus = idx
+	name := m.promptsFiles[idx]
+	m.promptsCurrent = name
+	m.promptsErr = ""
+	m.promptsStatus = ""
+	m.promptsStatusErr = false
+	m.promptsCursorRow = 0
+	m.promptsCursorCol = 0
+	m.promptsScroll = 0
+	m.promptsHScroll = 0
+	path := filepath.Join(m.promptsDir, filepath.Base(name))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		m.promptsErr = err.Error()
+		m.promptsLines = nil
+		return
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	lines := strings.Split(text, "\n")
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	m.promptsLines = lines
+	l := m.promptsLayout()
+	if l.ok && l.bodyH > 0 {
+		m.promptsListScroll = ensurePromptsVisible(m.promptsFocus, m.promptsListScroll, l.bodyH, len(m.promptsFiles))
+	}
+}
+
+// promptFilePath returns the safe on-disk path of the currently edited file.
+func (m Model) promptFilePath() string {
+	if m.promptsCurrent == "" {
+		return ""
+	}
+	return filepath.Join(m.promptsDir, filepath.Base(m.promptsCurrent))
+}
+
+// writeFileAtomic writes data to path via a synced temporary file in the same
+// directory followed by an atomic rename.
+func writeFileAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	perm := os.FileMode(0o644)
+	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	tmpName := tmp.Name()
+	remove := func() {
+		tmp.Close()
+		os.Remove(tmpName)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		remove()
+		return fmt.Errorf("write temp file: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		remove()
+		return fmt.Errorf("sync temp file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return fmt.Errorf("close temp file: %w", err)
+	}
+	if err := os.Chmod(tmpName, perm); err != nil {
+		os.Remove(tmpName)
+		return fmt.Errorf("chmod temp file: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		os.Remove(tmpName)
+		return fmt.Errorf("rename temp file: %w", err)
+	}
+	return nil
+}
+
+// savePromptAndReport atomically writes the editor contents to the current
+// prompt file and updates the status pill. HotPrompt reloads it on mtime change.
+func (m *Model) savePromptAndReport() bool {
+	path := m.promptFilePath()
+	if path == "" {
+		m.promptsStatus = "✗ no prompt file selected"
+		m.promptsStatusErr = true
+		return false
+	}
+	content := strings.Join(m.promptsLines, "\n")
+	if err := writeFileAtomic(path, []byte(content)); err != nil {
+		m.promptsStatus = "✗ " + err.Error()
+		m.promptsStatusErr = true
+		return false
+	}
+	m.promptsStatus = "✓ Saved (live!)"
+	m.promptsStatusErr = false
+	return true
+}
+
+// handlePromptsKey handles key presses while the Prompts tab is active:
+// ctrl+s saves, arrows/typing edit the focused prompt file, and tab cycles
+// through the sorted file list.
+func (m Model) handlePromptsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+s":
+		m.savePromptAndReport()
+		return m, nil
+	case "tab":
+		if len(m.promptsFiles) > 0 {
+			m.loadPromptFile((m.promptsFocus + 1) % len(m.promptsFiles))
+		}
+		return m, nil
+	case "shift+tab":
+		if len(m.promptsFiles) > 0 {
+			m.loadPromptFile((m.promptsFocus - 1 + len(m.promptsFiles)) % len(m.promptsFiles))
+		}
+		return m, nil
+	case "up":
+		m.movePromptsCursor(-1, 0)
+		m.ensurePromptsCursorVisible()
+		return m, nil
+	case "down":
+		m.movePromptsCursor(1, 0)
+		m.ensurePromptsCursorVisible()
+		return m, nil
+	case "left":
+		m.movePromptsCursor(0, -1)
+		m.ensurePromptsCursorVisible()
+		return m, nil
+	case "right":
+		m.movePromptsCursor(0, 1)
+		m.ensurePromptsCursorVisible()
+		return m, nil
+	case "home":
+		m.promptsCursorCol = 0
+		m.ensurePromptsCursorVisible()
+		return m, nil
+	case "end":
+		if len(m.promptsLines) > 0 {
+			row := clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
+			m.promptsCursorCol = len([]rune(m.promptsLines[row]))
+		}
+		m.ensurePromptsCursorVisible()
+		return m, nil
+	case "ctrl+home":
+		if len(m.promptsLines) > 0 {
+			m.promptsCursorRow = 0
+			m.promptsCursorCol = 0
+			m.ensurePromptsCursorVisible()
+		}
+		return m, nil
+	case "ctrl+end":
+		if len(m.promptsLines) > 0 {
+			m.promptsCursorRow = len(m.promptsLines) - 1
+			m.promptsCursorCol = len([]rune(m.promptsLines[m.promptsCursorRow]))
+			m.ensurePromptsCursorVisible()
+		}
+		return m, nil
+	case "enter":
+		m.insertPromptNewline()
+		m.ensurePromptsCursorVisible()
+		return m, nil
+	case "backspace":
+		m.deletePromptBackward()
+		m.ensurePromptsCursorVisible()
+		return m, nil
+	case "delete":
+		m.deletePromptForward()
+		m.ensurePromptsCursorVisible()
+		return m, nil
+	case "pgup", "pgdown":
+		l := m.promptsLayout()
+		if l.ok && l.bodyH > 0 {
+			step := max(1, l.bodyH)
+			delta := -step
+			if msg.String() == "pgdown" {
+				delta = step
+			}
+			m.promptsScroll = clampInt(m.promptsScroll+delta, 0, max(0, len(m.promptsLines)-l.bodyH))
+		}
+		return m, nil
+	}
+
+	if m.promptsCurrent == "" || len(m.promptsLines) == 0 {
+		return m, nil
+	}
+	if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && msg.Text != "" {
+		for _, r := range msg.Text {
+			if r == '\r' {
+				continue
+			}
+			if r == '\n' {
+				m.insertPromptNewline()
+				continue
+			}
+			if unicode.IsControl(r) {
+				continue
+			}
+			m.insertPromptRune(r)
+		}
+		m.ensurePromptsCursorVisible()
+	}
+	return m, nil
+}
+
+// movePromptsCursor moves the editor cursor by dRow rows or dCol columns.
+// Moving past the start/end of a line wraps to the adjacent line.
+func (m *Model) movePromptsCursor(dRow, dCol int) {
+	if len(m.promptsLines) == 0 {
+		return
+	}
+	row := clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
+	rs := []rune(m.promptsLines[row])
+	col := clampInt(m.promptsCursorCol, 0, len(rs))
+	if dRow != 0 {
+		row = clampInt(row+dRow, 0, len(m.promptsLines)-1)
+		lineLen := len([]rune(m.promptsLines[row]))
+		if col > lineLen {
+			col = lineLen
+		}
+	} else if dCol != 0 {
+		col += dCol
+		if col < 0 {
+			if row > 0 {
+				row--
+				col = len([]rune(m.promptsLines[row]))
+			} else {
+				col = 0
+			}
+		} else if col > len(rs) {
+			if row < len(m.promptsLines)-1 {
+				row++
+				col = 0
+			} else {
+				col = len(rs)
+			}
+		}
+	}
+	m.promptsCursorRow = row
+	m.promptsCursorCol = col
+}
+
+// insertPromptRune inserts r at the editor cursor.
+func (m *Model) insertPromptRune(r rune) {
+	if len(m.promptsLines) == 0 {
+		m.promptsLines = []string{""}
+		m.promptsCursorRow = 0
+		m.promptsCursorCol = 0
+	}
+	row := clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
+	rs := []rune(m.promptsLines[row])
+	col := clampInt(m.promptsCursorCol, 0, len(rs))
+	next := make([]rune, 0, len(rs)+1)
+	next = append(next, rs[:col]...)
+	next = append(next, r)
+	next = append(next, rs[col:]...)
+	m.promptsLines[row] = string(next)
+	m.promptsCursorRow = row
+	m.promptsCursorCol = col + 1
+}
+
+// insertPromptNewline splits the current line at the cursor.
+func (m *Model) insertPromptNewline() {
+	if len(m.promptsLines) == 0 {
+		m.promptsLines = []string{"", ""}
+		m.promptsCursorRow = 1
+		m.promptsCursorCol = 0
+		return
+	}
+	row := clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
+	rs := []rune(m.promptsLines[row])
+	col := clampInt(m.promptsCursorCol, 0, len(rs))
+	lines := make([]string, len(m.promptsLines)+1)
+	copy(lines, m.promptsLines[:row+1])
+	lines[row] = string(rs[:col])
+	lines[row+1] = string(rs[col:])
+	copy(lines[row+2:], m.promptsLines[row+1:])
+	m.promptsLines = lines
+	m.promptsCursorRow = row + 1
+	m.promptsCursorCol = 0
+}
+
+// deletePromptBackward deletes the rune before the cursor or joins with the
+// previous line when the cursor is at column zero.
+func (m *Model) deletePromptBackward() {
+	if len(m.promptsLines) == 0 {
+		return
+	}
+	row := clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
+	rs := []rune(m.promptsLines[row])
+	col := clampInt(m.promptsCursorCol, 0, len(rs))
+	if col > 0 {
+		next := make([]rune, 0, len(rs)-1)
+		next = append(next, rs[:col-1]...)
+		next = append(next, rs[col:]...)
+		m.promptsLines[row] = string(next)
+		m.promptsCursorRow = row
+		m.promptsCursorCol = col - 1
+		return
+	}
+	if row == 0 {
+		m.promptsCursorCol = 0
+		return
+	}
+	prev := []rune(m.promptsLines[row-1])
+	merged := make([]rune, 0, len(prev)+len(rs))
+	merged = append(merged, prev...)
+	merged = append(merged, rs...)
+	m.promptsLines[row-1] = string(merged)
+	m.promptsLines = append(m.promptsLines[:row], m.promptsLines[row+1:]...)
+	m.promptsCursorRow = row - 1
+	m.promptsCursorCol = len(prev)
+}
+
+// deletePromptForward deletes the rune under the cursor or joins with the
+// next line when the cursor is at the end of the current line.
+func (m *Model) deletePromptForward() {
+	if len(m.promptsLines) == 0 {
+		return
+	}
+	row := clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
+	rs := []rune(m.promptsLines[row])
+	col := clampInt(m.promptsCursorCol, 0, len(rs))
+	if col < len(rs) {
+		next := make([]rune, 0, len(rs)-1)
+		next = append(next, rs[:col]...)
+		next = append(next, rs[col+1:]...)
+		m.promptsLines[row] = string(next)
+		return
+	}
+	if row >= len(m.promptsLines)-1 {
+		return
+	}
+	merged := append(rs, []rune(m.promptsLines[row+1])...)
+	m.promptsLines[row] = string(merged)
+	m.promptsLines = append(m.promptsLines[:row+1], m.promptsLines[row+2:]...)
+}
+
+// handlePromptsMouse handles left-click releases on the Prompts tab: the
+// Save/Reload pills and the sorted file list.
+func (m Model) handlePromptsMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if msg.Button != tea.MouseLeft {
+		return m, nil
+	}
+	for _, p := range m.promptsPills() {
+		if msg.Y == p.hit.y && msg.X >= p.hit.x && msg.X < p.hit.x+p.hit.w {
+			switch p.action {
+			case "reload":
+				m.loadPrompts()
+			case "save":
+				m.savePromptAndReport()
+			}
+			return m, nil
+		}
+	}
+	l := m.promptsLayout()
+	if !l.ok || l.bodyH <= 0 {
+		return m, nil
+	}
+	if msg.Y < l.bodyY || msg.Y >= l.bodyY+l.bodyH {
+		return m, nil
+	}
+	if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
+		row := msg.Y - l.bodyY
+		idx := m.promptsListScroll + row
+		if idx >= 0 && idx < len(m.promptsFiles) {
+			m.loadPromptFile(idx)
+		}
+	}
+	return m, nil
+}
+
+// handlePromptsWheel scrolls the hovered pane with the mouse wheel: the file
+// list, or the editor vertically and horizontally.
+func (m Model) handlePromptsWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	if msg.Y < tabH {
+		return m, nil
+	}
+	l := m.promptsLayout()
+	if !l.ok {
+		return m, nil
+	}
+	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.promptsScroll = clampInt(m.promptsScroll-3, 0, max(0, len(m.promptsLines)-max(1, l.bodyH)))
+		case tea.MouseWheelDown:
+			m.promptsScroll = clampInt(m.promptsScroll+3, 0, max(0, len(m.promptsLines)-max(1, l.bodyH)))
+		case tea.MouseWheelLeft:
+			m.promptsHScroll = max(0, m.promptsHScroll-3)
+		case tea.MouseWheelRight:
+			m.promptsHScroll += 3
+		}
+		return m, nil
+	}
+	if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
+		switch msg.Button {
+		case tea.MouseWheelUp:
+			m.promptsListScroll = clampInt(m.promptsListScroll-3, 0, max(0, len(m.promptsFiles)-max(1, l.bodyH)))
+		case tea.MouseWheelDown:
+			m.promptsListScroll = clampInt(m.promptsListScroll+3, 0, max(0, len(m.promptsFiles)-max(1, l.bodyH)))
+		}
+	}
+	return m, nil
+}
+
+// promptsGeometry holds the shared layout geometry for rendering, keys, and
+// mouse hit-testing on the Prompts tab.
+type promptsGeometry struct {
+	ok             bool
+	x, y, w, h     int // outer panel
+	ix, iy, iw, ih int // inner panel
+	leftX, leftW   int
+	rightX, rightW int
+	headerY        int
+	bodyY, bodyH   int
+}
+
+// promptsPanelBounds returns the outer rectangle of the Prompts panel.
+func (m Model) promptsPanelBounds() (x, y, w, h int) {
+	w = m.width
+	if w <= 0 {
+		w = 120
+	}
+	h = m.height
+	if h <= 0 {
+		h = 40
+	}
+	h -= tabH
+	if h < 0 {
+		h = 0
+	}
+	return 0, tabH, w, h
+}
+
+// promptsLayout computes the two-column inner layout: a ~25% file list with
+// a 22-cell minimum and the remaining width for the editor.
+func (m Model) promptsLayout() promptsGeometry {
+	var g promptsGeometry
+	g.x, g.y, g.w, g.h = m.promptsPanelBounds()
+	if g.w < 5 || g.h < 4 {
+		return g
+	}
+	g.ix, g.iy, g.iw, g.ih = g.x+1, g.y+1, g.w-2, g.h-2
+	if g.iw < 5 || g.ih < 2 {
+		return g
+	}
+	g.leftW = g.iw / 4
+	if g.leftW < 22 {
+		g.leftW = 22
+	}
+	if g.leftW > g.iw-2 {
+		g.leftW = g.iw - 2
+	}
+	if g.leftW < 1 {
+		return g
+	}
+	g.rightW = g.iw - g.leftW - 1
+	if g.rightW < 1 {
+		return g
+	}
+	g.leftX = g.ix
+	g.rightX = g.ix + g.leftW + 1
+	g.headerY = g.iy
+	g.bodyY = g.iy + 1
+	g.bodyH = g.ih - 1
+	if g.bodyH < 0 {
+		g.bodyH = 0
+	}
+	g.ok = true
+	return g
+}
+
+// ensurePromptsVisible adjusts scroll so focus stays inside a listH-row window.
+func ensurePromptsVisible(focus, scroll, listH, n int) int {
+	if listH <= 0 {
+		return scroll
+	}
+	if focus < scroll {
+		scroll = focus
+	}
+	if focus >= scroll+listH {
+		scroll = focus - listH + 1
+	}
+	return clampInt(scroll, 0, max(0, n-listH))
+}
+
+// promptsGutterWidth returns the line-number gutter width used for lineCount
+// lines, or 0 when the editor is too narrow to show a gutter.
+func promptsGutterWidth(lineCount, rightW int) int {
+	digits := len(strconv.Itoa(max(1, lineCount)))
+	if digits < 2 {
+		digits = 2
+	}
+	gw := digits + 3 // "<num> │ "
+	if gw+2 > rightW {
+		return 0
+	}
+	return gw
+}
+
+// promptLineDisplayWidth returns the cell width of runes as rendered in the
+// editor (tabs expand to four spaces, control runes are skipped).
+func promptLineDisplayWidth(runes []rune) int {
+	w := 0
+	for _, r := range runes {
+		switch {
+		case r == '\r':
+			continue
+		case r == '\t':
+			w += 4
+		case unicode.IsControl(r):
+			continue
+		default:
+			w += runeWidth(r)
+		}
+	}
+	return w
+}
+
+// ensurePromptsCursorVisible scrolls the editor so the cursor row and column
+// stay inside the visible text area.
+func (m *Model) ensurePromptsCursorVisible() {
+	if len(m.promptsLines) == 0 {
+		return
+	}
+	m.promptsCursorRow = clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
+	lineRunes := []rune(m.promptsLines[m.promptsCursorRow])
+	m.promptsCursorCol = clampInt(m.promptsCursorCol, 0, len(lineRunes))
+	l := m.promptsLayout()
+	if !l.ok || l.bodyH <= 0 {
+		return
+	}
+	if m.promptsCursorRow < m.promptsScroll {
+		m.promptsScroll = m.promptsCursorRow
+	}
+	if m.promptsCursorRow >= m.promptsScroll+l.bodyH {
+		m.promptsScroll = m.promptsCursorRow - l.bodyH + 1
+	}
+	m.promptsScroll = clampInt(m.promptsScroll, 0, max(0, len(m.promptsLines)-l.bodyH))
+	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
+	textW := l.rightW - gw
+	if textW < 1 {
+		m.promptsHScroll = 0
+		return
+	}
+	curX := promptLineDisplayWidth(lineRunes[:m.promptsCursorCol])
+	if curX < m.promptsHScroll {
+		m.promptsHScroll = curX
+	}
+	if curX >= m.promptsHScroll+textW {
+		m.promptsHScroll = curX - textW + 1
+	}
+	if m.promptsHScroll < 0 {
+		m.promptsHScroll = 0
+	}
+}
+
+// promptPill is one action pill on the Prompts panel's bottom border.
+type promptPill struct {
+	action   string
+	rendered string
+	hit      btnHit
+}
+
+// promptsPills renders the Save and Reload pills right-aligned on the Prompts
+// panel's bottom border and returns their exact screen hit boxes.
+func (m Model) promptsPills() []promptPill {
+	x, y, w, h := m.promptsPanelBounds()
+	if w < 2 || h < 2 {
+		return nil
+	}
+	defs := []struct {
+		label  string
+		action string
+		bg     color.Color
+	}{
+		{"[ 💾 Save ]", "save", cEmerald},
+		{"[ ↻ Reload ]", "reload", cCyan},
+	}
+	rendered := make([]string, len(defs))
+	total := 0
+	for i, d := range defs {
+		rendered[i] = renderPill(d.bg, cBg, true, d.label)
+		total += lipgloss.Width(rendered[i])
+		if i > 0 {
+			total++
+		}
+	}
+	by := y + h - 1
+	cursor := x + w - 1 - total
+	if cursor < x+1 {
+		cursor = x + 1
+	}
+	var pills []promptPill
+	for i, d := range defs {
+		pw := lipgloss.Width(rendered[i])
+		if cursor+pw > x+w-1 {
+			continue
+		}
+		pills = append(pills, promptPill{
+			action:   d.action,
+			rendered: rendered[i],
+			hit:      btnHit{x: cursor, y: by, w: pw},
+		})
+		cursor += pw + 1
+	}
+	return pills
+}
+
+// renderPrompts draws the Prompts tab: sorted *.md file list on the left and a
+// multi-line text editor with line numbers and cursor on the right.
+func (m Model) renderPrompts(g *grid, x, y, w, h int) {
+	if w < 2 || h < 2 {
+		return
+	}
+	g.panelPill(x, y, w, h, "Prompts", cPrompts, cBg, true)
+	if m.promptsStatus != "" {
+		style := lipgloss.NewStyle().Foreground(cEmerald).Bold(true)
+		if m.promptsStatusErr {
+			style = lipgloss.NewStyle().Foreground(cRose).Bold(true)
+		}
+		g.put(x+2, y+h-1, truncateStyled(style.Render(m.promptsStatus), max(0, w-4)))
+	}
+	for _, p := range m.promptsPills() {
+		g.put(p.hit.x, p.hit.y, p.rendered)
+	}
+
+	l := m.promptsLayout()
+	if !l.ok {
+		return
+	}
+	sepStyle := lipgloss.NewStyle().Foreground(cPrompts).Faint(true)
+	for row := 0; row < l.ih; row++ {
+		g.put(l.leftX+l.leftW, l.iy+row, sepStyle.Render("│"))
+	}
+
+	fileHeader := renderPill(cPrompts, cBg, true, fmt.Sprintf(" Files · %d ", len(m.promptsFiles)))
+	g.put(l.leftX, l.headerY, truncateStyled(fileHeader, l.leftW))
+	editorTitle := " Select a prompt "
+	if m.promptsCurrent != "" {
+		editorTitle = " " + sanitizeText(m.promptsCurrent) + " "
+	}
+	editorHeader := renderPill(cPrompts, cBg, true, editorTitle)
+	g.put(l.rightX, l.headerY, truncateStyled(editorHeader, l.rightW))
+
+	// Left column: sorted file list.
+	if len(m.promptsFiles) == 0 {
+		msg := dimHint.Render("no .md prompts")
+		if !m.promptsLoaded {
+			msg = dimHint.Render("loading…")
+		} else if m.promptsErr != "" {
+			msg = lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(m.promptsErr))
+		}
+		if l.bodyH > 0 {
+			g.put(l.leftX, l.bodyY, fitStyled(msg, l.leftW))
+		}
+	} else {
+		scroll := clampInt(m.promptsListScroll, 0, max(0, len(m.promptsFiles)-max(1, l.bodyH)))
+		for row := 0; row < l.bodyH; row++ {
+			idx := scroll + row
+			if idx >= len(m.promptsFiles) {
+				break
+			}
+			line := m.renderPromptsFileRow(m.promptsFiles[idx], idx == m.promptsFocus)
+			g.put(l.leftX, l.bodyY+row, fitStyled(line, l.leftW))
+		}
+	}
+
+	// Right column: editor.
+	if m.promptsErr != "" {
+		msg := lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(m.promptsErr))
+		if l.bodyH > 0 {
+			g.put(l.rightX, l.bodyY, fitStyled(msg, l.rightW))
+		}
+		return
+	}
+	if !m.promptsLoaded {
+		if l.bodyH > 0 {
+			g.put(l.rightX, l.bodyY, fitStyled(dimHint.Render("prompts not loaded"), l.rightW))
+		}
+		return
+	}
+	if m.promptsCurrent == "" {
+		if l.bodyH > 0 {
+			g.put(l.rightX, l.bodyY, fitStyled(dimHint.Render("select a prompt file"), l.rightW))
+		}
+		return
+	}
+	if len(m.promptsLines) == 0 || l.bodyH <= 0 {
+		return
+	}
+
+	scroll := clampInt(m.promptsScroll, 0, max(0, len(m.promptsLines)-l.bodyH))
+	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
+	digits := clampInt(gw-3, 0, 12)
+	textW := l.rightW - gw
+	if textW < 1 {
+		textW = l.rightW
+	}
+	lineNumStyle := lipgloss.NewStyle().Foreground(cDim)
+	curNumStyle := lipgloss.NewStyle().Foreground(cPrompts).Bold(true)
+	gutterSepStyle := lipgloss.NewStyle().Foreground(cBorder)
+	for row := 0; row < l.bodyH; row++ {
+		idx := scroll + row
+		if idx >= len(m.promptsLines) {
+			break
+		}
+		isCurrent := idx == m.promptsCursorRow
+		var gutter string
+		if gw > 0 {
+			numStyle := lineNumStyle
+			if isCurrent {
+				numStyle = curNumStyle
+			}
+			num := fmt.Sprintf("%*d", digits, idx+1)
+			gutter = numStyle.Render(num) + " " + gutterSepStyle.Render("│") + " "
+		}
+		editorLine := renderPromptEditorLine(
+			m.promptsLines[idx],
+			m.promptsCursorCol,
+			isCurrent,
+			m.promptsHScroll,
+			textW,
+		)
+		g.put(l.rightX, l.bodyY+row, fitStyled(gutter+editorLine, l.rightW))
+	}
+}
+
+// renderPromptsFileRow renders one selectable file row in the left list.
+func (m Model) renderPromptsFileRow(name string, selected bool) string {
+	prefix := "  "
+	style := lipgloss.NewStyle().Foreground(cText)
+	if selected {
+		prefix = "▸ "
+		style = lipgloss.NewStyle().Foreground(cBright).Bold(true)
+	}
+	return prefix + style.Render(sanitizeText(name))
+}
+
+// renderPromptEditorLine renders one editor line with horizontal scrolling,
+// tab expansion, and a highlighted cursor cell.
+func renderPromptEditorLine(line string, cursorCol int, isCursor bool, hscroll, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	runes := []rune(line)
+	cursorCol = clampInt(cursorCol, 0, len(runes))
+	textStyle := lipgloss.NewStyle().Foreground(cText)
+	cursorStyle := lipgloss.NewStyle().Foreground(cBg).Background(cPrompts).Bold(true)
+	var b strings.Builder
+	col := 0
+	endCol := hscroll + width
+	writeCell := func(r rune, rw int, cursor bool) {
+		style := textStyle
+		if cursor {
+			style = cursorStyle
+		}
+		if col+rw <= hscroll {
+			col += rw
+			return
+		}
+		if col >= endCol {
+			col += rw
+			return
+		}
+		if col < hscroll {
+			vis := col + rw - hscroll
+			if vis > endCol-hscroll {
+				vis = endCol - hscroll
+			}
+			for k := 0; k < vis; k++ {
+				b.WriteString(style.Render(" "))
+			}
+		} else if col+rw > endCol {
+			n := endCol - col
+			for k := 0; k < n; k++ {
+				b.WriteString(style.Render(" "))
+			}
+		} else {
+			b.WriteString(style.Render(string(r)))
+		}
+		col += rw
+	}
+	for i, r := range runes {
+		switch {
+		case r == '\r':
+			continue
+		case r == '\t':
+			for k := 0; k < 4; k++ {
+				writeCell(' ', 1, isCursor && i == cursorCol && k == 0)
+			}
+		case unicode.IsControl(r):
+			continue
+		default:
+			writeCell(r, runeWidth(r), isCursor && i == cursorCol)
+		}
+	}
+	if isCursor && cursorCol >= len(runes) {
+		writeCell(' ', 1, true)
+	}
+	return fitStyled(b.String(), width)
+}
