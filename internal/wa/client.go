@@ -73,6 +73,10 @@ type Client struct {
 	reconnectMu sync.Mutex
 	runCtx      context.Context
 
+	// groupNameMu guards groupNames, the cached group JID -> display name map.
+	groupNameMu sync.Mutex
+	groupNames  map[string]string
+
 	// Token-based history compaction settings (0 disables compaction).
 	compactThreshold int
 	compactKeep      int

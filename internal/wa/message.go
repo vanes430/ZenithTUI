@@ -3,7 +3,6 @@ package wa
 import (
 	"context"
 	"fmt"
-	"html"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -212,77 +211,41 @@ func extractQuoted(msg *waE2E.Message) (string, string) {
 	return quotedText, ctxInfo.GetParticipant()
 }
 
-// formatIncomingXML builds the XML-wrapped incoming message context passed to
-// the AI and stored in history. senderRole is empty for private chats or when
-// the group sender's role could not be resolved. senderLabel is the sender's
-// custom group member label, emitted only for group messages.
-func formatIncomingXML(msgType string, at time.Time, number, name, trigger, groupID, senderRole, senderLabel, quotedText, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime string, isSticker bool, text string) string {
-	var b strings.Builder
-	b.WriteString(`<incoming_message type="`)
-	b.WriteString(html.EscapeString(msgType))
-	b.WriteString(`" time="`)
-	b.WriteString(html.EscapeString(at.Format("2006-01-02 15:04:05")))
-	b.WriteString(`" number="`)
-	b.WriteString(html.EscapeString(number))
-	b.WriteString(`" name="`)
-	b.WriteString(html.EscapeString(name))
-	b.WriteString(`" trigger="`)
-	b.WriteString(html.EscapeString(trigger))
-	b.WriteString(`"`)
-	if msgType == "group" {
-		b.WriteString(` group_id="`)
-		b.WriteString(html.EscapeString(groupID))
-		b.WriteString(`"`)
-		if senderLabel != "" {
-			b.WriteString(` label="`)
-			b.WriteString(html.EscapeString(senderLabel))
-			b.WriteString(`"`)
-		}
+// groupDisplayName resolves and caches the display name of a group chat.
+// Returns "" when the client is unavailable, the lookup fails, or the name is
+// empty.
+func (c *Client) groupDisplayName(ctx context.Context, chat types.JID) string {
+	if c.cli == nil || chat.IsEmpty() {
+		return ""
 	}
-	if senderRole != "" {
-		b.WriteString(` role="`)
-		b.WriteString(html.EscapeString(senderRole))
-		b.WriteString(`"`)
+	key := chat.String()
+	c.groupNameMu.Lock()
+	name := c.groupNames[key]
+	c.groupNameMu.Unlock()
+	if name != "" {
+		return name
 	}
-	b.WriteString(">\n")
-	if quotedText != "" {
-		b.WriteString(`  <reply_on_message number="`)
-		b.WriteString(html.EscapeString(quotedNumber))
-		b.WriteString(`"`)
-		if quotedName != "" {
-			b.WriteString(` name="`)
-			b.WriteString(html.EscapeString(quotedName))
-			b.WriteString(`"`)
-		}
-		b.WriteString(`>`)
-		b.WriteString(html.EscapeString(quotedText))
-		b.WriteString("</reply_on_message>\n")
+	group, err := c.cli.GetGroupInfo(ctx, chat)
+	if err != nil {
+		c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: get group info for name %s: %v", chat, err), At: time.Now()})
+		return ""
 	}
-	if imagePath != "" {
-		b.WriteString(`  <image path="`)
-		b.WriteString(html.EscapeString(imagePath))
-		b.WriteString(`" mime="`)
-		b.WriteString(html.EscapeString(imageMime))
-		if isSticker {
-			b.WriteString(`" sticker="true`)
-		}
-		if imageAnalysis != "" {
-			b.WriteString(`">`)
-			b.WriteString(html.EscapeString(imageAnalysis))
-			b.WriteString("</image>\n")
-		} else {
-			b.WriteString("\" />\n")
-		}
+	name = strings.TrimSpace(group.Name)
+	if name == "" {
+		return ""
 	}
-	b.WriteString("  <text>")
-	b.WriteString(html.EscapeString(text))
-	b.WriteString("</text>\n")
-	b.WriteString("</incoming_message>")
-	return b.String()
+	c.groupNameMu.Lock()
+	if c.groupNames == nil {
+		c.groupNames = make(map[string]string)
+	}
+	c.groupNames[key] = name
+	c.groupNameMu.Unlock()
+	return name
 }
 
 // senderDisplayUser resolves the sender's phone number plus PushName into the
-// display label used for chat events and blocked/skipped log lines.
+// display label used for chat events and blocked/skipped log lines. For group
+// messages the group name is appended as @GroupName; historyKey is unchanged.
 func (c *Client) senderDisplayUser(ctx context.Context, info types.MessageInfo) (phone, historyKey, displayUser string) {
 	phone = c.resolveSenderPhone(ctx, info)
 	if info.IsGroup {
@@ -308,6 +271,11 @@ func (c *Client) senderDisplayUser(ctx context.Context, info types.MessageInfo) 
 	}
 	if info.PushName != "" {
 		displayUser = fmt.Sprintf("%s (%s)", displayUser, info.PushName)
+	}
+	if info.IsGroup && c.cli != nil {
+		if groupName := c.groupDisplayName(ctx, info.Chat); groupName != "" {
+			displayUser = displayUser + " @" + groupName
+		}
 	}
 	return phone, historyKey, displayUser
 }
@@ -460,10 +428,8 @@ func (c *Client) handleMessage(evt *events.Message) {
 		return
 	}
 
-	msgType := "private"
 	groupID := ""
 	if info.IsGroup {
-		msgType = "group"
 		groupID = chat.String()
 	}
 	name := info.PushName
@@ -489,7 +455,29 @@ func (c *Client) handleMessage(evt *events.Message) {
 	resolvedText := c.resolveMentions(ctx, text)
 	resolvedQuoted := c.resolveMentions(ctx, quotedText)
 	quotedNumber, quotedName := c.resolveJIDNumberAndName(ctx, quotedSender, groupID)
-	wrapped := formatIncomingXML(msgType, msgTime, number, name, trigger, groupID, senderRole, senderLabel, resolvedQuoted, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime, isSticker, resolvedText)
+	d := incomingXMLData{
+		At:            msgTime,
+		Number:        number,
+		Name:          name,
+		Trigger:       trigger,
+		GroupID:       groupID,
+		SenderRole:    senderRole,
+		SenderLabel:   senderLabel,
+		QuotedText:    resolvedQuoted,
+		QuotedNumber:  quotedNumber,
+		QuotedName:    quotedName,
+		ImageAnalysis: imageAnalysis,
+		ImagePath:     imagePath,
+		ImageMime:     imageMime,
+		IsSticker:     isSticker,
+		Text:          resolvedText,
+	}
+	var wrapped string
+	if info.IsGroup {
+		wrapped = formatGroupXML(d)
+	} else {
+		wrapped = formatPrivateXML(d)
+	}
 
 	replyTo := chat
 	quotedID := string(info.ID)
