@@ -207,9 +207,105 @@ func TestPerUserIsolation(t *testing.T) {
 	}
 }
 
+func TestSendFileBatch(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("alpha"), 0o644); err != nil {
+		t.Fatalf("seed a.txt: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatalf("mkdir sub: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sub", "b.pdf"), []byte("pdf"), 0o644); err != nil {
+		t.Fatalf("seed b.pdf: %v", err)
+	}
+
+	type sentFile struct {
+		absPath, fileName, caption string
+	}
+	var calls []sentFile
+	ctx := WithFileSender(WithUserWorkspace(context.Background(), root), func(_ context.Context, absPath, fileName, caption string) error {
+		calls = append(calls, sentFile{absPath, fileName, caption})
+		return nil
+	})
+
+	out, err := runFileTool(t, NewSendFileTool(), ctx, map[string]any{
+		"files": []map[string]any{
+			{"path": "a.txt", "caption": "  first file  "},
+			{"path": "sub/b.pdf"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("send_file batch: %v", err)
+	}
+	wantCalls := []sentFile{
+		{filepath.Join(root, "a.txt"), "a.txt", "first file"},
+		{filepath.Join(root, "sub", "b.pdf"), "b.pdf", ""},
+	}
+	if len(calls) != len(wantCalls) {
+		t.Fatalf("sender called %d times (%+v), want %d", len(calls), calls, len(wantCalls))
+	}
+	for i, want := range wantCalls {
+		if calls[i] != want {
+			t.Errorf("call %d = %+v, want %+v", i, calls[i], want)
+		}
+	}
+	if !strings.Contains(out, "sent 2 file(s): a.txt, b.pdf") {
+		t.Errorf("summary = %q, want sent 2 file(s): a.txt, b.pdf", out)
+	}
+}
+
+func TestSendFileRejectsUnsafeAndMissing(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(filepath.Dir(root), "outside.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ok.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatalf("seed ok.txt: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "dir"), 0o755); err != nil {
+		t.Fatalf("mkdir dir: %v", err)
+	}
+
+	calls := 0
+	ctx := WithFileSender(WithUserWorkspace(context.Background(), root), func(_ context.Context, _, _, _ string) error {
+		calls++
+		return nil
+	})
+	tool := NewSendFileTool()
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"traversal", map[string]any{"files": []map[string]any{{"path": "../outside.txt"}}}},
+		{"traversal after valid file", map[string]any{"files": []map[string]any{{"path": "ok.txt"}, {"path": "../outside.txt"}}}},
+		{"missing file", map[string]any{"files": []map[string]any{{"path": "missing.txt"}}}},
+		{"directory", map[string]any{"files": []map[string]any{{"path": "dir"}}}},
+		{"empty batch", map[string]any{"files": []map[string]any{}}},
+		{"too many files", map[string]any{"files": make([]map[string]any, 11)}},
+	} {
+		if _, err := runFileTool(t, tool, ctx, tc.args); err == nil {
+			t.Errorf("%s: expected error", tc.name)
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("sender invoked %d times despite validation failures", calls)
+	}
+	if _, err := runFileTool(t, tool, WithFileSender(context.Background(), func(_ context.Context, _, _, _ string) error { return nil }), map[string]any{
+		"files": []map[string]any{{"path": "ok.txt"}},
+	}); err == nil {
+		t.Error("expected error when workspace context is missing")
+	}
+	if _, err := runFileTool(t, tool, WithUserWorkspace(context.Background(), root), map[string]any{
+		"files": []map[string]any{{"path": "ok.txt"}},
+	}); err == nil {
+		t.Error("expected error when file sender context is missing")
+	}
+}
+
 func TestDefaultToolsIncludeFileTools(t *testing.T) {
 	r := NewRegistry(DefaultTools()...)
-	for _, name := range []string{"create_file", "edit_file", "delete_file"} {
+	for _, name := range []string{"create_file", "edit_file", "delete_file", "send_file"} {
 		if _, ok := r.tools[name]; !ok {
 			t.Errorf("missing tool %q in DefaultTools", name)
 		}

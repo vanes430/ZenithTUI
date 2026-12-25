@@ -3,11 +3,15 @@ package wa
 import (
 	"context"
 	"fmt"
+	"mime"
+	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
@@ -285,6 +289,45 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 				})
 			}
 			return members, nil
+		})
+		replyCtx = tools.WithFileSender(replyCtx, func(sctx context.Context, absPath, fileName, caption string) error {
+			if c.cli == nil {
+				return fmt.Errorf("whatsapp client unavailable")
+			}
+			data, err := os.ReadFile(absPath)
+			if err != nil {
+				return fmt.Errorf("read file %s: %w", fileName, err)
+			}
+			mimeType := mime.TypeByExtension(filepath.Ext(fileName))
+			if mimeType == "" {
+				mimeType = http.DetectContentType(data)
+			}
+			uploaded, err := c.cli.Upload(sctx, data, whatsmeow.MediaDocument)
+			if err != nil {
+				return fmt.Errorf("upload file %s: %w", fileName, err)
+			}
+			doc := &waE2E.DocumentMessage{
+				URL:           &uploaded.URL,
+				DirectPath:    &uploaded.DirectPath,
+				MediaKey:      uploaded.MediaKey,
+				Mimetype:      proto.String(mimeType),
+				FileEncSHA256: uploaded.FileEncSHA256,
+				FileSHA256:    uploaded.FileSHA256,
+				FileLength:    &uploaded.FileLength,
+				FileName:      proto.String(fileName),
+			}
+			if caption != "" {
+				doc.Caption = proto.String(caption)
+			}
+			if _, err := c.cli.SendMessage(sctx, replyTo, &waE2E.Message{DocumentMessage: doc}); err != nil {
+				return fmt.Errorf("send file %s: %w", fileName, err)
+			}
+			content := fmt.Sprintf("sent file: %s", fileName)
+			if caption != "" {
+				content += " - " + caption
+			}
+			c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: content, Timestamp: time.Now()})
+			return nil
 		})
 		res, err := c.ai.Reply(replyCtx, userID, memory, inMem)
 		if err != nil {

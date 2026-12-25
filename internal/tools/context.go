@@ -73,3 +73,20 @@ func UserWorkspaceFromContext(ctx context.Context) string {
 	root, _ := ctx.Value(userWorkspaceKey{}).(string)
 	return root
 }
+
+// FileSender sends a single file from the caller's sandbox to the user, with an
+// optional caption. absPath is a validated absolute path within the sandbox.
+type FileSender func(ctx context.Context, absPath, fileName, caption string) error
+
+type fileSenderKey struct{}
+
+// WithFileSender returns a context carrying fn as the file sender.
+func WithFileSender(ctx context.Context, fn FileSender) context.Context {
+	return context.WithValue(ctx, fileSenderKey{}, fn)
+}
+
+// FileSenderFromContext returns the file sender carried by ctx, if any.
+func FileSenderFromContext(ctx context.Context) FileSender {
+	fn, _ := ctx.Value(fileSenderKey{}).(FileSender)
+	return fn
+}
