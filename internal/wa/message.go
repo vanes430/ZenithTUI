@@ -530,6 +530,16 @@ func (c *Client) handleMessage(evt *events.Message) {
 	text := extractText(evt.Message)
 	imgMsg := extractImageMessage(evt.Message)
 	stickerMsg := extractStickerMessage(evt.Message)
+	if imgMsg == nil && stickerMsg == nil {
+		if ctxInfo := messageContextInfo(evt.Message); ctxInfo != nil {
+			if qm := ctxInfo.GetQuotedMessage(); qm != nil {
+				imgMsg = extractImageMessage(qm)
+				if imgMsg == nil {
+					stickerMsg = extractStickerMessage(qm)
+				}
+			}
+		}
+	}
 	docMsg := extractDocumentMessage(evt.Message)
 	if text == "" && imgMsg != nil && c.media != nil {
 		text = imgMsg.GetCaption()
