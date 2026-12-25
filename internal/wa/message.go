@@ -213,8 +213,9 @@ func extractQuoted(msg *waE2E.Message) (string, string) {
 }
 
 // formatIncomingXML builds the XML-wrapped incoming message context passed to
-// the AI and stored in history.
-func formatIncomingXML(msgType string, at time.Time, number, name, trigger, groupID, quotedText, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime string, isSticker bool, text string) string {
+// the AI and stored in history. senderRole is empty for private chats or when
+// the group sender's role could not be resolved.
+func formatIncomingXML(msgType string, at time.Time, number, name, trigger, groupID, senderRole, quotedText, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime string, isSticker bool, text string) string {
 	var b strings.Builder
 	b.WriteString(`<incoming_message type="`)
 	b.WriteString(html.EscapeString(msgType))
@@ -230,6 +231,11 @@ func formatIncomingXML(msgType string, at time.Time, number, name, trigger, grou
 	if msgType == "group" {
 		b.WriteString(` group_id="`)
 		b.WriteString(html.EscapeString(groupID))
+		b.WriteString(`"`)
+	}
+	if senderRole != "" {
+		b.WriteString(` role="`)
+		b.WriteString(html.EscapeString(senderRole))
 		b.WriteString(`"`)
 	}
 	b.WriteString(">\n")
@@ -460,10 +466,11 @@ func (c *Client) handleMessage(evt *events.Message) {
 	if msgTime.IsZero() {
 		msgTime = time.Now()
 	}
+	senderRole := c.senderGroupRole(ctx, info, phone)
 	resolvedText := c.resolveMentions(ctx, text)
 	resolvedQuoted := c.resolveMentions(ctx, quotedText)
 	quotedNumber, quotedName := c.resolveJIDNumberAndName(ctx, quotedSender, groupID)
-	wrapped := formatIncomingXML(msgType, msgTime, number, name, trigger, groupID, resolvedQuoted, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime, isSticker, resolvedText)
+	wrapped := formatIncomingXML(msgType, msgTime, number, name, trigger, groupID, senderRole, resolvedQuoted, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime, isSticker, resolvedText)
 
 	replyTo := chat
 	quotedID := string(info.ID)
@@ -476,6 +483,54 @@ func (c *Client) handleMessage(evt *events.Message) {
 		return
 	}
 	c.enqueueUser(historyKey, displayUser, replyTo, wrapped, quotedID, replyQuotedSender, quotedMsg)
+}
+
+// senderGroupRole resolves the sender's role in a group chat from GetGroupInfo.
+// Returns "superadmin", "admin", "member", or "" when unavailable or on error.
+func (c *Client) senderGroupRole(ctx context.Context, info types.MessageInfo, phone string) string {
+	if !info.IsGroup || c.cli == nil {
+		return ""
+	}
+	group, err := c.cli.GetGroupInfo(ctx, info.Chat)
+	if err != nil {
+		c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: get group info for role %s: %v", info.Chat, err), At: time.Now()})
+		return ""
+	}
+	want := make(map[string]struct{})
+	for _, j := range []types.JID{info.Sender, info.SenderAlt} {
+		if u := digitsOnly(j.ToNonAD().User); u != "" {
+			want[u] = struct{}{}
+		}
+	}
+	if phone != "" {
+		want[phone] = struct{}{}
+	}
+	if len(want) == 0 {
+		return ""
+	}
+	for _, p := range group.Participants {
+		matches := false
+		for _, j := range []types.JID{p.JID, p.PhoneNumber, p.LID} {
+			if u := digitsOnly(j.ToNonAD().User); u != "" {
+				if _, ok := want[u]; ok {
+					matches = true
+					break
+				}
+			}
+		}
+		if !matches {
+			continue
+		}
+		switch {
+		case p.IsSuperAdmin:
+			return "superadmin"
+		case p.IsAdmin:
+			return "admin"
+		default:
+			return "member"
+		}
+	}
+	return ""
 }
 
 // resolveSenderPhone resolves the sender's digits-only phone number, preferring
