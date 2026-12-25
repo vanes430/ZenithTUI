@@ -48,24 +48,30 @@ internal/ai/
   media.go                  MediaClient: Anthropic-compatible POST {base_url}/messages for image analysis
 internal/tools/             Model-callable tools — one file per tool, plus registry and context plumbing
   registry.go               Tool/Registry: sorted Names()/Specs() (byte-stable), Execute() returns "error: ..." strings
-  context.go                ctx-carried ProgressSender / ToolObserver / GroupMemberLister + GroupMember type
+  context.go                ctx-carried ProgressSender / ToolObserver / GroupMemberLister / UserWorkspace / FileSender + GroupMember type
+  sandbox.go                resolveSandboxPath (strict in-workspace; rejects traversal/symlink escape) + atomicWriteFile
   browser_search.go         browser_search tool (web search endpoint, optional summarizer cleaner)
   browser_fetch.go          browser_fetch tool (TinyFish fetch API, optional summarizer cleaner)
   image_vision.go           image_vision tool (local image strictly inside data/temp/)
   send_progress.go          send_progress tool (intermediate WhatsApp progress message)
   list_group_members.go     list_group_members tool (required case-insensitive regex + admin status)
+  create_file.go edit_file.go delete_file.go   sandboxed file create / exact edit / delete
+  read_file.go list_files.go send_file.go      sandboxed read / recursive list / batch WhatsApp send
+  file_tools_test.go        file-tool sandbox + per-user isolation tests
 internal/wa/
   client.go                 whatsmeow client, QR/pairing events to TUI, Close()/Reconnect()/Disconnect()
   message.go                Incoming pipeline: media/sticker download+auto-analysis, XML wrap, triggers
   queue.go                  Per-user FIFO queues, global AI semaphore (max 2), processUser turn, compaction
   logger.go                 sinkLogger -> TUI; suppressedDebugPrefixes + humanizeDebug (see below)
   whitelist.go              Sender/group whitelist persisted to data/whitelist.json
+  member_labels.go          Per-group member-label cache persisted to data/member_labels.json (atomic)
+  xml_global.go xml_private.go xml_group.go   Incoming-message XML: shared/private parts; group adds role+label attrs
 internal/tui/
   model.go                  Bubble Tea v2 model/update/view, tabs, paste/copy routing, mouse handling
   events.go                 EventChannel (non-blocking Emit) and event types
-  console.go logs.go stats.go sysstats.go theme.go
-  config_tab.go manage_tab.go prompts_tab.go   Config / Manage / Prompts tabs
-  clipboard_scratch_test.go logs_repeat_test.go
+  console.go logs.go stats.go sysstats.go theme.go   Dracula palette (native terminal bg)
+  config_tab.go manage_tab.go prompts_tab.go ai_raw_tab.go   Config / Manage / Prompts / AI Raw tabs
+  clipboard_scratch_test.go logs_repeat_test.go guard_busy_test.go
 prompts/
   system.md                 System prompt (required; loaded by internal/prompt)
   compact.md                Compaction mini-agent prompt (optional; built-in default if missing)
@@ -79,6 +85,8 @@ data/                       Runtime data (gitignored)
   history/<sanitized_user>/history.json   chat history <sanitized_user>/memory.json   compaction memory
   whitelist.json           _sender/group whitelist (path hardcoded in main)
   temp/<historyKey>/        downloaded images/stickers awaiting analysis
+  workspaces/<sanitized_user>/   isolated per-user file-tool sandbox (data/workspaces/<user>/)
+  member_labels.json        per-group member labels (<group digits> -> <user digits> -> label)
 ```
 
 History is **one directory per sanitized user** (`history/store.go`:
@@ -89,12 +97,14 @@ History is **one directory per sanitized user** (`history/store.go`:
 
 Keep tools modular: **one file per tool** in `internal/tools/`, registered
 through `registry.go`. Dependencies are passed via `context.go` context keys
-(`ProgressSender`, `ToolObserver`, `GroupMemberLister`) so tools never import
-WhatsApp/OpenAI types. `Registry.Specs()`/`Names()` are sorted alphabetically
-to keep requests byte-stable for prompt caching.
+(`ProgressSender`, `ToolObserver`, `GroupMemberLister`, `UserWorkspace`,
+`FileSender`) so tools never import WhatsApp/OpenAI types.
+`Registry.Specs()`/`Names()` are sorted alphabetically to keep requests
+byte-stable for prompt caching.
 
 - Always registered (`tools.DefaultTools()`, wired in `ai.NewClient`):
-  `send_progress`, `list_group_members`.
+  `send_progress`, `list_group_members`, `create_file`, `edit_file`,
+  `delete_file`, `send_file`, `read_file`, `list_files`.
 - Conditionally registered in `cmd/zenith/main.go`:
   - `browser_search` only when `search.url != ""` (POST endpoint, Bearer
     `search.api_key`, payload model `search.model`; `query` required,
@@ -121,6 +131,36 @@ to keep requests byte-stable for prompt caching.
   analysis is delegated to the media client's `AnalyzeImage`.
 - `send_progress`: requires `message`; sends via the context
   `ProgressSender` (wired in `queue.go` to WhatsApp + a TUI chat event).
+- File tools (`create_file`, `edit_file`, `delete_file`, `read_file`,
+  `list_files`, `send_file`) operate only inside the caller's isolated
+  per-user workspace `data/workspaces/<user>/` (wired in `queue.go` via
+  `WithUserWorkspace` + `sanitizeWorkspaceUser`); paths are relative to that
+  root and resolved by `sandbox.go: resolveSandboxPath`, which rejects empty/
+  absolute paths, lexical traversal, and symlinks (on the root or any existing
+  ancestor) escaping the root. Writes (`create_file`, `edit_file`) go through
+  `atomicWriteFile` (temp file in the same dir + sync + rename, perm preserved
+  for edits). `edit_file` requires exact `old_string` -> `new_string` matching
+  exactly once unless `replace_all=true`. `delete_file` refuses directories and
+  the workspace root. `read_file` truncates (default 12000, clamped 100–50000
+  chars); `list_files` is recursive, sorted, capped at 200 entries.
+  `send_file` batches 1–10 files, each sent to WhatsApp as its own message with
+  an optional per-file `caption`, via the context `FileSender` (wired in
+  `queue.go`); every path is validated before anything is sent. See
+  `file_tools_test.go` (sandbox rejection, per-user isolation, batch send).
+
+### Member labels & incoming XML
+
+`internal/wa/member_labels.go` caches per-group member labels
+(`<group digits> -> <user digits> -> label`, persisted atomically to
+`data/member_labels.json`). Labels are captured from
+`GROUP_MEMBER_LABEL_CHANGE` protocol messages and from `ContextInfo`
+member labels on regular group messages (`message.go`), and bulk-loaded from
+`HistorySync` conversations (`client.go`).
+
+Incoming-message XML is built in `xml_global.go` (shared base/body),
+`xml_private.go`, and `xml_group.go`: only the group variant emits the
+`group_id`, `label`, and `role` attributes, so private messages never carry
+role/label.
 
 ### Media / sticker handling
 
@@ -154,7 +194,8 @@ the TUI:
 "<message ", "Decrypting message ", "Stored message secret key ",
 "<receipt ", "<ack class=\"receipt\"", "<chatstate ",
 "Found message in local cache to accept retry receipt ",
-"Unknown element in group node "
+"Unknown element in group node ",
+"Processed sender key distribution message from ", "Business name of "
 ```
 
 Other XML debug output is condensed by `humanizeDebug` into one-line
@@ -189,28 +230,49 @@ summaries (e.g. `wa: handshake authenticated`, `sync: requesting app state (...)
 
 ## TUI
 
-Four tabs (`internal/tui/model.go`, `Tab` constants, in this order):
+Five tabs (`internal/tui/model.go`, `Tab` constants, `Alt+1..5` / `F1..F5`):
 **Dashboard** (logs, stats, action buttons, console input), **Config**
 (editable HOCON fields loaded from / saved to the `-config` file),
 **Manage** (history sessions + WhatsApp groups, group lock toggle),
 **Prompts** (editor for files in the prompts dir; saves are picked up live
-via `HotPrompt`).
+via `HotPrompt`), **AI Raw** (`ai_raw_tab.go`: live REQ/RES watcher over a
+bounded 100-event ring fed by `AIRawEvent`, following the newest entry unless
+navigated away).
+
+The palette is Dracula (`theme.go`), but the canvas uses the terminal's native
+background (cells with no explicit background render transparent); only
+elevated surfaces (pills, inputs, cards) carry Dracula backgrounds.
+
+- **Logs**: `Ctrl+F` toggles live search (query filters as you type; Enter
+  keeps it, Esc clears). Consecutive duplicates (same level+message, except
+  chat levels `in`/`out`/`in_blocked`) coalesce into one row with an `x2`/`x3`
+  counter instead of new rows.
+- **Manage**: `/` toggles live search over both columns; a vertical column
+  divider (`│` with `┬`/`┴` caps) separates sessions from groups.
+- **Config**: `api_key` fields are masked (`Ctrl+R` reveals/hides); typed
+  inputs replace free text for bools (Space/←/→/Enter toggles `[x] true`) and
+  the `reasoning_effort` enum (←/→ cycles).
+- **Guards**: disruptive actions while workers are busy, and actions that
+  would discard unsaved Config/Prompts edits, require repeating the same
+  action within 5s to force through (`guardBusyAction` /
+  `guardDiscardUnsaved` in `model.go`).
 
 Copy/paste behavior (all clipboard writes via `tea.SetClipboard`):
 
 - **Bracketed paste** (`tea.PasteMsg` → `handlePaste`, routed per tab):
   Dashboard console and Config fields use `flattenPaste` (ANSI stripped,
   CRLF/CR/LF/tab → one space, control runes dropped); Prompts preserves line
-  breaks and splices at the editor cursor; Manage ignores paste.
+  breaks and splices at the editor cursor; Manage and AI Raw ignore paste.
 - **Copy shortcuts** `Alt+C` / `Ctrl+Y` (`isCopyKey` in `model.go`: checks
   `Keystroke()` plus `Mod`/`Code`/`Text`, because `String()` hides the Alt
   modifier on Alt+letter presses; `Ctrl+C` is never copy — it stays the quit
-  key). Handled in the Config tab (copies the focused field's value) and the
-  Prompts tab (copies the whole current prompt file).
+  key). Handled in the Config tab (copies the focused field's value), the
+  Prompts tab (copies the whole current prompt file), and the AI Raw tab
+  (copies the selected payload).
 - **Right-click** (`MouseReleaseMsg` with `tea.MouseRight`): Dashboard/Logs
   copies the full raw message of the log entry under the cursor; Config
   copies the focused field's value; Prompts copies the current prompt;
-  Manage is a no-op. (Also: drag-selecting log text copies on release, and
+  AI Raw copies the selected payload; Manage is a no-op. (Also: drag-selecting log text copies on release, and
   the console `copy` command copies the latest non-meta log entry.)
 
 ## Engineering Rules
