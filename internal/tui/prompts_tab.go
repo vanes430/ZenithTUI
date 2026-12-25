@@ -49,6 +49,7 @@ func (m *Model) loadPrompts() {
 	m.promptsCursorCol = 0
 	m.promptsScroll = 0
 	m.promptsHScroll = 0
+	m.promptsDirty = false
 
 	if m.promptsDir == "" {
 		m.promptsErr = "prompts dir not set"
@@ -109,6 +110,7 @@ func (m *Model) loadPromptFile(idx int) {
 	m.promptsCursorCol = 0
 	m.promptsScroll = 0
 	m.promptsHScroll = 0
+	m.promptsDirty = false
 	path := filepath.Join(m.promptsDir, filepath.Base(name))
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -134,6 +136,21 @@ func (m Model) promptFilePath() string {
 		return ""
 	}
 	return filepath.Join(m.promptsDir, filepath.Base(m.promptsCurrent))
+}
+
+// promptsSelectedFileSize returns the on-disk size of the current prompt
+// file, falling back to the editor content length when the file cannot be
+// stat'ed (e.g. a manually constructed model in tests).
+func (m Model) promptsSelectedFileSize() (int64, bool) {
+	if path := m.promptFilePath(); path != "" {
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			return info.Size(), true
+		}
+	}
+	if m.promptsCurrent == "" {
+		return 0, false
+	}
+	return int64(len(strings.Join(m.promptsLines, "\n"))), true
 }
 
 // writeFileAtomic writes data to path via a synced temporary file in the same
@@ -193,6 +210,7 @@ func (m *Model) savePromptAndReport() bool {
 	}
 	m.promptsStatus = "✓ Saved (live!)"
 	m.promptsStatusErr = false
+	m.promptsDirty = false
 	return true
 }
 
@@ -334,6 +352,18 @@ func (m *Model) insertPromptsText(content string) {
 		}
 		parts[i] = b.String()
 	}
+	changed := len(parts) > 1
+	if !changed {
+		for _, part := range parts {
+			if part != "" {
+				changed = true
+				break
+			}
+		}
+	}
+	if changed {
+		m.promptsDirty = true
+	}
 	if len(m.promptsLines) == 0 {
 		m.promptsLines = []string{""}
 		m.promptsCursorRow = 0
@@ -439,12 +469,14 @@ func (m *Model) insertPromptRune(r rune) {
 	next = append(next, r)
 	next = append(next, rs[col:]...)
 	m.promptsLines[row] = string(next)
+	m.promptsDirty = true
 	m.promptsCursorRow = row
 	m.promptsCursorCol = col + 1
 }
 
 // insertPromptNewline splits the current line at the cursor.
 func (m *Model) insertPromptNewline() {
+	m.promptsDirty = true
 	if len(m.promptsLines) == 0 {
 		m.promptsLines = []string{"", ""}
 		m.promptsCursorRow = 1
@@ -478,6 +510,7 @@ func (m *Model) deletePromptBackward() {
 		next = append(next, rs[:col-1]...)
 		next = append(next, rs[col:]...)
 		m.promptsLines[row] = string(next)
+		m.promptsDirty = true
 		m.promptsCursorRow = row
 		m.promptsCursorCol = col - 1
 		return
@@ -492,6 +525,7 @@ func (m *Model) deletePromptBackward() {
 	merged = append(merged, rs...)
 	m.promptsLines[row-1] = string(merged)
 	m.promptsLines = append(m.promptsLines[:row], m.promptsLines[row+1:]...)
+	m.promptsDirty = true
 	m.promptsCursorRow = row - 1
 	m.promptsCursorCol = len(prev)
 }
@@ -510,6 +544,7 @@ func (m *Model) deletePromptForward() {
 		next = append(next, rs[:col]...)
 		next = append(next, rs[col+1:]...)
 		m.promptsLines[row] = string(next)
+		m.promptsDirty = true
 		return
 	}
 	if row >= len(m.promptsLines)-1 {
@@ -517,6 +552,7 @@ func (m *Model) deletePromptForward() {
 	}
 	merged := append(rs, []rune(m.promptsLines[row+1])...)
 	m.promptsLines[row] = string(merged)
+	m.promptsDirty = true
 	m.promptsLines = append(m.promptsLines[:row+1], m.promptsLines[row+2:]...)
 }
 
@@ -598,6 +634,7 @@ type promptsGeometry struct {
 	rightX, rightW int
 	headerY        int
 	bodyY, bodyH   int
+	statusY        int // bottom inner row for the editor status line, or -1
 }
 
 // promptsPanelBounds returns the outer rectangle of the Prompts panel.
@@ -647,7 +684,14 @@ func (m Model) promptsLayout() promptsGeometry {
 	g.rightX = g.ix + g.leftW + 1
 	g.headerY = g.iy
 	g.bodyY = g.iy + 1
-	g.bodyH = g.ih - 1
+	g.statusY = -1
+	if g.ih >= 3 {
+		// Reserve the bottom inner row for the editor status line.
+		g.bodyH = g.ih - 2
+		g.statusY = g.bodyY + g.bodyH
+	} else {
+		g.bodyH = g.ih - 1
+	}
 	if g.bodyH < 0 {
 		g.bodyH = 0
 	}
@@ -754,18 +798,22 @@ func (m Model) promptsPills() []promptPill {
 	if w < 2 || h < 2 {
 		return nil
 	}
+	saveFg := cDim
+	if m.promptsDirty {
+		saveFg = cEmerald
+	}
 	defs := []struct {
 		label  string
 		action string
-		bg     color.Color
+		fg     color.Color
 	}{
-		{"Save", "save", cEmerald},
+		{"[Ctrl+S] Save", "save", saveFg},
 		{"Reload", "reload", cIndigo},
 	}
 	rendered := make([]string, len(defs))
 	total := 0
 	for i, d := range defs {
-		rendered[i] = renderPill(d.bg, cBg, true, d.label)
+		rendered[i] = renderPill(cPillBg, d.fg, false, d.label)
 		total += lipgloss.Width(rendered[i])
 		if i > 0 {
 			total++
@@ -798,7 +846,13 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 	if w < 2 || h < 2 {
 		return
 	}
-	g.panelPill(x, y, w, h, "Prompts", cPillBg, cMuted, false)
+	title := ""
+	titleFg := cMuted
+	if m.promptsDirty {
+		title = "* Unsaved changes"
+		titleFg = cAmber
+	}
+	g.panelPill(x, y, w, h, title, cPillBg, titleFg, false)
 	if m.promptsStatus != "" {
 		style := lipgloss.NewStyle().Foreground(cEmerald)
 		if m.promptsStatusErr {
@@ -847,6 +901,20 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 			line := m.renderPromptsFileRow(m.promptsFiles[idx], idx == m.promptsFocus)
 			g.put(l.leftX, l.bodyY+row, fitStyled(line, l.leftW))
 		}
+		// Selected-file size below the list, only when a free row remains.
+		if m.promptsCurrent != "" {
+			used := len(m.promptsFiles) - scroll
+			if used >= 0 && used < l.bodyH {
+				if size, ok := m.promptsSelectedFileSize(); ok {
+					meta := fmt.Sprintf("%d B", size)
+					if size >= 1024 {
+						meta = fmt.Sprintf("%d B (%.1f KB)", size, float64(size)/1024.0)
+					}
+					metaLine := lipgloss.NewStyle().Foreground(cDim).Render("  " + meta)
+					g.put(l.leftX, l.bodyY+used, fitStyled(metaLine, l.leftW))
+				}
+			}
+		}
 	}
 
 	// Right column: editor.
@@ -869,7 +937,7 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 		}
 		return
 	}
-	if len(m.promptsLines) == 0 || l.bodyH <= 0 {
+	if l.bodyH <= 0 && l.statusY < 0 {
 		return
 	}
 
@@ -907,30 +975,66 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 		)
 		g.put(l.rightX, l.bodyY+row, fitStyled(gutter+editorLine, l.rightW))
 	}
+
+	// Editor status line on the reserved bottom inner row of the right pane.
+	if l.statusY >= 0 {
+		row := 0
+		col := 0
+		if len(m.promptsLines) > 0 {
+			row = clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
+			col = clampInt(m.promptsCursorCol, 0, len([]rune(m.promptsLines[row])))
+		}
+		content := strings.Join(m.promptsLines, "\n")
+		totalChars := len([]rune(content))
+		tokens := totalChars / 4
+		if content != "" && tokens < 1 {
+			tokens = 1
+		}
+		status := fmt.Sprintf("Ln %d, Col %d  ·  %d lines  ·  ~%d tokens", row+1, col+1, len(m.promptsLines), tokens)
+		statusLine := lipgloss.NewStyle().Foreground(cDim).Render(status)
+		g.put(l.rightX, l.statusY, fitStyled(statusLine, l.rightW))
+	}
 }
 
 // renderPromptsFileRow renders one selectable file row in the left list.
 func (m Model) renderPromptsFileRow(name string, selected bool) string {
+	if selected {
+		marker := lipgloss.NewStyle().Foreground(cIndigo).Render("▌ ")
+		nameStyle := lipgloss.NewStyle().Foreground(cBright)
+		return marker + nameStyle.Render(sanitizeText(name))
+	}
 	prefix := "  "
 	style := lipgloss.NewStyle().Foreground(cText)
-	if selected {
-		prefix = "▸ "
-		style = lipgloss.NewStyle().Foreground(cBright)
-	}
 	return prefix + style.Render(sanitizeText(name))
 }
 
 // renderPromptEditorLine renders one editor line with horizontal scrolling,
-// tab expansion, and a highlighted cursor cell.
+// tab expansion, a highlighted cursor cell, subtle markdown/XML tinting, and
+// a dim '…' overflow indicator at any clipped edge.
 func renderPromptEditorLine(line string, cursorCol int, isCursor bool, hscroll, width int) string {
 	if width <= 0 {
 		return ""
 	}
+	if hscroll < 0 {
+		hscroll = 0
+	}
 	runes := []rune(line)
 	cursorCol = clampInt(cursorCol, 0, len(runes))
 	textStyle := lipgloss.NewStyle().Foreground(cText)
+	trimmed := strings.TrimLeft(line, " \t")
+	switch {
+	case strings.HasPrefix(trimmed, "#"):
+		textStyle = lipgloss.NewStyle().Foreground(cIndigo)
+	case strings.HasPrefix(trimmed, "<") && strings.Contains(trimmed, ">"):
+		textStyle = lipgloss.NewStyle().Foreground(cViolet)
+	}
 	cursorStyle := lipgloss.NewStyle().Foreground(cBg).Background(cCyan)
-	var b strings.Builder
+	type editorCell struct {
+		text   string
+		style  lipgloss.Style
+		cursor bool
+	}
+	var cells []editorCell
 	col := 0
 	endCol := hscroll + width
 	writeCell := func(r rune, rw int, cursor bool) {
@@ -951,16 +1055,16 @@ func renderPromptEditorLine(line string, cursorCol int, isCursor bool, hscroll, 
 			if vis > endCol-hscroll {
 				vis = endCol - hscroll
 			}
-			for k := 0; k < vis; k++ {
-				b.WriteString(style.Render(" "))
+			if vis > 0 {
+				cells = append(cells, editorCell{text: strings.Repeat(" ", vis), style: style, cursor: cursor})
 			}
 		} else if col+rw > endCol {
 			n := endCol - col
-			for k := 0; k < n; k++ {
-				b.WriteString(style.Render(" "))
+			if n > 0 {
+				cells = append(cells, editorCell{text: strings.Repeat(" ", n), style: style, cursor: cursor})
 			}
 		} else {
-			b.WriteString(style.Render(string(r)))
+			cells = append(cells, editorCell{text: string(r), style: style, cursor: cursor})
 		}
 		col += rw
 	}
@@ -980,6 +1084,30 @@ func renderPromptEditorLine(line string, cursorCol int, isCursor bool, hscroll, 
 	}
 	if isCursor && cursorCol >= len(runes) {
 		writeCell(' ', 1, true)
+	}
+
+	lineW := promptLineDisplayWidth(runes)
+	leftOverflow := hscroll > 0 && lineW > 0
+	rightOverflow := lineW > hscroll+width
+	indicatorStyle := lipgloss.NewStyle().Foreground(cDim)
+	if len(cells) == 0 {
+		if leftOverflow || rightOverflow {
+			cells = append(cells, editorCell{text: "…", style: indicatorStyle})
+		}
+	} else {
+		if leftOverflow && !cells[0].cursor {
+			cells[0].text = "…"
+			cells[0].style = indicatorStyle
+		}
+		if rightOverflow && !cells[len(cells)-1].cursor {
+			cells[len(cells)-1].text = "…"
+			cells[len(cells)-1].style = indicatorStyle
+		}
+	}
+
+	var b strings.Builder
+	for _, cell := range cells {
+		b.WriteString(cell.style.Render(cell.text))
 	}
 	return fitStyled(b.String(), width)
 }

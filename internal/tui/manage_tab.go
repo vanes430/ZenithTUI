@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"image/color"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -93,7 +94,7 @@ func (m Model) handleManageData(msg manageDataMsg) (tea.Model, tea.Cmd) {
 	m.manageLoaded = true
 	m.manageErr = ""
 	m.clampManageState()
-	m.setManageStatus(fmt.Sprintf("✓ %d users · %d groups", len(msg.users), len(msg.groups)), false)
+	m.setManageStatus("✓ loaded", false)
 	return m, nil
 }
 
@@ -437,19 +438,19 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 	leftDefs := []struct {
 		action  string
 		label   string
-		bg      color.Color
+		fg      color.Color
 		enabled bool
 	}{
-		{"compact", "Compact", cIndigo, hasUser},
-		{"delete", "Delete", cRose, hasUser},
-		{"refresh", "Refresh", cEmerald, true},
+		{"compact", "[c] Compact", cIndigo, hasUser},
+		{"delete", "[d] Delete", cRose, hasUser},
+		{"refresh", "[r] Refresh", cEmerald, true},
 	}
 	var buttons []manageButton
 	cursor := l.leftX
 	for _, d := range leftDefs {
-		bg, fg, bold := d.bg, color.Color(cBg), true
+		bg, fg, bold := color.Color(cPillBg), d.fg, false
 		if !d.enabled {
-			bg, fg, bold = cPillBg, cDim, false
+			fg = cDim
 		}
 		rendered := renderPill(bg, fg, bold, d.label)
 		pw := lipgloss.Width(rendered)
@@ -464,16 +465,16 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 		cursor += pw + 1
 	}
 
-	toggleLabel := "Unlock"
-	toggleBg, toggleFg, toggleBold := color.Color(cEmerald), color.Color(cBg), true
+	toggleLabel := "[Space] Unlock"
+	toggleFg := color.Color(cEmerald)
 	if hasGroup && m.manageGroups[m.manageGroupFocus].Unlocked {
-		toggleLabel = "Lock"
-		toggleBg = cAmber
+		toggleLabel = "[Space] Lock"
+		toggleFg = cAmber
 	}
 	if !hasGroup {
-		toggleBg, toggleFg, toggleBold = cPillBg, cDim, false
+		toggleFg = cDim
 	}
-	rendered := renderPill(toggleBg, toggleFg, toggleBold, toggleLabel)
+	rendered := renderPill(cPillBg, toggleFg, false, toggleLabel)
 	pw := lipgloss.Width(rendered)
 	if pw <= l.rightW {
 		x := l.rightX + l.rightW - pw
@@ -491,7 +492,7 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 	if w < 2 || h < 2 {
 		return
 	}
-	g.panelPill(x, y, w, h, "Manage", cPillBg, cMuted, false)
+	g.panel(x, y, w, h, "")
 	if m.manageStatus != "" {
 		fg := color.Color(cEmerald)
 		if m.manageStatusErr {
@@ -539,7 +540,7 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 				break
 			}
 			selected := idx == m.manageUserFocus
-			line := m.renderManageUserRow(m.manageUsers[idx], selected, m.manageCol == 0)
+			line := m.renderManageUserRow(m.manageUsers[idx], selected, m.manageCol == 0, l.leftW)
 			g.put(l.leftX, l.listY+row, fitStyled(line, l.leftW))
 		}
 	}
@@ -575,34 +576,132 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 	}
 }
 
-// renderManageUserRow renders one selectable user row with message count,
-// memory indicator, and last-update time.
-func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool) string {
-	id := sanitizeText(u.UserID)
-	if id == "" {
-		id = "user"
+// manageLast4 returns the last 4 characters of s before any '@'.
+func manageLast4(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, "@"); i >= 0 {
+		s = s[:i]
 	}
-	prefix := "  "
-	idStyle := lipgloss.NewStyle().Foreground(cText)
-	metaStyle := lipgloss.NewStyle().Foreground(cMuted)
-	if selected {
-		prefix = "▸ "
-		idStyle = lipgloss.NewStyle().Foreground(cText)
-		if activeCol {
-			idStyle = lipgloss.NewStyle().Foreground(cBright)
+	if len(s) > 4 {
+		return s[len(s)-4:]
+	}
+	return s
+}
+
+// manageGroupLabelForKey resolves a composite user key's group prefix to
+// "@<group name>" from m.manageGroups, or "#<last4>" as a fallback.
+func (m Model) manageGroupLabelForKey(groupKey string) string {
+	groupKey = strings.TrimSpace(groupKey)
+	if groupKey == "" {
+		return ""
+	}
+	keyID := groupKey
+	if i := strings.Index(keyID, "@"); i >= 0 {
+		keyID = keyID[:i]
+	}
+	for _, g := range m.manageGroups {
+		jidID := g.JID
+		if i := strings.Index(jidID, "@"); i >= 0 {
+			jidID = jidID[:i]
+		}
+		if g.JID == groupKey || jidID == keyID {
+			if name := sanitizeText(g.Name); name != "" {
+				return "@" + name
+			}
+			break
 		}
 	}
-	meta := fmt.Sprintf("%d msgs", u.Messages)
-	line := prefix + idStyle.Render(id) + "  " + metaStyle.Render(meta)
-	if u.HasMemory {
-		line += "  " + lipgloss.NewStyle().Foreground(cEmerald).Render("[mem]")
+	if last := manageLast4(groupKey); last != "" {
+		return "#" + last
 	}
-	return line
+	return ""
+}
+
+// renderManageUserRow renders one selectable user row with message count
+// and memory indicator right-aligned to width. Composite keys
+// "<groupJID>__<phone>" show the phone part as primary text with a dim
+// group sub-label next to it.
+func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, width int) string {
+	raw := sanitizeText(u.UserID)
+	primary := raw
+	sublabel := ""
+	if idx := strings.LastIndex(raw, "__"); idx >= 0 {
+		groupKey := raw[:idx]
+		if userPart := raw[idx+2:]; userPart != "" {
+			primary = userPart
+			if at := strings.Index(primary, "@"); at > 0 {
+				primary = primary[:at]
+			}
+		}
+		sublabel = m.manageGroupLabelForKey(groupKey)
+	}
+	if primary == "" {
+		primary = "user"
+	}
+	var prefix string
+	idStyle := lipgloss.NewStyle().Foreground(cText)
+	if selected && activeCol {
+		prefix = lipgloss.NewStyle().Foreground(cIndigo).Render("▌ ")
+		idStyle = lipgloss.NewStyle().Foreground(cBright)
+	} else if selected {
+		prefix = lipgloss.NewStyle().Foreground(cDim).Render("· ")
+	} else {
+		prefix = "  "
+	}
+	metaStyle := lipgloss.NewStyle().Foreground(cMuted)
+	metaRendered := metaStyle.Render(fmt.Sprintf("%d msgs", u.Messages))
+	if u.HasMemory {
+		metaRendered += " " + lipgloss.NewStyle().Foreground(cEmerald).Render("[mem]")
+	}
+	metaW := lipgloss.Width(metaRendered)
+	if width <= 0 {
+		line := prefix + idStyle.Render(primary)
+		if sublabel != "" {
+			line += " " + lipgloss.NewStyle().Foreground(cDim).Render(sublabel)
+		}
+		return line + "  " + metaRendered
+	}
+	avail := width - 2 - 1 - metaW
+	if avail <= 0 {
+		return truncateStyled(prefix+metaRendered, width)
+	}
+	primaryShown := primary
+	subShown := sublabel
+	if lipgloss.Width(primaryShown) > avail {
+		if avail == 1 {
+			primaryShown = ansi.Truncate(primaryShown, avail, "")
+		} else {
+			primaryShown = ansi.Truncate(primaryShown, avail, "…")
+		}
+		subShown = ""
+	} else if subShown != "" {
+		rem := avail - lipgloss.Width(primaryShown) - 1
+		if rem <= 0 {
+			subShown = ""
+		} else if lipgloss.Width(subShown) > rem {
+			if rem == 1 {
+				subShown = ansi.Truncate(subShown, rem, "")
+			} else {
+				subShown = ansi.Truncate(subShown, rem, "…")
+			}
+		}
+	}
+	left := idStyle.Render(primaryShown)
+	leftW := lipgloss.Width(primaryShown)
+	if subShown != "" {
+		left += " " + lipgloss.NewStyle().Foreground(cDim).Render(subShown)
+		leftW += 1 + lipgloss.Width(subShown)
+	}
+	gap := width - 2 - leftW - metaW
+	if gap < 1 {
+		gap = 1
+	}
+	return prefix + left + strings.Repeat(" ", gap) + metaRendered
 }
 
 // renderManageGroupRow renders one selectable group row with its sanitized
-// name and an unlocked/locked badge, truncating only the name so the badge
-// always stays visible.
+// name, a dim 4-digit JID suffix, and an unlocked/locked badge right-aligned
+// to width, truncating only the name so the suffix and badge stay visible.
 func (m Model) renderManageGroupRow(item ManageGroupItem, selected, activeCol bool, width int) string {
 	name := sanitizeText(item.Name)
 	if name == "" {
@@ -619,19 +718,55 @@ func (m Model) renderManageGroupRow(item ManageGroupItem, selected, activeCol bo
 	}
 	badgeW := lipgloss.Width(badge)
 	nameStyle := lipgloss.NewStyle().Foreground(cText)
-	prefix := "  "
-	if selected {
-		prefix = "▸ "
-		if activeCol {
-			nameStyle = lipgloss.NewStyle().Foreground(cBright)
-		} else {
-			nameStyle = lipgloss.NewStyle().Foreground(cText)
-		}
+	var prefix string
+	if selected && activeCol {
+		prefix = lipgloss.NewStyle().Foreground(cIndigo).Render("▌ ")
+		nameStyle = lipgloss.NewStyle().Foreground(cBright)
+	} else if selected {
+		prefix = lipgloss.NewStyle().Foreground(cDim).Render("· ")
+	} else {
+		prefix = "  "
 	}
-	if avail := width - 2 - 1 - badgeW; avail > 0 {
-		name = ansi.Truncate(name, avail, "…")
-	} else if width > 0 {
+	suffix := ""
+	if last := manageLast4(item.JID); last != "" {
+		suffix = " #" + last
+	}
+	if width <= 0 {
+		line := prefix + nameStyle.Render(name)
+		if suffix != "" {
+			line += lipgloss.NewStyle().Foreground(cDim).Render(suffix)
+		}
+		return line + " " + badge
+	}
+	avail := width - 2 - 1 - badgeW
+	if avail <= 0 {
 		return truncateStyled(prefix+badge, width)
 	}
-	return prefix + nameStyle.Render(name) + " " + badge
+	nameShown := name
+	suffixShown := suffix
+	if suffixW := lipgloss.Width(suffixShown); suffixShown != "" && avail > suffixW {
+		nameAvail := avail - suffixW
+		if lipgloss.Width(nameShown) > nameAvail {
+			if nameAvail == 1 {
+				nameShown = ansi.Truncate(nameShown, nameAvail, "")
+			} else {
+				nameShown = ansi.Truncate(nameShown, nameAvail, "…")
+			}
+		}
+	} else {
+		suffixShown = ""
+		if lipgloss.Width(nameShown) > avail {
+			nameShown = ansi.Truncate(nameShown, avail, "…")
+		}
+	}
+	leftW := lipgloss.Width(nameShown) + lipgloss.Width(suffixShown)
+	gap := width - 2 - leftW - badgeW
+	if gap < 1 {
+		gap = 1
+	}
+	line := prefix + nameStyle.Render(nameShown)
+	if suffixShown != "" {
+		line += lipgloss.NewStyle().Foreground(cDim).Render(suffixShown)
+	}
+	return line + strings.Repeat(" ", gap) + badge
 }

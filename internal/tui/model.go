@@ -132,17 +132,19 @@ type Model struct {
 	promptsCursorCol  int
 	promptsScroll     int
 	promptsHScroll    int
+	promptsDirty      bool
 	promptsStatus     string
 	promptsStatusErr  bool
 	promptsErr        string
 
 	// Config tab state. configFields is loaded lazily from configPath when
 	// the tab is opened and reloaded via the [ ↻ Reload ] pill.
-	configPath      string
-	configFields    []configField
-	configFocus     int
-	configDirty     bool
-	configStatus    string
+	configPath         string
+	configFields       []configField
+	configFocus        int
+	configDirty        bool
+	configRevealSecret bool
+	configStatus       string
 	configStatusErr bool
 	configErr       string
 	configLoaded    bool
@@ -308,6 +310,7 @@ func (m Model) switchTab(tab Tab) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.activeTab = tab
+	m.configRevealSecret = false
 	switch tab {
 	case TabConfig:
 		m.loadConfig()
@@ -1033,7 +1036,11 @@ func (m Model) renderTabBar(g *grid) {
 func (m Model) footerText() string {
 	switch m.activeTab {
 	case TabConfig:
-		return "Alt+1..4 tabs  ·  ↑/↓/Tab field  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
+		base := "Alt+1..4 tabs  ·  ↑/↓/Tab field  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
+		if hint := m.configFocusedFieldHint(); hint != "" {
+			return hint + "  ·  " + base
+		}
+		return base
 	case TabManage:
 		return "Alt+1..4 tabs  ·  Tab column  ·  ↑/↓ select  ·  Enter/Space toggle  ·  Ctrl+C quit"
 	case TabPrompts:

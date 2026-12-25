@@ -236,6 +236,7 @@ func configFieldByHOCON(rv reflect.Value, section, key string) (reflect.Value, b
 func (m *Model) loadConfig() {
 	m.configScroll = 0
 	m.configFocus = 0
+	m.configRevealSecret = false
 	m.configLoaded = true
 	m.configDirty = false
 	m.configStatus = ""
@@ -285,11 +286,128 @@ func (m *Model) saveConfigAndReport() bool {
 	return true
 }
 
+// configReasoningEffortValues are the valid reasoning_effort values, in
+// cycle order for Left/Right on that field.
+var configReasoningEffortValues = []string{"none", "off", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// isConfigSecretKey reports whether a field key names a secret (contains
+// "api_key", case-insensitive).
+func isConfigSecretKey(key string) bool {
+	return strings.Contains(strings.ToLower(key), "api_key")
+}
+
+// isConfigReasoningEffortKey reports whether a field key is reasoning_effort.
+func isConfigReasoningEffortKey(key string) bool {
+	return strings.EqualFold(key, "reasoning_effort")
+}
+
+// maskConfigSecretValue masks a secret for display: first 4 + bullets +
+// last 4 when longer than 10 runes, all bullets when non-empty and short,
+// or empty when the value is empty.
+func maskConfigSecretValue(value string) string {
+	if value == "" {
+		return ""
+	}
+	r := []rune(value)
+	if len(r) > 10 {
+		return string(r[:4]) + "••••••" + string(r[len(r)-4:])
+	}
+	return "••••••••"
+}
+
+// toggleConfigBoolValue flips a boolean string ("true" <-> "false").
+func toggleConfigBoolValue(value string) string {
+	b, err := strconv.ParseBool(strings.TrimSpace(value))
+	if err != nil {
+		b = false
+	}
+	return strconv.FormatBool(!b)
+}
+
+// cycleConfigReasoningEffortValue moves value by delta through
+// configReasoningEffortValues, wrapping at the ends.
+func cycleConfigReasoningEffortValue(value string, delta int) string {
+	idx := -1
+	for i, v := range configReasoningEffortValues {
+		if strings.EqualFold(v, strings.TrimSpace(value)) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		if delta < 0 {
+			return configReasoningEffortValues[len(configReasoningEffortValues)-1]
+		}
+		return configReasoningEffortValues[0]
+	}
+	n := len(configReasoningEffortValues)
+	return configReasoningEffortValues[(idx+delta%n+n)%n]
+}
+
+// configFocusedFieldHint returns a concise hint for the currently focused
+// field, shown at the front of the Config footer.
+func (m Model) configFocusedFieldHint() string {
+	if m.configFocus < 0 || m.configFocus >= len(m.configFields) {
+		return ""
+	}
+	f := m.configFields[m.configFocus]
+	switch {
+	case isConfigSecretKey(f.key):
+		if m.configRevealSecret {
+			return f.key + ": revealed (Ctrl+R hide)"
+		}
+		return f.key + ": masked (Ctrl+R reveal)"
+	case isConfigReasoningEffortKey(f.key):
+		return f.key + ": ←/→ to cycle"
+	case f.isBool:
+		return f.key + ": Space to toggle"
+	case f.isInt && strings.EqualFold(f.key, "max_tokens"):
+		return "max_tokens: max output tokens (0 = default)"
+	case f.isInt:
+		return f.key + ": integer"
+	default:
+		return f.key + ": type to edit"
+	}
+}
+
 // handleConfigKey handles key presses while the Config tab is active. Typing
 // edits the focused field and never reaches the Dashboard console input.
 func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if isCopyKey(msg) {
 		return m.copyConfigField()
+	}
+	if msg.Keystroke() == "ctrl+r" ||
+		(msg.Mod&tea.ModCtrl != 0 && (msg.Code == 'r' || msg.Code == 'R' || msg.Text == "r" || msg.Text == "R")) {
+		m.configRevealSecret = !m.configRevealSecret
+		return m, nil
+	}
+	focusedValid := m.configFocus >= 0 && m.configFocus < len(m.configFields)
+	if focusedValid {
+		f := &m.configFields[m.configFocus]
+		if f.isBool {
+			switch msg.String() {
+			case "space", "left", "right", "enter":
+				f.value = toggleConfigBoolValue(f.value)
+				m.configDirty = true
+				return m, nil
+			}
+			if msg.Text == " " {
+				f.value = toggleConfigBoolValue(f.value)
+				m.configDirty = true
+				return m, nil
+			}
+		} else if isConfigReasoningEffortKey(f.key) {
+			switch msg.String() {
+			case "left":
+				f.value = cycleConfigReasoningEffortValue(f.value, -1)
+				m.configDirty = true
+				return m, nil
+			case "right":
+				f.value = cycleConfigReasoningEffortValue(f.value, 1)
+				m.configDirty = true
+				return m, nil
+			}
+		}
 	}
 	switch msg.String() {
 	case "ctrl+s":
@@ -308,17 +426,18 @@ func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.configScroll = clampInt(m.configScroll+m.configPageStep(), 0, m.configScrollLimit())
 		return m, nil
 	case "ctrl+u":
-		if m.configFocus >= 0 && m.configFocus < len(m.configFields) {
-			if m.configFields[m.configFocus].value != "" {
-				m.configFields[m.configFocus].value = ""
+		if focusedValid {
+			f := &m.configFields[m.configFocus]
+			if !f.isBool && !isConfigReasoningEffortKey(f.key) && f.value != "" {
+				f.value = ""
 				m.configDirty = true
 			}
 		}
 		return m, nil
 	case "backspace":
-		if m.configFocus >= 0 && m.configFocus < len(m.configFields) {
+		if focusedValid {
 			f := &m.configFields[m.configFocus]
-			if f.value != "" {
+			if !f.isBool && !isConfigReasoningEffortKey(f.key) && f.value != "" {
 				r := []rune(f.value)
 				f.value = string(r[:len(r)-1])
 				m.configDirty = true
@@ -326,8 +445,11 @@ func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && msg.Text != "" &&
-		m.configFocus >= 0 && m.configFocus < len(m.configFields) {
+	if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && msg.Text != "" && focusedValid {
+		f := &m.configFields[m.configFocus]
+		if f.isBool || isConfigReasoningEffortKey(f.key) {
+			return m, nil
+		}
 		var b strings.Builder
 		for _, r := range msg.Text {
 			if !unicode.IsControl(r) {
@@ -335,7 +457,7 @@ func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if b.Len() > 0 {
-			m.configFields[m.configFocus].value += b.String()
+			f.value += b.String()
 			m.configDirty = true
 		}
 	}
@@ -347,6 +469,9 @@ func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 // form dirty.
 func (m Model) handleConfigPaste(content string) (tea.Model, tea.Cmd) {
 	if m.configFocus < 0 || m.configFocus >= len(m.configFields) {
+		return m, nil
+	}
+	if f := m.configFields[m.configFocus]; f.isBool || isConfigReasoningEffortKey(f.key) {
 		return m, nil
 	}
 	flat := flattenPaste(content)
@@ -405,6 +530,9 @@ func (m Model) handleConfigMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 		row := m.configScroll + (msg.Y - iy)
 		for _, r := range configRows {
 			if r.idx == row && r.kind == configRowField && r.fieldIdx >= 0 && r.fieldIdx < len(m.configFields) {
+				if m.configFocus != r.fieldIdx {
+					m.configRevealSecret = false
+				}
 				m.configFocus = r.fieldIdx
 				m.ensureConfigFocusVisible()
 				break
@@ -435,7 +563,11 @@ func (m *Model) moveConfigFocus(delta int) {
 	if n == 0 {
 		return
 	}
-	m.configFocus = (m.configFocus + delta + n) % n
+	next := (m.configFocus + delta + n) % n
+	if next != m.configFocus {
+		m.configRevealSecret = false
+	}
+	m.configFocus = next
 	m.ensureConfigFocusVisible()
 }
 
@@ -521,19 +653,23 @@ func (m Model) configPills() []configPill {
 	if w < 2 || h < 2 {
 		return nil
 	}
+	saveFg := cDim
+	if m.configDirty {
+		saveFg = cEmerald
+	}
 	defs := []struct {
 		label  string
 		action string
-		bg     color.Color
+		fg     color.Color
 	}{
-		{"Save", "save", cEmerald},
+		{"Save", "save", saveFg},
 		{"Reload", "reload", cIndigo},
 		{"Save & Restart", "restart", cAmber},
 	}
 	rendered := make([]string, len(defs))
 	total := 0
 	for i, d := range defs {
-		rendered[i] = renderPill(d.bg, cBg, true, d.label)
+		rendered[i] = renderPill(cPillBg, d.fg, false, d.label)
 		total += lipgloss.Width(rendered[i])
 		if i > 0 {
 			total++
@@ -565,7 +701,13 @@ func (m Model) renderConfig(g *grid, x, y, w, h int) {
 	if w < 2 || h < 2 {
 		return
 	}
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Config", cPillBg, cMuted, false)
+	title := ""
+	titleFg := cMuted
+	if m.configDirty {
+		title = "* Unsaved changes"
+		titleFg = cAmber
+	}
+	ix, iy, iw, ih := g.panelPill(x, y, w, h, title, cPillBg, titleFg, false)
 	if m.configStatus != "" {
 		style := lipgloss.NewStyle().Foreground(cEmerald)
 		if m.configStatusErr {
@@ -602,7 +744,7 @@ func (m Model) renderConfig(g *grid, x, y, w, h int) {
 		r := configRows[idx]
 		switch r.kind {
 		case configRowSection:
-			g.put(ix, iy+row, fitStyled(sectionHeader.Render("▸ "+r.section), iw))
+			g.put(ix, iy+row, fitStyled(sectionDivider(r.section, iw), iw))
 		case configRowField:
 			if r.fieldIdx < len(m.configFields) {
 				g.put(ix, iy+row, fitStyled(m.renderConfigField(r.fieldIdx, labelW, iw), iw))
@@ -637,15 +779,17 @@ func (m Model) renderConfigField(fieldIdx, labelW, iw int) string {
 	f := m.configFields[fieldIdx]
 	focused := fieldIdx == m.configFocus
 
+	prefix := "  "
 	labelStyle := lipgloss.NewStyle().Foreground(cMuted)
 	if focused {
-		labelStyle = lipgloss.NewStyle().Foreground(cText)
+		prefix = lipgloss.NewStyle().Foreground(cIndigo).Render("▌ ")
+		labelStyle = lipgloss.NewStyle().Foreground(cBright)
 	}
 	label := fitStyled(labelStyle.Render(truncateStyled(f.key, labelW)), labelW)
 
-	boxW := iw - labelW - 1
+	boxW := iw - labelW - 1 - 2
 	if boxW < 4 {
-		return label
+		return prefix + label
 	}
 	innerW := boxW - 2
 	bg := cSurface
@@ -658,22 +802,42 @@ func (m Model) renderConfigField(fieldIdx, labelW, iw int) string {
 	}
 	bgStyle := lipgloss.NewStyle().Background(bg)
 
-	value := sanitizeConfigLine(f.value)
+	isEnum := isConfigReasoningEffortKey(f.key)
+	typed := f.isBool || isEnum
+	displayStyle := textStyle
+	display := f.value
+	switch {
+	case f.isBool:
+		if b, err := strconv.ParseBool(strings.TrimSpace(f.value)); err == nil && b {
+			display = "[x] true"
+			displayStyle = lipgloss.NewStyle().Foreground(cEmerald).Background(bg)
+		} else {
+			display = "[ ] false"
+			displayStyle = lipgloss.NewStyle().Foreground(cMuted).Background(bg)
+		}
+	case isEnum:
+		if focused {
+			display = "◀ " + f.value + " ▶"
+		}
+	case isConfigSecretKey(f.key) && !m.configRevealSecret:
+		display = maskConfigSecretValue(f.value)
+	}
+	value := sanitizeConfigLine(display)
 	var content string
-	if focused {
+	if focused && !typed {
 		cursor := lipgloss.NewStyle().Foreground(cIndigo).Background(bg).Render("█")
 		cursorW := lipgloss.Width(cursor)
 		avail := max(0, innerW-cursorW)
 		vis := tailFit(value, avail)
 		pad := max(0, innerW-lipgloss.Width(vis)-cursorW)
-		content = textStyle.Render(vis) + cursor + bgStyle.Render(strings.Repeat(" ", pad))
+		content = displayStyle.Render(vis) + cursor + bgStyle.Render(strings.Repeat(" ", pad))
 	} else {
 		vis := tailFit(value, innerW)
 		pad := max(0, innerW-lipgloss.Width(vis))
-		content = textStyle.Render(vis) + bgStyle.Render(strings.Repeat(" ", pad))
+		content = displayStyle.Render(vis) + bgStyle.Render(strings.Repeat(" ", pad))
 	}
 	box := borderStyle.Render("│") + content + borderStyle.Render("│")
-	return label + " " + box
+	return prefix + label + " " + box
 }
 
 // tailFit returns the rightmost portion of s that fits in n columns, so the
