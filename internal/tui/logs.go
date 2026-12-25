@@ -19,7 +19,7 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	}
 	m.selActive = false
 	m.selDragging = false
-	if m.activeTab == TabConfig || m.activeTab == TabManage || m.activeTab == TabPrompts {
+	if m.activeTab == TabConfig || m.activeTab == TabManage || m.activeTab == TabPrompts || m.activeTab == TabAIRaw {
 		return m, nil
 	}
 	lx, ly, lw, lh := m.logPanelBounds()
@@ -120,7 +120,7 @@ func (m Model) selectedLogText() string {
 // handleLogRightClick copies the full raw message of the log entry under the
 // cursor when right-clicking anywhere inside the Logs panel.
 func (m Model) handleLogRightClick(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
-	if m.activeTab == TabConfig || m.activeTab == TabManage || m.activeTab == TabPrompts {
+	if m.activeTab == TabConfig || m.activeTab == TabManage || m.activeTab == TabPrompts || m.activeTab == TabAIRaw {
 		return m, nil
 	}
 	lx, ly, lw, lh := m.logPanelBounds()

@@ -3,11 +3,13 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
@@ -228,6 +230,39 @@ func (c *Client) EstimateContextTokens(memory string, hist []history.Message) in
 
 const maxToolRounds = 5
 
+// RawObserver receives raw AI requests ("REQ") and responses ("RES") so the
+// caller can surface them (e.g. in the TUI AI Raw watcher). model is the
+// request model, summary a short 1-line description, and payload the
+// pretty-printed JSON (or raw text when pretty-printing is impossible).
+type RawObserver func(direction, model, summary, payload string)
+
+type rawObserverKey struct{}
+
+// WithRawObserver returns a context carrying fn as the raw AI observer.
+func WithRawObserver(ctx context.Context, fn RawObserver) context.Context {
+	return context.WithValue(ctx, rawObserverKey{}, fn)
+}
+
+// rawObserverFromContext returns the raw AI observer carried by ctx, if any.
+func rawObserverFromContext(ctx context.Context) RawObserver {
+	fn, _ := ctx.Value(rawObserverKey{}).(RawObserver)
+	return fn
+}
+
+// prettyJSON pretty-prints raw JSON with two-space indent. It returns the
+// trimmed raw string unchanged when raw is not valid JSON (or is empty).
+func prettyJSON(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return raw
+	}
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, []byte(trimmed), "", "  "); err != nil {
+		return raw
+	}
+	return buf.String()
+}
+
 // Reply generates an assistant response for userID given the stored history
 // (excluding the newest user message, which must already be appended by the
 // caller) and the user's persisted memory. The history slice must be stable
@@ -254,12 +289,26 @@ func (c *Client) Reply(ctx context.Context, userID, memory string, hist []histor
 			params.Tools = toolSpecs
 		}
 
+		if obs := rawObserverFromContext(ctx); obs != nil {
+			reqJSON := ""
+			if b, merr := json.MarshalIndent(params, "", "  "); merr == nil {
+				reqJSON = string(b)
+			} else {
+				reqJSON = fmt.Sprintf("marshal params: %v", merr)
+			}
+			obs("REQ", c.model, fmt.Sprintf("%d msgs", len(messages)), reqJSON)
+		}
+		started := time.Now()
 		completion, err := c.inner.Chat.Completions.New(ctx, params)
 		if err != nil {
 			return nil, fmt.Errorf("ai: chat completion: %w", err)
 		}
 		if len(completion.Choices) == 0 {
 			return nil, fmt.Errorf("ai: empty chat completion")
+		}
+
+		if obs := rawObserverFromContext(ctx); obs != nil {
+			obs("RES", c.model, fmt.Sprintf("%dms · %d in / %d out", time.Since(started).Milliseconds(), completion.Usage.PromptTokens, completion.Usage.CompletionTokens), prettyJSON(completion.RawJSON()))
 		}
 
 		u := completion.Usage

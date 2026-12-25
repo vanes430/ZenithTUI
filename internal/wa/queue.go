@@ -16,6 +16,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 
+	"zenith-tui/internal/ai"
 	"zenith-tui/internal/history"
 	"zenith-tui/internal/tools"
 	"zenith-tui/internal/tui"
@@ -243,6 +244,9 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 		})
 		replyCtx = tools.WithToolObserver(replyCtx, func(name, args, result string) {
 			c.sink.Emit(tui.LogEvent{Level: "ai", Message: fmt.Sprintf("tool %s(%s) => %s", name, strings.TrimSpace(args), result), At: time.Now()})
+		})
+		replyCtx = ai.WithRawObserver(replyCtx, func(direction, model, summary, payload string) {
+			c.sink.Emit(tui.AIRawEvent{At: time.Now(), User: displayUser, Direction: direction, Model: model, Summary: summary, Payload: payload})
 		})
 		replyCtx = tools.WithUserWorkspace(replyCtx, filepath.Join("data", "workspaces", sanitizeWorkspaceUser(userID)))
 		replyCtx = tools.WithGroupMemberLister(replyCtx, func(lctx context.Context) ([]tools.GroupMember, error) {

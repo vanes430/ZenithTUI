@@ -106,6 +106,18 @@ type WorkerStatusEvent struct {
 	Queued int
 }
 
+// AIRawEvent carries one raw AI request ("REQ") or response ("RES") for the
+// AI Raw tab watcher. Payload holds pretty-printed JSON or raw
+// request/response text.
+type AIRawEvent struct {
+	At        time.Time
+	User      string // displayUser / userID
+	Direction string // "REQ" | "RES"
+	Model     string
+	Summary   string // short 1-line summary, e.g. "4 msgs" or "120ms · 450 in / 82 out"
+	Payload   string
+}
+
 // tickMsg is the internal 1-second refresh tick.
 type tickMsg time.Time
 
@@ -122,6 +134,7 @@ func (ChatEvent) isEvent()         {}
 func (CacheMetricsEvent) isEvent() {}
 func (LogEvent) isEvent()          {}
 func (WorkerStatusEvent) isEvent() {}
+func (AIRawEvent) isEvent()        {}
 
 // tickEvery returns a tea.Cmd that ticks once after d and emits tickMsg.
 func tickEvery(d time.Duration) tea.Cmd {

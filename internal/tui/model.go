@@ -26,6 +26,7 @@ const (
 	TabConfig
 	TabManage
 	TabPrompts
+	TabAIRaw
 )
 
 // tabH is the height of the browser-style tab bar at row 0.
@@ -123,8 +124,19 @@ type Model struct {
 	// panel header disappears.
 	copyNoticeUntil time.Time
 
-	// activeTab selects the Dashboard, Config, Manage, or Prompts view.
+	// activeTab selects the Dashboard, Config, Manage, Prompts, or AI Raw view.
 	activeTab Tab
+
+	// AI Raw tab state: bounded ring of captured raw AI requests/responses.
+	// aiRawFocus indexes aiRawEvents (oldest first); aiRawScroll scrolls the
+	// left list; aiRawDetailScroll scrolls the selected payload.
+	aiRawEvents          []AIRawEvent
+	aiRawFocus           int
+	aiRawScroll          int
+	aiRawDetailScroll    int
+	aiRawStatus          string
+	aiRawStatusErr       bool
+	aiRawCopyNoticeUntil time.Time
 
 	// Prompts tab state. The file list is loaded lazily when the tab is
 	// opened; edits are made to promptsLines and written atomically on Save.
@@ -152,10 +164,10 @@ type Model struct {
 	configDirty        bool
 	configRevealSecret bool
 	configStatus       string
-	configStatusErr bool
-	configErr       string
-	configLoaded    bool
-	configScroll    int
+	configStatusErr    bool
+	configErr          string
+	configLoaded       bool
+	configScroll       int
 
 	// Manage tab state. manageUsers/manageGroups are loaded lazily when the
 	// tab is opened and refreshed by the Refresh button.
@@ -333,8 +345,8 @@ func (m Model) switchTab(tab Tab) (tea.Model, tea.Cmd) {
 }
 
 // tabSwitchKey reports whether msg is a global tab-switch key:
-// alt+1/f1..alt+4/f4 select Dashboard/Config/Manage/Prompts. Alt+digit is
-// checked via Mod/Code/Text as well as Keystroke()/String(), because
+// alt+1/f1..alt+5/f5 select Dashboard/Config/Manage/Prompts/AIRaw. Alt+digit
+// is checked via Mod/Code/Text as well as Keystroke()/String(), because
 // String() hides the Alt modifier on some Alt+key presses (see isCopyKey).
 func tabSwitchKey(msg tea.KeyPressMsg) (Tab, bool) {
 	switch msg.Code {
@@ -346,6 +358,8 @@ func tabSwitchKey(msg tea.KeyPressMsg) (Tab, bool) {
 		return TabManage, true
 	case tea.KeyF4:
 		return TabPrompts, true
+	case tea.KeyF5:
+		return TabAIRaw, true
 	}
 	if msg.Mod&tea.ModAlt != 0 && msg.Mod&tea.ModCtrl == 0 {
 		code := msg.Code
@@ -361,6 +375,8 @@ func tabSwitchKey(msg tea.KeyPressMsg) (Tab, bool) {
 			return TabManage, true
 		case '4':
 			return TabPrompts, true
+		case '5':
+			return TabAIRaw, true
 		}
 	}
 	for _, s := range []string{msg.Keystroke(), msg.String()} {
@@ -373,6 +389,8 @@ func tabSwitchKey(msg tea.KeyPressMsg) (Tab, bool) {
 			return TabManage, true
 		case "alt+4", "f4":
 			return TabPrompts, true
+		case "alt+5", "f5":
+			return TabAIRaw, true
 		}
 	}
 	return TabDashboard, false
@@ -399,6 +417,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.activeTab == TabPrompts {
 		return m.handlePromptsKey(msg)
+	}
+	if m.activeTab == TabAIRaw {
+		return m.handleAIRawKey(msg)
 	}
 
 	// Alt+F cycles the Logs filter (String() hides Alt on letter presses,
@@ -491,7 +512,7 @@ func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 		return m.handleConfigPaste(msg.Content)
 	case TabPrompts:
 		return m.handlePromptsPaste(msg.Content)
-	case TabManage:
+	case TabManage, TabAIRaw:
 		return m, nil
 	default:
 		flat := flattenPaste(msg.Content)
@@ -569,6 +590,8 @@ func (m Model) handleMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 			return m.handlePromptsRightClick(msg)
 		case TabManage:
 			return m, nil
+		case TabAIRaw:
+			return m.handleAIRawRightClick(msg)
 		default:
 			return m.handleLogRightClick(msg)
 		}
@@ -589,6 +612,9 @@ func (m Model) handleMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.activeTab == TabPrompts {
 		return m.handlePromptsMouse(msg)
+	}
+	if m.activeTab == TabAIRaw {
+		return m.handleAIRawMouse(msg)
 	}
 	for i, hit := range m.buttonHits() {
 		if msg.X >= hit.x && msg.X < hit.x+hit.w && msg.Y == hit.y {
@@ -656,6 +682,9 @@ func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.activeTab == TabPrompts {
 		return m.handlePromptsWheel(msg)
+	}
+	if m.activeTab == TabAIRaw {
+		return m.handleAIRawWheel(msg)
 	}
 	_, ly, _, lh := m.logPanelBounds()
 	if msg.Y < ly || msg.Y >= ly+lh {
@@ -855,6 +884,8 @@ func (m *Model) apply(ev Event) {
 	case WorkerStatusEvent:
 		m.workerBusy = e.Busy
 		m.workerQueued = e.Queued
+	case AIRawEvent:
+		m.appendAIRawEvent(e)
 	}
 }
 
@@ -980,6 +1011,8 @@ func (m Model) View() tea.View {
 		m.renderManage(g, 0, tabH, w, m.contentHeight(h))
 	} else if m.activeTab == TabPrompts {
 		m.renderPrompts(g, 0, tabH, w, m.contentHeight(h))
+	} else if m.activeTab == TabAIRaw {
+		m.renderAIRaw(g, 0, tabH, w, m.contentHeight(h))
 	} else {
 		// Top-left: live logs.
 		m.renderLogs(g, 0, tabH, leftW, mainH)
@@ -1026,6 +1059,7 @@ func (m Model) layoutTabs() []tabPill {
 		{TabConfig, "[2] Config"},
 		{TabManage, "[3] Manage"},
 		{TabPrompts, "[4] Prompts"},
+		{TabAIRaw, "[5] AI Raw"},
 	}
 	pills := make([]tabPill, 0, len(defs))
 	x := 1
@@ -1086,20 +1120,22 @@ func (m Model) renderTabBar(g *grid) {
 func (m Model) footerText() string {
 	switch m.activeTab {
 	case TabConfig:
-		base := "Alt+1..4 tabs  ·  ↑/↓/Tab field  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
+		base := "Alt+1..5 tabs  ·  ↑/↓/Tab field  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
 		if hint := m.configFocusedFieldHint(); hint != "" {
 			return hint + "  ·  " + base
 		}
 		return base
 	case TabManage:
 		if m.manageCol == 1 {
-			return "Alt+1..4 tabs  ·  Tab users  ·  ↑/↓ select  ·  Enter/Space lock/unlock  ·  / search  ·  r refresh  ·  Ctrl+C quit"
+			return "Alt+1..5 tabs  ·  Tab users  ·  ↑/↓ select  ·  Enter/Space lock/unlock  ·  / search  ·  r refresh  ·  Ctrl+C quit"
 		}
-		return "Alt+1..4 tabs  ·  Tab groups  ·  ↑/↓ select  ·  c compact  ·  d delete  ·  / search  ·  r refresh  ·  Ctrl+C quit"
+		return "Alt+1..5 tabs  ·  Tab groups  ·  ↑/↓ select  ·  c compact  ·  d delete  ·  / search  ·  r refresh  ·  Ctrl+C quit"
 	case TabPrompts:
-		return "Alt+1..4 tabs  ·  Tab file  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
+		return "Alt+1..5 tabs  ·  Tab file  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
+	case TabAIRaw:
+		return "Alt+1..5 tabs  ·  ↑/↓ select  ·  PgUp/PgDn scroll  ·  Alt+C copy  ·  c clear  ·  Ctrl+C quit"
 	default:
-		return "Alt+1..4 tabs  ·  Alt+F filter  ·  PgUp/PgDn scroll  ·  ↑/↓ history  ·  Ctrl+C quit"
+		return "Alt+1..5 tabs  ·  Alt+F filter  ·  PgUp/PgDn scroll  ·  ↑/↓ history  ·  Ctrl+C quit"
 	}
 }
 
