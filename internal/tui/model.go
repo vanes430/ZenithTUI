@@ -306,6 +306,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleManageToggle(msg)
 	case manageActionResultMsg:
 		return m.handleManageAction(msg)
+	case configLoadedMsg:
+		return m.handleConfigLoaded(msg)
+	case configSavedMsg:
+		return m.handleConfigSaved(msg)
+	case promptsListMsg:
+		return m.handlePromptsList(msg)
+	case promptFileMsg:
+		return m.handlePromptFile(msg)
+	case promptSavedMsg:
+		return m.handlePromptSaved(msg)
 	case tea.WindowSizeMsg:
 		if msg.Width > 0 {
 			m.width = msg.Width
@@ -343,12 +353,12 @@ func (m Model) switchTab(tab Tab) (tea.Model, tea.Cmd) {
 	m.configRevealSecret = false
 	switch tab {
 	case TabConfig:
-		m.loadConfig()
+		return m, m.startConfigLoad()
 	case TabManage:
 		m.manageLoaded = false
 		return m, m.startManageRefresh()
 	case TabPrompts:
-		m.ensurePromptsLoaded()
+		return m, m.ensurePromptsLoaded()
 	}
 	return m, nil
 }

@@ -25,22 +25,43 @@ func (m *Model) SetPromptsDir(dir string) {
 	m.promptsLoaded = false
 }
 
-// ensurePromptsLoaded lazily loads the prompt file listing the first time the
-// Prompts tab is opened.
-func (m *Model) ensurePromptsLoaded() {
-	if m.promptsLoaded {
-		return
-	}
-	m.loadPrompts()
+// promptsListMsg carries the async result of listing the prompts directory
+// and reading the first (selected) file into the editor.
+type promptsListMsg struct {
+	files     []string
+	firstFile string
+	lines     []string
+	err       error
 }
 
-// loadPrompts reads the prompts directory, keeps sorted *.md files, and loads
-// the focused file into the editor. It is called on tab open and Reload.
-func (m *Model) loadPrompts() {
+// promptFileMsg carries the async result of reading one prompt file.
+type promptFileMsg struct {
+	idx   int
+	name  string
+	lines []string
+	err   error
+}
+
+// promptSavedMsg carries the async result of saving the current prompt file.
+type promptSavedMsg struct {
+	err error
+}
+
+// ensurePromptsLoaded lazily loads the prompt file listing the first time the
+// Prompts tab is opened.
+func (m *Model) ensurePromptsLoaded() tea.Cmd {
+	if m.promptsLoaded {
+		return nil
+	}
+	return m.startPromptsLoad()
+}
+
+// startPromptsLoad resets the editor state and launches an async read of the
+// prompts directory (sorted *.md files) plus the previously selected file so
+// Update never blocks on disk I/O. It is called on tab open and Reload.
+func (m *Model) startPromptsLoad() tea.Cmd {
 	m.promptsLoaded = true
 	m.promptsErr = ""
-	m.promptsStatus = ""
-	m.promptsStatusErr = false
 	previous := m.promptsCurrent
 	m.promptsFiles = nil
 	m.promptsFocus = 0
@@ -55,79 +76,145 @@ func (m *Model) loadPrompts() {
 		m.promptsErr = "prompts dir not set"
 		m.promptsCurrent = ""
 		m.promptsLines = nil
-		return
+		m.promptsStatus = ""
+		m.promptsStatusErr = false
+		return nil
 	}
-	entries, err := os.ReadDir(m.promptsDir)
-	if err != nil {
-		m.promptsErr = err.Error()
-		m.promptsCurrent = ""
-		m.promptsLines = nil
-		return
-	}
-	files := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
+	m.promptsStatus = "loading…"
+	m.promptsStatusErr = false
+	dir := m.promptsDir
+	return func() tea.Msg {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return promptsListMsg{err: err}
 		}
-		name := entry.Name()
-		if !strings.HasSuffix(strings.ToLower(name), ".md") {
-			continue
+		files := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if !strings.HasSuffix(strings.ToLower(name), ".md") {
+				continue
+			}
+			files = append(files, name)
 		}
-		files = append(files, name)
+		sort.Strings(files)
+		if len(files) == 0 {
+			return promptsListMsg{files: files}
+		}
+		idx := 0
+		if previous != "" {
+			for i, name := range files {
+				if name == previous {
+					idx = i
+					break
+				}
+			}
+		}
+		name := files[idx]
+		path := filepath.Join(dir, filepath.Base(name))
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return promptsListMsg{files: files, firstFile: name, err: err}
+		}
+		text := strings.ReplaceAll(string(data), "\r\n", "\n")
+		lines := strings.Split(text, "\n")
+		if len(lines) == 0 {
+			lines = []string{""}
+		}
+		return promptsListMsg{files: files, firstFile: name, lines: lines}
 	}
-	sort.Strings(files)
-	m.promptsFiles = files
-	if len(files) == 0 {
-		m.promptsCurrent = ""
+}
+
+// handlePromptsList applies a completed async prompts listing load.
+func (m Model) handlePromptsList(msg promptsListMsg) (tea.Model, tea.Cmd) {
+	m.promptsStatus = ""
+	m.promptsStatusErr = false
+	m.promptsFiles = msg.files
+	if msg.err != nil {
+		m.promptsErr = msg.err.Error()
+		if msg.firstFile != "" {
+			for i, name := range msg.files {
+				if name == msg.firstFile {
+					m.promptsFocus = i
+					break
+				}
+			}
+			m.promptsCurrent = msg.firstFile
+		} else {
+			m.promptsCurrent = ""
+		}
 		m.promptsLines = nil
-		return
+		return m, nil
 	}
-	idx := 0
-	if previous != "" {
-		for i, name := range files {
-			if name == previous {
-				idx = i
+	m.promptsErr = ""
+	m.promptsCurrent = msg.firstFile
+	m.promptsLines = msg.lines
+	if msg.firstFile != "" {
+		for i, name := range msg.files {
+			if name == msg.firstFile {
+				m.promptsFocus = i
 				break
 			}
 		}
+		l := m.promptsLayout()
+		if l.ok && l.bodyH > 0 {
+			m.promptsListScroll = ensurePromptsVisible(m.promptsFocus, m.promptsListScroll, l.bodyH, len(m.promptsFiles))
+		}
 	}
-	m.loadPromptFile(idx)
+	return m, nil
 }
 
-// loadPromptFile reads files[idx] from disk into the editor and resets the
-// cursor and scroll offsets.
-func (m *Model) loadPromptFile(idx int) {
+// startPromptFileLoad resets the editor navigation and launches an async
+// read of files[idx] from disk so Update never blocks on disk I/O.
+func (m *Model) startPromptFileLoad(idx int) tea.Cmd {
 	if idx < 0 || idx >= len(m.promptsFiles) {
-		return
+		return nil
 	}
 	m.promptsFocus = idx
 	name := m.promptsFiles[idx]
 	m.promptsCurrent = name
 	m.promptsErr = ""
-	m.promptsStatus = ""
-	m.promptsStatusErr = false
 	m.promptsCursorRow = 0
 	m.promptsCursorCol = 0
 	m.promptsScroll = 0
 	m.promptsHScroll = 0
 	m.promptsDirty = false
+	m.promptsStatus = "loading…"
+	m.promptsStatusErr = false
 	path := filepath.Join(m.promptsDir, filepath.Base(name))
-	data, err := os.ReadFile(path)
-	if err != nil {
-		m.promptsErr = err.Error()
+	return func() tea.Msg {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return promptFileMsg{idx: idx, name: name, err: err}
+		}
+		text := strings.ReplaceAll(string(data), "\r\n", "\n")
+		lines := strings.Split(text, "\n")
+		if len(lines) == 0 {
+			lines = []string{""}
+		}
+		return promptFileMsg{idx: idx, name: name, lines: lines}
+	}
+}
+
+// handlePromptFile applies a completed async prompt file read.
+func (m Model) handlePromptFile(msg promptFileMsg) (tea.Model, tea.Cmd) {
+	m.promptsCurrent = msg.name
+	m.promptsStatus = ""
+	m.promptsStatusErr = false
+	if msg.err != nil {
+		m.promptsErr = msg.err.Error()
 		m.promptsLines = nil
-		return
+		return m, nil
 	}
-	text := strings.ReplaceAll(string(data), "\r\n", "\n")
-	lines := strings.Split(text, "\n")
-	if len(lines) == 0 {
-		lines = []string{""}
-	}
-	m.promptsLines = lines
+	m.promptsErr = ""
+	m.promptsLines = msg.lines
 	l := m.promptsLayout()
 	if l.ok && l.bodyH > 0 {
 		m.promptsListScroll = ensurePromptsVisible(m.promptsFocus, m.promptsListScroll, l.bodyH, len(m.promptsFiles))
 	}
+	return m, nil
 }
 
 // promptFilePath returns the safe on-disk path of the currently edited file.
@@ -193,25 +280,38 @@ func writeFileAtomic(path string, data []byte) error {
 	return nil
 }
 
-// savePromptAndReport atomically writes the editor contents to the current
-// prompt file and updates the status pill. HotPrompt reloads it on mtime change.
-func (m *Model) savePromptAndReport() bool {
+// startPromptSave launches an async atomic write of the editor contents to
+// the current prompt file so Update never blocks on disk I/O. HotPrompt
+// reloads it on mtime change.
+func (m *Model) startPromptSave() tea.Cmd {
 	path := m.promptFilePath()
 	if path == "" {
 		m.promptsStatus = "✗ no prompt file selected"
 		m.promptsStatusErr = true
-		return false
+		return nil
 	}
 	content := strings.Join(m.promptsLines, "\n")
-	if err := writeFileAtomic(path, []byte(content)); err != nil {
-		m.promptsStatus = "✗ " + err.Error()
+	m.promptsStatus = "saving…"
+	m.promptsStatusErr = false
+	return func() tea.Msg {
+		if err := writeFileAtomic(path, []byte(content)); err != nil {
+			return promptSavedMsg{err: err}
+		}
+		return promptSavedMsg{}
+	}
+}
+
+// handlePromptSaved applies a completed async prompt save.
+func (m Model) handlePromptSaved(msg promptSavedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.promptsStatus = "✗ " + msg.err.Error()
 		m.promptsStatusErr = true
-		return false
+		return m, nil
 	}
 	m.promptsStatus = "✓ Saved (live!)"
 	m.promptsStatusErr = false
 	m.promptsDirty = false
-	return true
+	return m, nil
 }
 
 // handlePromptsKey handles key presses while the Prompts tab is active:
@@ -223,19 +323,18 @@ func (m Model) handlePromptsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.String() {
 	case "ctrl+s":
-		m.savePromptAndReport()
-		return m, nil
+		return m, m.startPromptSave()
 	case "tab":
 		if len(m.promptsFiles) > 0 && (m.promptsFocus+1)%len(m.promptsFiles) != m.promptsFocus {
 			if m.guardDiscardUnsaved("switch-file") {
-				m.loadPromptFile((m.promptsFocus + 1) % len(m.promptsFiles))
+				return m, m.startPromptFileLoad((m.promptsFocus + 1) % len(m.promptsFiles))
 			}
 		}
 		return m, nil
 	case "shift+tab":
 		if len(m.promptsFiles) > 0 && (m.promptsFocus-1+len(m.promptsFiles))%len(m.promptsFiles) != m.promptsFocus {
 			if m.guardDiscardUnsaved("switch-file") {
-				m.loadPromptFile((m.promptsFocus - 1 + len(m.promptsFiles)) % len(m.promptsFiles))
+				return m, m.startPromptFileLoad((m.promptsFocus - 1 + len(m.promptsFiles)) % len(m.promptsFiles))
 			}
 		}
 		return m, nil
@@ -571,10 +670,10 @@ func (m Model) handlePromptsMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) 
 			switch p.action {
 			case "reload":
 				if m.guardDiscardUnsaved("reload") {
-					m.loadPrompts()
+					return m, m.startPromptsLoad()
 				}
 			case "save":
-				m.savePromptAndReport()
+				return m, m.startPromptSave()
 			}
 			return m, nil
 		}
@@ -591,7 +690,7 @@ func (m Model) handlePromptsMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) 
 		idx := m.promptsListScroll + row
 		if idx >= 0 && idx < len(m.promptsFiles) && idx != m.promptsFocus {
 			if m.guardDiscardUnsaved("switch-file") {
-				m.loadPromptFile(idx)
+				return m, m.startPromptFileLoad(idx)
 			}
 		}
 	}

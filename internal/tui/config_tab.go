@@ -231,59 +231,102 @@ func configFieldByHOCON(rv reflect.Value, section, key string) (reflect.Value, b
 	return reflect.Value{}, false
 }
 
-// loadConfig loads the HOCON config from disk into editable form fields. It
-// is called when the Config tab is opened and when [ ↻ Reload ] is clicked.
-func (m *Model) loadConfig() {
+// configLoadedMsg carries the async result of loading the Config form.
+type configLoadedMsg struct {
+	fields []configField
+	err    error
+}
+
+// configSavedMsg carries the async result of saving the Config form.
+type configSavedMsg struct {
+	restart bool
+	err     error
+}
+
+// startConfigLoad resets the form navigation and launches an async config
+// load so Update never blocks on disk I/O. It is called when the Config tab
+// is opened and when [ ↻ Reload ] is clicked.
+func (m *Model) startConfigLoad() tea.Cmd {
 	m.configScroll = 0
 	m.configFocus = 0
 	m.configRevealSecret = false
-	m.configLoaded = true
 	m.configDirty = false
-	m.configStatus = ""
-	m.configStatusErr = false
+	m.configErr = ""
 	if m.configPath == "" {
 		m.configErr = "config path not set"
 		m.configFields = nil
-		return
+		m.configLoaded = true
+		m.configStatus = ""
+		m.configStatusErr = false
+		return nil
 	}
-	cfg, err := config.Load(m.configPath)
-	if err != nil {
-		m.configErr = err.Error()
+	m.configStatus = "loading…"
+	m.configStatusErr = false
+	path := m.configPath
+	return func() tea.Msg {
+		cfg, err := config.Load(path)
+		if err != nil {
+			return configLoadedMsg{err: err}
+		}
+		return configLoadedMsg{fields: fieldsFromConfig(cfg)}
+	}
+}
+
+// handleConfigLoaded applies a completed async config load.
+func (m Model) handleConfigLoaded(msg configLoadedMsg) (tea.Model, tea.Cmd) {
+	m.configLoaded = true
+	m.configStatus = ""
+	m.configStatusErr = false
+	if msg.err != nil {
+		m.configErr = msg.err.Error()
 		m.configFields = nil
-		return
+		return m, nil
 	}
 	m.configErr = ""
-	m.configFields = fieldsFromConfig(cfg)
+	m.configFields = msg.fields
+	return m, nil
 }
 
-// saveConfig parses the form fields, validates, and writes the config file.
-func (m *Model) saveConfig() error {
-	if m.configPath == "" {
-		return fmt.Errorf("config path not set")
+// startConfigSave launches an async save of the form so Update never blocks
+// on disk I/O. Only the validation-free in-memory parse happens here;
+// config.Save runs inside the tea.Cmd closure.
+func (m *Model) startConfigSave(restart bool) tea.Cmd {
+	m.configStatus = "saving…"
+	m.configStatusErr = false
+	path := m.configPath
+	fields := append([]configField(nil), m.configFields...)
+	return func() tea.Msg {
+		if path == "" {
+			return configSavedMsg{restart: restart, err: fmt.Errorf("config path not set")}
+		}
+		cfg, err := configFromFields(fields)
+		if err != nil {
+			return configSavedMsg{restart: restart, err: err}
+		}
+		if err := config.Save(path, cfg); err != nil {
+			return configSavedMsg{restart: restart, err: err}
+		}
+		return configSavedMsg{restart: restart}
 	}
-	cfg, err := configFromFields(m.configFields)
-	if err != nil {
-		return err
-	}
-	if err := config.Save(m.configPath, cfg); err != nil {
-		return err
-	}
-	m.configFields = fieldsFromConfig(cfg)
-	m.configDirty = false
-	return nil
 }
 
-// saveConfigAndReport saves the form and sets the status message. It reports
-// whether the save succeeded.
-func (m *Model) saveConfigAndReport() bool {
-	if err := m.saveConfig(); err != nil {
-		m.configStatus = "✗ " + err.Error()
+// handleConfigSaved applies a completed async config save.
+func (m Model) handleConfigSaved(msg configSavedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.configStatus = "✗ " + msg.err.Error()
 		m.configStatusErr = true
-		return false
+		return m, nil
 	}
+	m.configDirty = false
 	m.configStatus = "✓ Saved! Click Restart to apply"
 	m.configStatusErr = false
-	return true
+	if msg.restart {
+		if !m.guardBusyAction("restart") {
+			return m, nil
+		}
+		return m.exitWith(ExitRestart)
+	}
+	return m, nil
 }
 
 // configReasoningEffortValues are the valid reasoning_effort values, in
@@ -411,8 +454,7 @@ func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.String() {
 	case "ctrl+s":
-		m.saveConfigAndReport()
-		return m, nil
+		return m, m.startConfigSave(false)
 	case "up", "shift+tab":
 		m.moveConfigFocus(-1)
 		return m, nil
@@ -514,14 +556,12 @@ func (m Model) handleConfigMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 			switch p.action {
 			case "reload":
 				if m.guardDiscardUnsaved("reload") {
-					m.loadConfig()
+					return m, m.startConfigLoad()
 				}
 			case "save":
-				m.saveConfigAndReport()
+				return m, m.startConfigSave(false)
 			case "restart":
-				if m.saveConfigAndReport() {
-					return m.exitWith(ExitRestart)
-				}
+				return m, m.startConfigSave(true)
 			}
 			return m, nil
 		}
