@@ -877,6 +877,13 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 	editorTitle := "Select a prompt"
 	if m.promptsCurrent != "" {
 		editorTitle = sanitizeText(m.promptsCurrent)
+		if size, ok := m.promptsSelectedFileSize(); ok {
+			meta := fmt.Sprintf("%d B", size)
+			if size >= 1024 {
+				meta = fmt.Sprintf("%d B (%.1f KB)", size, float64(size)/1024.0)
+			}
+			editorTitle += " · " + meta
+		}
 	}
 	g.put(l.rightX, l.headerY, sectionDivider(editorTitle, l.rightW))
 
@@ -901,20 +908,7 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 			line := m.renderPromptsFileRow(m.promptsFiles[idx], idx == m.promptsFocus)
 			g.put(l.leftX, l.bodyY+row, fitStyled(line, l.leftW))
 		}
-		// Selected-file size below the list, only when a free row remains.
-		if m.promptsCurrent != "" {
-			used := len(m.promptsFiles) - scroll
-			if used >= 0 && used < l.bodyH {
-				if size, ok := m.promptsSelectedFileSize(); ok {
-					meta := fmt.Sprintf("%d B", size)
-					if size >= 1024 {
-						meta = fmt.Sprintf("%d B (%.1f KB)", size, float64(size)/1024.0)
-					}
-					metaLine := lipgloss.NewStyle().Foreground(cDim).Render("  " + meta)
-					g.put(l.leftX, l.bodyY+used, fitStyled(metaLine, l.leftW))
-				}
-			}
-		}
+		// No standalone file-size row: the size lives in the editor header.
 	}
 
 	// Right column: editor.
@@ -999,7 +993,7 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 // renderPromptsFileRow renders one selectable file row in the left list.
 func (m Model) renderPromptsFileRow(name string, selected bool) string {
 	if selected {
-		marker := lipgloss.NewStyle().Foreground(cIndigo).Render("▌ ")
+		marker := lipgloss.NewStyle().Foreground(cDim).Render("· ")
 		nameStyle := lipgloss.NewStyle().Foreground(cBright)
 		return marker + nameStyle.Render(sanitizeText(name))
 	}

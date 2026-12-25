@@ -221,7 +221,7 @@ func (m Model) runCommand() (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case lower == "help":
-		m.addLog("info", "commands: help clear sessions reset <user> compact <nomor> reconnect disconnect restart quit  |  click the action buttons to restart/reconnect/disconnect/quit")
+		m.addLog("info", "commands: clear sessions reset <user> compact <nomor> reconnect disconnect restart quit  |  click the action buttons to restart/reconnect/disconnect/quit")
 	case lower == "sessions":
 		if m.onSessions == nil {
 			m.addLog("err", "sessions: handler not configured")
@@ -319,14 +319,14 @@ func (m Model) renderInput(g *grid, x, y, w, h int) {
 	prompt := promptStyle.Render("❯ ")
 	var inputLine string
 	if len(m.input) == 0 {
-		inputLine = prompt + dimHint.Render("help · clear · reconnect · disconnect · restart · quit")
+		inputLine = prompt + dimHint.Render("help · clear")
 	} else {
 		inputLine = prompt + inputText.Render(string(m.input)) +
 			lipgloss.NewStyle().Foreground(cIndigo).Render("█")
 	}
 	g.put(ix, iy, fitStyled(inputLine, iw))
 	if ih > 1 {
-		g.put(ix, iy+1, fitStyled(dimHint.Render("sessions · compact <user> · reset <user|all> · help"), iw))
+		g.put(ix, iy+1, fitStyled(dimHint.Render("sessions · compact <user> · reset <user|all>"), iw))
 	}
 }
 

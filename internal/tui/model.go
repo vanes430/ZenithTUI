@@ -399,6 +399,26 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handlePromptsKey(msg)
 	}
 
+	// Alt+F cycles the Logs filter (String() hides Alt on letter presses,
+	// so check Keystroke()/Mod+Code like isCopyKey).
+	if msg.Keystroke() == "alt+f" ||
+		(msg.Mod&tea.ModAlt != 0 && msg.Mod&tea.ModCtrl == 0 &&
+			(msg.Code == 'f' || msg.Code == 'F' || msg.Text == "f" || msg.Text == "F")) {
+		switch m.logFilter {
+		case "all":
+			m.logFilter = "ai"
+		case "ai":
+			m.logFilter = "wa"
+		case "wa":
+			m.logFilter = "err"
+		default:
+			m.logFilter = "all"
+		}
+		m.logScroll = 0
+		m.logPaused = false
+		return m, nil
+	}
+
 	switch key {
 	case "enter":
 		return m.runCommand()
@@ -1070,11 +1090,14 @@ func (m Model) footerText() string {
 		}
 		return base
 	case TabManage:
-		return "Alt+1..4 tabs  ·  Tab column  ·  ↑/↓ select  ·  Enter/Space toggle  ·  Ctrl+C quit"
+		if m.manageCol == 1 {
+			return "Alt+1..4 tabs  ·  Tab users  ·  ↑/↓ select  ·  Enter/Space lock/unlock  ·  r refresh  ·  Ctrl+C quit"
+		}
+		return "Alt+1..4 tabs  ·  Tab groups  ·  ↑/↓ select  ·  c compact  ·  d delete  ·  r refresh  ·  Ctrl+C quit"
 	case TabPrompts:
 		return "Alt+1..4 tabs  ·  Tab file  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
 	default:
-		return "Alt+1..4 tabs  ·  PgUp/PgDn scroll  ·  ↑/↓ history  ·  Ctrl+C quit"
+		return "Alt+1..4 tabs  ·  Alt+F filter  ·  PgUp/PgDn scroll  ·  ↑/↓ history  ·  Ctrl+C quit"
 	}
 }
 

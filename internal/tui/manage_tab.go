@@ -94,7 +94,10 @@ func (m Model) handleManageData(msg manageDataMsg) (tea.Model, tea.Cmd) {
 	m.manageLoaded = true
 	m.manageErr = ""
 	m.clampManageState()
-	m.setManageStatus("✓ loaded", false)
+	// Routine loads stay quiet: only real actions or errors set a status.
+	if m.manageStatusErr {
+		m.setManageStatus("", false)
+	}
 	return m, nil
 }
 
@@ -171,7 +174,9 @@ func (m Model) selectedManageGroup() (ManageGroupItem, bool) {
 	return m.manageGroups[m.manageGroupFocus], true
 }
 
-// handleManageKey handles navigation keys while the Manage tab is active.
+// handleManageKey handles key presses while the Manage tab is active:
+// navigation between columns, row selection, and the footer shortcuts
+// (c compact, d delete, r refresh, Enter/Space lock/unlock).
 func (m Model) handleManageKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	l := m.manageLayout()
 	switch msg.String() {
@@ -181,10 +186,27 @@ func (m Model) handleManageKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.manageCol = 1
 	case "tab":
 		m.manageCol = 1 - m.manageCol
+		return m, nil
 	case "up":
 		m.moveManageFocus(-1)
+		return m, nil
 	case "down":
 		m.moveManageFocus(1)
+		return m, nil
+	case "enter", "space":
+		if m.manageCol == 1 {
+			return m.activateManageButton("toggle")
+		}
+	case "c":
+		if m.manageCol == 0 {
+			return m.activateManageButton("compact")
+		}
+	case "d":
+		if m.manageCol == 0 {
+			return m.activateManageButton("delete")
+		}
+	case "r":
+		return m.activateManageButton("refresh")
 	case "pgup":
 		if l.ok {
 			step := max(1, l.listH/2)
@@ -500,10 +522,15 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 		}
 		pill := renderPill(cPillBg, fg, false, " "+sanitizeText(m.manageStatus)+" ")
 		if maxW := w - 4; maxW > 0 {
-			if lipgloss.Width(pill) > maxW {
+			pw := lipgloss.Width(pill)
+			if pw > maxW {
 				pill = truncateStyled(pill, maxW)
+				pw = lipgloss.Width(pill)
 			}
-			g.put(x+2, y+h-1, pill)
+			// Top-right of the panel border, clear of the bottom buttons.
+			if sx := x + w - 1 - pw; sx >= x+1 {
+				g.put(sx, y, pill)
+			}
 		}
 	}
 
@@ -634,6 +661,9 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, w
 			}
 		}
 		sublabel = m.manageGroupLabelForKey(groupKey)
+	} else if primary != "" {
+		// DM key (no '__' group prefix): keep the visual rhythm consistent.
+		sublabel = "@DM"
 	}
 	if primary == "" {
 		primary = "user"

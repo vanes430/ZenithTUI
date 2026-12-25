@@ -735,6 +735,30 @@ func (m Model) renderConfig(g *grid, x, y, w, h int) {
 		return
 	}
 	scroll := clampInt(m.configScroll, 0, max(0, len(configRows)-ih))
+	// Scroll indicator ("↑/↓ more" in cDim) on the bottom-left of the panel
+	// border, so a bottom-border status message never overlaps it.
+	if len(configRows) > ih {
+		above := scroll > 0
+		below := scroll+ih < len(configRows)
+		indicator := ""
+		switch {
+		case above && below:
+			indicator = "↑/↓ more"
+		case above:
+			indicator = "↑ more"
+		case below:
+			indicator = "↓ more"
+		}
+		if indicator != "" {
+			styled := lipgloss.NewStyle().Foreground(cDim).Render(indicator)
+			if maxW := w - 4; maxW > 0 {
+				if lipgloss.Width(styled) > maxW {
+					styled = truncateStyled(styled, maxW)
+				}
+				g.put(x+2, y+h-1, styled)
+			}
+		}
+	}
 	labelW := configLabelWidth(iw)
 	for row := range ih {
 		idx := scroll + row
@@ -816,15 +840,26 @@ func (m Model) renderConfigField(fieldIdx, labelW, iw int) string {
 			displayStyle = lipgloss.NewStyle().Foreground(cMuted).Background(bg)
 		}
 	case isEnum:
-		if focused {
-			display = "◀ " + f.value + " ▶"
-		}
+		// Always show cycle arrows so the value reads as a selector; the
+		// styled content below recolors them (dim unfocused, bright focused).
+		display = "◀ " + f.value + " ▶"
 	case isConfigSecretKey(f.key) && !m.configRevealSecret:
 		display = maskConfigSecretValue(f.value)
 	}
 	value := sanitizeConfigLine(display)
 	var content string
-	if focused && !typed {
+	if isEnum && innerW >= 6 {
+		// Cycle arrows: dim when unfocused, accent when focused.
+		arrowFg := color.Color(cDim)
+		if focused {
+			arrowFg = cIndigo
+		}
+		arrowStyle := lipgloss.NewStyle().Foreground(arrowFg).Background(bg)
+		val := tailFit(sanitizeConfigLine(f.value), innerW-4)
+		pad := max(0, innerW-4-lipgloss.Width(val))
+		content = arrowStyle.Render("◀ ") + displayStyle.Render(val) +
+			arrowStyle.Render(" ▶") + bgStyle.Render(strings.Repeat(" ", pad))
+	} else if focused && !typed {
 		cursor := lipgloss.NewStyle().Foreground(cIndigo).Background(bg).Render("█")
 		cursorW := lipgloss.Width(cursor)
 		avail := max(0, innerW-cursorW)
