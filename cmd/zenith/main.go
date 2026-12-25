@@ -173,15 +173,20 @@ func run(configPath string) error {
 		aiClient.RegisterTool(tools.NewImageVisionTool(mediaClient.AnalyzeImage))
 	}
 
-	var registeredTools strings.Builder
-	for _, name := range aiClient.ToolNames() {
-		registeredTools.WriteString("\n✓ " + name)
-	}
+	toolNames := aiClient.ToolNames()
+	now := time.Now()
 	events.Emit(tui.LogEvent{
 		Level:   "info",
-		Message: "registered tool :" + registeredTools.String(),
-		At:      time.Now(),
+		Message: fmt.Sprintf("registered tools (%d):", len(toolNames)),
+		At:      now,
 	})
+	for _, name := range toolNames {
+		events.Emit(tui.LogEvent{
+			Level:   "ai",
+			Message: "✓ " + name,
+			At:      now,
+		})
+	}
 
 	// WhatsApp client runs in the background; the TUI owns the terminal.
 	waErr := make(chan error, 1)

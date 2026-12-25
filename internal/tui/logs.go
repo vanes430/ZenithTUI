@@ -863,6 +863,10 @@ func sanitizeText(s string) string {
 			unicode.Is(unicode.Cs, r) {
 			continue
 		}
+		if r == '\u2713' {
+			b.WriteRune(r)
+			continue
+		}
 		if r > 0xFFFF || unicode.Is(unicode.So, r) {
 			continue
 		}
