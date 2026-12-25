@@ -718,7 +718,7 @@ func (m *Model) apply(ev Event) {
 		m.completionTokens = e.CompletionTokens
 		m.avgTPS = e.AvgTPS
 	case LogEvent:
-		m.addLog(e.Level, e.Message)
+		m.appendLog(e)
 	case WorkerStatusEvent:
 		m.workerBusy = e.Busy
 		m.workerQueued = e.Queued
@@ -733,20 +733,77 @@ func (m *Model) addLog(level, message string) {
 // addLogLink appends a log entry with an optional OSC 8 link and keeps the
 // bounded log window and paused scroll offset consistent.
 func (m *Model) addLogLink(level, message, link string) {
-	id := m.nextLogID
-	m.nextLogID++
-	entry := LogEvent{
-		ID:      id,
-		Level:   sanitizeText(level),
-		Message: sanitizeText(message),
+	m.appendLog(LogEvent{
+		Level:   level,
+		Message: message,
 		At:      time.Now(),
 		Link:    link,
+	})
+}
+
+// logCoalescible reports whether consecutive duplicates at level collapse
+// into one entry. Chat levels (in/out/in_blocked) are exempt so repeated
+// user messages like "ok" still show separately.
+func logCoalescible(level string) bool {
+	switch strings.ToLower(level) {
+	case "in", "out", "in_blocked":
+		return false
+	default:
+		return true
 	}
+}
+
+// appendLog sanitizes e and appends it to the bounded log feed, coalescing
+// consecutive entries with the same Level and Message: instead of a new
+// row, the last entry's Repeat is incremented (x2, x3, …), its At (and
+// Link, when present) is refreshed, and no new ID is consumed. A different
+// Level or Message starts a fresh entry, resetting the count.
+func (m *Model) appendLog(entry LogEvent) {
+	entry.Level = sanitizeText(entry.Level)
+	entry.Message = sanitizeText(entry.Message)
+	if entry.At.IsZero() {
+		entry.At = time.Now()
+	}
+	if logCoalescible(entry.Level) && len(m.logs) > 0 {
+		last := &m.logs[len(m.logs)-1]
+		if last.Level == entry.Level && last.Message == entry.Message {
+			before := 0
+			var iw int
+			if m.logPaused && m.expandedLogs[last.ID] {
+				if w, _ := m.logInnerSize(); w > 0 {
+					iw = w
+					lines, _, _ := m.expandedLogLayout(*last, iw)
+					before = len(lines)
+				}
+			}
+			if last.Repeat < 2 {
+				last.Repeat = 2
+			} else {
+				last.Repeat++
+			}
+			last.At = entry.At
+			if entry.Link != "" {
+				last.Link = entry.Link
+			}
+			// Collapsed entries stay one visual line; only an expanded
+			// entry whose suffix wraps onto a new line moves the scroll.
+			if before > 0 && logMatchesFilter(*last, m.logFilter) {
+				lines, _, _ := m.expandedLogLayout(*last, iw)
+				if len(lines) > before {
+					m.logScroll += len(lines) - before
+				}
+			}
+			return
+		}
+	}
+	entry.ID = m.nextLogID
+	m.nextLogID++
+	entry.Repeat = 0
 	m.logs = append(m.logs, entry)
 	if m.logPaused && logMatchesFilter(entry, m.logFilter) {
 		if iw, _ := m.logInnerSize(); iw > 0 {
 			added := 1
-			if m.expandedLogs[id] {
+			if m.expandedLogs[entry.ID] {
 				lines, _, _ := m.expandedLogLayout(entry, iw)
 				added = len(lines)
 			}

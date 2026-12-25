@@ -606,6 +606,24 @@ func logEntryStyle(l LogEvent) (ts, badgeStr string, msgStyle lipgloss.Style) {
 	return ts, badgeStr, msgStyle
 }
 
+// repeatSuffixPlain returns the plain coalesced-duplicate counter for l
+// (" x2", " x3", …), or "" for a single occurrence.
+func repeatSuffixPlain(l LogEvent) string {
+	if l.Repeat > 1 {
+		return fmt.Sprintf(" x%d", l.Repeat)
+	}
+	return ""
+}
+
+// repeatSuffix returns repeatSuffixPlain styled in the muted amber repeat
+// color, so the counter is visible without shouting over the message.
+func repeatSuffix(l LogEvent) string {
+	if s := repeatSuffixPlain(l); s != "" {
+		return repeatStyle.Render(s)
+	}
+	return ""
+}
+
 // collapsedLogLine renders one log entry on a single line. If it does not fit
 // within width it is truncated to leave room for an [expand] badge; badgeCol
 // is the badge's zero-based column in the line (-1 when absent) and badgeW is
@@ -643,19 +661,24 @@ func collapsedLogLine(l LogEvent, width int) (line string, badgeCol, badgeW int)
 		msg = msgStyle.Render(visMsg)
 	}
 	sep := " "
-	full := ts + badgeStr + sep + msg
+	suffix := repeatSuffix(l)
+	full := ts + badgeStr + sep + msg + suffix
 	if lipgloss.Width(full) <= width {
 		return full, -1, 0
 	}
 	const label = "[expand]"
 	badge := renderPill(cPillBg, cMuted, false, label)
 	bw := lipgloss.Width(badge)
-	if width <= bw+1 {
+	sw := lipgloss.Width(suffix)
+	if width <= bw+1+sw {
 		return truncateStyled(full, width), -1, 0
 	}
-	trunc := truncateStyled(full, width-1-bw)
+	// Reserve room for the repeat suffix so truncating the message for the
+	// [expand] badge cannot cut the counter off; the badge hit box starts
+	// right after trunc+suffix+space.
+	trunc := truncateStyled(full, width-1-bw-sw)
 	tw := lipgloss.Width(trunc)
-	return trunc + " " + badge, tw + 1, bw
+	return trunc + suffix + " " + badge, tw + sw + 1, bw
 }
 
 // expandedLogLayout renders an expanded log entry wrapped across multiple
@@ -680,6 +703,22 @@ func (m Model) expandedLogLayout(l LogEvent, width int) (lines []string, badgeCo
 	return lines, padW, cbw
 }
 
+// appendRepeatSuffix appends suffixPlain intact to the last wrapped line
+// when it fits within room, otherwise as its own trailing line. This keeps
+// the counter (" x2") from being split across a wrap boundary.
+func appendRepeatSuffix(wrapped []string, suffixPlain string, room int) []string {
+	if suffixPlain == "" || len(wrapped) == 0 {
+		return wrapped
+	}
+	last := wrapped[len(wrapped)-1]
+	if lipgloss.Width(last)+lipgloss.Width(suffixPlain) <= room {
+		wrapped[len(wrapped)-1] = last + suffixPlain
+	} else {
+		wrapped = append(wrapped, suffixPlain)
+	}
+	return wrapped
+}
+
 // formatLogLine renders one log entry with a muted timestamp, colored level
 // badge, and a message whose links/highlights get extra styling.
 func (m Model) formatLogLine(l LogEvent, width int) string {
@@ -697,6 +736,7 @@ func (m Model) formatLogLine(l LogEvent, width int) string {
 	}
 	const clickLabel = clickHereLabel
 	visMsg := sanitizeText(l.Message)
+	suffixPlain := repeatSuffixPlain(l)
 	if (isIn || isBlocked || isOut) && l.Link == "" {
 		iconPrefix := ""
 		senderStyle := inSenderStyle
@@ -722,10 +762,14 @@ func (m Model) formatLogLine(l LogEvent, width int) string {
 			bodyRoom = 4
 		}
 		wrapped := strings.Split(ansi.Wrap(body, bodyRoom, ""), "\n")
+		wrapped = appendRepeatSuffix(wrapped, suffixPlain, bodyRoom)
 		indent := strings.Repeat(" ", prefixW)
 		lines := make([]string, 0, len(wrapped))
 		for i, part := range wrapped {
 			rendered := msgStyle.Render(part)
+			if i == len(wrapped)-1 && suffixPlain != "" && strings.HasSuffix(part, suffixPlain) {
+				rendered = msgStyle.Render(strings.TrimSuffix(part, suffixPlain)) + repeatStyle.Render(suffixPlain)
+			}
 			if i == 0 {
 				lines = append(lines, ts+badgeStr+sep+iconPrefix+senderRendered+rendered)
 			} else {
@@ -752,21 +796,28 @@ func (m Model) formatLogLine(l LogEvent, width int) string {
 	} else {
 		wrapped = strings.Split(ansi.Wrap(visMsg, room, ""), "\n")
 	}
+	wrapped = appendRepeatSuffix(wrapped, suffixPlain, room)
 	indent := strings.Repeat(" ", prefixW)
 	lines := make([]string, 0, len(wrapped))
 	for i, part := range wrapped {
+		core := part
+		suf := ""
+		if i == len(wrapped)-1 && suffixPlain != "" && strings.HasSuffix(part, suffixPlain) {
+			core = strings.TrimSuffix(part, suffixPlain)
+			suf = repeatStyle.Render(suffixPlain)
+		}
 		var rendered string
 		if l.Link != "" {
-			before, after, ok := strings.Cut(part, clickLabel)
+			before, after, ok := strings.Cut(core, clickLabel)
 			if ok {
 				rendered = msgStyle.Render(before) +
 					osc8Link(l.Link, clickHereStyle.Render(clickLabel)) +
-					msgStyle.Render(after)
+					msgStyle.Render(after) + suf
 			} else {
-				rendered = msgStyle.Render(part)
+				rendered = msgStyle.Render(core) + suf
 			}
 		} else {
-			rendered = msgStyle.Render(part)
+			rendered = msgStyle.Render(core) + suf
 		}
 		if i == 0 {
 			lines = append(lines, ts+badgeStr+" "+rendered)

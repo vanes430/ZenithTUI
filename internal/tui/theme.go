@@ -61,6 +61,9 @@ var (
 
 	dimHint = lipgloss.NewStyle().Foreground(cDim)
 
+	// repeatStyle renders the coalesced-duplicate counter (" x2", " x3", …).
+	repeatStyle = lipgloss.NewStyle().Foreground(cAmber)
+
 	clickHereStyle = lipgloss.NewStyle().
 			Foreground(cIndigo).
 			Underline(true)

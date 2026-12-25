@@ -94,6 +94,10 @@ type LogEvent struct {
 	Message string
 	At      time.Time
 	Link    string // optional URL rendered as an OSC 8 link button
+	// Repeat is the consecutive-duplicate count set by the model when
+	// identical Level+Message entries are coalesced: 0 or 1 means a single
+	// occurrence, >= 2 means the entry occurred that many times in a row.
+	Repeat int
 }
 
 // WorkerStatusEvent reports active AI workers and total FIFO queue depth.
