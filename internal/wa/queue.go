@@ -282,7 +282,7 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 				c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacting %s (%d estimated tokens > %d)...", userID, est, c.compactThreshold), At: time.Now()})
 				func() {
 					if c.cli != nil && quotedID != "" {
-						if _, err := c.cli.SendMessage(ctx, replyTo, c.cli.BuildReaction(replyTo, quotedSender, types.MessageID(quotedID), "⏳")); err != nil {
+						if _, err := c.cli.SendMessage(ctx, replyTo, c.cli.BuildReaction(replyTo, quotedSender, types.MessageID(quotedID), "🔄")); err != nil {
 							c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction reaction for %s failed: %v", userID, err), At: time.Now()})
 						}
 						defer func() {
