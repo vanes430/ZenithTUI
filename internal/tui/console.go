@@ -166,14 +166,26 @@ func labelsFit(labels []string, colW int) bool {
 func (m Model) activateButton(i int) (tea.Model, tea.Cmd) {
 	switch i {
 	case 1:
+		if !m.guardBusyAction("restart") {
+			return m, nil
+		}
 		return m.exitWith(ExitRestart)
 	case 2:
+		if !m.guardBusyAction("quit") {
+			return m, nil
+		}
 		return m.exitWith(ExitQuit)
 	case 3:
+		if !m.guardBusyAction("reconnect") {
+			return m, nil
+		}
 		m.doReconnect()
 		return m, nil
 	case 4:
 		if m.status == StatusConnected {
+			if !m.guardBusyAction("disconnect") {
+				return m, nil
+			}
 			m.doDisconnect()
 		}
 		return m, nil
@@ -197,6 +209,16 @@ func (m Model) runCommand() (tea.Model, tea.Cmd) {
 	}
 	m.cmdHistIdx = -1
 	lower := strings.ToLower(line)
+	// Disruptive actions may bypass the busy-worker guard with --force/-f.
+	action := ""
+	force := false
+	if parts := strings.Fields(lower); len(parts) == 1 || (len(parts) == 2 && (parts[1] == "--force" || parts[1] == "-f")) {
+		switch parts[0] {
+		case "restart", "quit", "reconnect", "disconnect":
+			action = parts[0]
+			force = len(parts) == 2
+		}
+	}
 	switch {
 	case lower == "help":
 		m.addLog("info", "commands: help clear sessions reset <user> compact <nomor> reconnect disconnect restart quit  |  click the action buttons to restart/reconnect/disconnect/quit")
@@ -262,14 +284,22 @@ func (m Model) runCommand() (tea.Model, tea.Cmd) {
 		for id := range m.expandedLogs {
 			delete(m.expandedLogs, id)
 		}
-	case lower == "reconnect":
-		m.doReconnect()
-	case lower == "disconnect":
-		m.doDisconnect()
-	case lower == "restart":
-		return m.exitWith(ExitRestart)
-	case lower == "quit":
-		return m.exitWith(ExitQuit)
+	case action == "reconnect":
+		if force || m.guardBusyAction("reconnect") {
+			m.doReconnect()
+		}
+	case action == "disconnect":
+		if force || m.guardBusyAction("disconnect") {
+			m.doDisconnect()
+		}
+	case action == "restart":
+		if force || m.guardBusyAction("restart") {
+			return m.exitWith(ExitRestart)
+		}
+	case action == "quit":
+		if force || m.guardBusyAction("quit") {
+			return m.exitWith(ExitQuit)
+		}
 	default:
 		m.addLog("console", "[console] "+line)
 	}

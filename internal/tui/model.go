@@ -84,6 +84,13 @@ type Model struct {
 	workerBusy       int
 	workerQueued     int
 
+	// pendingConfirmAction/Until hold a busy-worker confirmation request:
+	// a disruptive action (quit/restart/reconnect/disconnect) triggered
+	// while workers are busy is deferred until the same action is
+	// triggered again before pendingConfirmUntil.
+	pendingConfirmAction string
+	pendingConfirmUntil  time.Time
+
 	sessions []ChatEvent // most recent last
 	logs     []LogEvent  // most recent last, bounded by maxLogs
 
@@ -374,6 +381,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 
 	if key == "ctrl+c" {
+		if !m.guardBusyAction("quit") {
+			return m, nil
+		}
 		return m.exitWith(ExitQuit)
 	}
 	if tab, ok := tabSwitchKey(msg); ok {
@@ -733,6 +743,24 @@ func splitWidths(w int) (leftW, rightW int) {
 func (m Model) exitWith(action ExitAction) (tea.Model, tea.Cmd) {
 	m.exitAction = action
 	return m, tea.Quit
+}
+
+// guardBusyAction reports whether a disruptive action may proceed now.
+// While workers are busy it defers the first attempt, logging a warning and
+// allowing the same action to force through when triggered again within 5s.
+func (m *Model) guardBusyAction(action string) bool {
+	if m.workerBusy == 0 && m.workerQueued == 0 {
+		m.pendingConfirmAction = ""
+		return true
+	}
+	if m.pendingConfirmAction == action && time.Now().Before(m.pendingConfirmUntil) {
+		m.pendingConfirmAction = ""
+		return true
+	}
+	m.pendingConfirmAction = action
+	m.pendingConfirmUntil = time.Now().Add(5 * time.Second)
+	m.addLog("warn", fmt.Sprintf("⚠ %d worker(s) busy (%d queued) — trigger %s again within 5s to force", m.workerBusy, m.workerQueued, action))
+	return false
 }
 
 // doReconnect logs and invokes the registered reconnect handler, if any.
