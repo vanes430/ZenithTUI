@@ -75,21 +75,22 @@ var (
 	inputText   = lipgloss.NewStyle().Foreground(cText)
 )
 
-// renderPill renders a rectangular box badge with crisp black outer separator
-// edges on the left and right, without relying on Nerd Font glyphs.
+// renderPill renders a rectangular box badge with plain-space outer
+// separator edges on the left and right (terminal native background),
+// without relying on Nerd Font glyphs.
 func renderPill(bg, fg color.Color, bold bool, text string) string {
-	left := lipgloss.NewStyle().Background(cBlack).Render(" ")
+	left := " "
 	body := lipgloss.NewStyle().Background(bg).Foreground(fg).Bold(bold).Render(text)
-	right := lipgloss.NewStyle().Background(cBlack).Render(" ")
+	right := " "
 	return left + body + right
 }
 
 // renderPillWidth renders a rectangular box badge whose total visual width is
-// exactly totalW: a one-cell black left edge, a centered body of width
-// max(1, totalW-2), and a one-cell black right edge.
+// exactly totalW: a one-cell plain-space left edge, a centered body of width
+// max(1, totalW-2), and a one-cell plain-space right edge.
 func renderPillWidth(bg, fg color.Color, bold bool, text string, totalW int) string {
-	left := lipgloss.NewStyle().Background(cBlack).Render(" ")
-	right := lipgloss.NewStyle().Background(cBlack).Render(" ")
+	left := " "
+	right := " "
 	bodyW := totalW - 2
 	if bodyW < 1 {
 		bodyW = 1

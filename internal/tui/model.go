@@ -1613,8 +1613,8 @@ func (g *grid) panelBox(x, y, w, h int, title string, leftPill bool, renderTitle
 
 // String serializes the grid to ANSI text, grouping adjacent cells with
 // identical styles and OSC 8 links. Cells with no explicit background
-// (lipgloss.NoColor{}) are rendered on cBg so the full canvas has a
-// consistent #282a36 Crypt surface instead of showing terminal black.
+// (lipgloss.NoColor{}) render with no background (transparent / terminal
+// default) so the TUI uses the terminal's native background.
 func (g *grid) String() string {
 	var b strings.Builder
 	for y := 0; y < g.h; y++ {
@@ -1646,9 +1646,6 @@ func (g *grid) String() string {
 				continue
 			}
 			style := c.style
-			if _, unset := style.GetBackground().(lipgloss.NoColor); unset {
-				style = style.Background(cBg)
-			}
 			styleChanged := !curSet || style.Render("x") != cur.Render("x")
 			linkChanged := c.link != curLink
 			if styleChanged || linkChanged {
