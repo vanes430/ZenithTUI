@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"reflect"
 	"strconv"
 	"strings"
@@ -481,15 +482,16 @@ func (m Model) configPills() []configPill {
 	defs := []struct {
 		label  string
 		action string
+		bg     color.Color
 	}{
-		{"Save", "save"},
-		{"Reload", "reload"},
-		{"Save & Restart", "restart"},
+		{"Save", "save", cEmerald},
+		{"Reload", "reload", cIndigo},
+		{"Save & Restart", "restart", cAmber},
 	}
 	rendered := make([]string, len(defs))
 	total := 0
 	for i, d := range defs {
-		rendered[i] = renderPill(cPillBg, cText, false, d.label)
+		rendered[i] = renderPill(d.bg, cBg, true, d.label)
 		total += lipgloss.Width(rendered[i])
 		if i > 0 {
 			total++

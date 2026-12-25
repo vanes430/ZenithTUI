@@ -32,17 +32,18 @@ type pillColor struct {
 }
 
 // buttonColors returns the capsule palette entries for each action.
-// All buttons use a neutral pill background; Quit and an enabled
-// Disconnect use soft rose foreground, the rest use calm text.
+// Restart is amber, Quit and an enabled Disconnect are rose, and
+// Reconnect is indigo, all with dark text on the soft semantic color.
+// A disabled Disconnect stays neutral.
 func buttonColors(connected bool) []pillColor {
-	disconnect := pillColor{bg: cPillBg, fg: cDim}
+	disconnect := pillColor{bg: cPillBg, fg: cDim, bold: false}
 	if connected {
-		disconnect = pillColor{bg: cPillBg, fg: cRose}
+		disconnect = pillColor{bg: cRose, fg: cBg, bold: true}
 	}
 	return []pillColor{
-		{bg: cPillBg, fg: cText},
-		{bg: cPillBg, fg: cRose},
-		{bg: cPillBg, fg: cText},
+		{bg: cAmber, fg: cBg, bold: true},
+		{bg: cRose, fg: cBg, bold: true},
+		{bg: cIndigo, fg: cBg, bold: true},
 		disconnect,
 	}
 }

@@ -437,21 +437,21 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 	leftDefs := []struct {
 		action  string
 		label   string
-		fg      color.Color
+		bg      color.Color
 		enabled bool
 	}{
-		{"compact", "Compact", cText, hasUser},
+		{"compact", "Compact", cIndigo, hasUser},
 		{"delete", "Delete", cRose, hasUser},
-		{"refresh", "Refresh", cText, true},
+		{"refresh", "Refresh", cEmerald, true},
 	}
 	var buttons []manageButton
 	cursor := l.leftX
 	for _, d := range leftDefs {
-		fg := d.fg
+		bg, fg, bold := d.bg, color.Color(cBg), true
 		if !d.enabled {
-			fg = cDim
+			bg, fg, bold = cPillBg, cDim, false
 		}
-		rendered := renderPill(cPillBg, fg, false, d.label)
+		rendered := renderPill(bg, fg, bold, d.label)
 		pw := lipgloss.Width(rendered)
 		if pw > l.leftW || cursor+pw > l.leftX+l.leftW {
 			break
@@ -465,14 +465,15 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 	}
 
 	toggleLabel := "Unlock"
-	toggleFg := color.Color(cText)
+	toggleBg, toggleFg, toggleBold := color.Color(cEmerald), color.Color(cBg), true
 	if hasGroup && m.manageGroups[m.manageGroupFocus].Unlocked {
 		toggleLabel = "Lock"
+		toggleBg = cAmber
 	}
 	if !hasGroup {
-		toggleFg = cDim
+		toggleBg, toggleFg, toggleBold = cPillBg, cDim, false
 	}
-	rendered := renderPill(cPillBg, toggleFg, false, toggleLabel)
+	rendered := renderPill(toggleBg, toggleFg, toggleBold, toggleLabel)
 	pw := lipgloss.Width(rendered)
 	if pw <= l.rightW {
 		x := l.rightX + l.rightW - pw

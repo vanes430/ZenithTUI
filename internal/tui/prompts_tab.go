@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"sort"
@@ -670,14 +671,15 @@ func (m Model) promptsPills() []promptPill {
 	defs := []struct {
 		label  string
 		action string
+		bg     color.Color
 	}{
-		{"Save", "save"},
-		{"Reload", "reload"},
+		{"Save", "save", cEmerald},
+		{"Reload", "reload", cIndigo},
 	}
 	rendered := make([]string, len(defs))
 	total := 0
 	for i, d := range defs {
-		rendered[i] = renderPill(cPillBg, cText, false, d.label)
+		rendered[i] = renderPill(d.bg, cBg, true, d.label)
 		total += lipgloss.Width(rendered[i])
 		if i > 0 {
 			total++
