@@ -59,6 +59,7 @@ var suppressedDebugPrefixes = []string{
 	"<ack class=\"receipt\"",
 	"<chatstate ",
 	"Found message in local cache to accept retry receipt ",
+	"Unknown element in group node ",
 }
 
 // humanizeDebug condenses noisy raw WhatsApp XML debug stanzas into short,

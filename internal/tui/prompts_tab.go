@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // SetPromptsDir sets the directory of *.md prompt files shown in the Prompts
@@ -199,6 +200,9 @@ func (m *Model) savePromptAndReport() bool {
 // ctrl+s saves, arrows/typing edit the focused prompt file, and tab cycles
 // through the sorted file list.
 func (m Model) handlePromptsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if isCopyKey(msg) {
+		return m.copyPrompt()
+	}
 	switch msg.String() {
 	case "ctrl+s":
 		m.savePromptAndReport()
@@ -299,6 +303,88 @@ func (m Model) handlePromptsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.ensurePromptsCursorVisible()
 	}
 	return m, nil
+}
+
+// handlePromptsPaste inserts pasted text at the editor cursor, preserving
+// line breaks, and scrolls so the cursor stays visible.
+func (m Model) handlePromptsPaste(content string) (tea.Model, tea.Cmd) {
+	if m.promptsCurrent == "" || len(m.promptsLines) == 0 {
+		return m, nil
+	}
+	m.insertPromptsText(content)
+	m.ensurePromptsCursorVisible()
+	return m, nil
+}
+
+// insertPromptsText splices pasted text into promptsLines at the cursor.
+// CRLF/CR normalize to LF, ANSI sequences and control runes (except tab)
+// are stripped, and the cursor lands right after the inserted text.
+func (m *Model) insertPromptsText(content string) {
+	content = ansi.Strip(content)
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	content = strings.ReplaceAll(content, "\r", "\n")
+	parts := strings.Split(content, "\n")
+	for i, part := range parts {
+		var b strings.Builder
+		b.Grow(len(part))
+		for _, r := range part {
+			if r == '\t' || !unicode.IsControl(r) {
+				b.WriteRune(r)
+			}
+		}
+		parts[i] = b.String()
+	}
+	if len(m.promptsLines) == 0 {
+		m.promptsLines = []string{""}
+		m.promptsCursorRow = 0
+		m.promptsCursorCol = 0
+	}
+	row := clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
+	rs := []rune(m.promptsLines[row])
+	col := clampInt(m.promptsCursorCol, 0, len(rs))
+	prefix, suffix := string(rs[:col]), string(rs[col:])
+	if len(parts) == 1 {
+		m.promptsLines[row] = prefix + parts[0] + suffix
+		m.promptsCursorRow = row
+		m.promptsCursorCol = col + len([]rune(parts[0]))
+		return
+	}
+	inserted := make([]string, 0, len(parts))
+	inserted = append(inserted, prefix+parts[0])
+	inserted = append(inserted, parts[1:len(parts)-1]...)
+	inserted = append(inserted, parts[len(parts)-1]+suffix)
+	lines := make([]string, 0, len(m.promptsLines)+len(inserted)-1)
+	lines = append(lines, m.promptsLines[:row]...)
+	lines = append(lines, inserted...)
+	lines = append(lines, m.promptsLines[row+1:]...)
+	m.promptsLines = lines
+	m.promptsCursorRow = row + len(parts) - 1
+	m.promptsCursorCol = len([]rune(parts[len(parts)-1]))
+}
+
+// copyPrompt copies the current prompt file content to the clipboard.
+func (m Model) copyPrompt() (tea.Model, tea.Cmd) {
+	if m.promptsCurrent == "" {
+		m.promptsStatus = "✗ no prompt file selected"
+		m.promptsStatusErr = true
+		return m, nil
+	}
+	m.promptsStatus = "✓ Copied prompt"
+	m.promptsStatusErr = false
+	return m, tea.SetClipboard(strings.Join(m.promptsLines, "\n"))
+}
+
+// handlePromptsRightClick copies the current prompt when right-clicking
+// inside the Prompts panel (mirrors the Logs right-click copy).
+func (m Model) handlePromptsRightClick(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if msg.Button != tea.MouseRight {
+		return m, nil
+	}
+	x, y, w, h := m.promptsPanelBounds()
+	if msg.X < x || msg.X >= x+w || msg.Y < y || msg.Y >= y+h {
+		return m, nil
+	}
+	return m.copyPrompt()
 }
 
 // movePromptsCursor moves the editor cursor by dRow rows or dCol columns.

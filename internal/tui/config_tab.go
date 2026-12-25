@@ -288,6 +288,9 @@ func (m *Model) saveConfigAndReport() bool {
 // handleConfigKey handles key presses while the Config tab is active. Typing
 // edits the focused field and never reaches the Dashboard console input.
 func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if isCopyKey(msg) {
+		return m.copyConfigField()
+	}
 	switch msg.String() {
 	case "ctrl+s":
 		m.saveConfigAndReport()
@@ -337,6 +340,45 @@ func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// handleConfigPaste inserts pasted text (flattened to one line) at the end
+// of the focused field, where the Config cursor always sits, and marks the
+// form dirty.
+func (m Model) handleConfigPaste(content string) (tea.Model, tea.Cmd) {
+	if m.configFocus < 0 || m.configFocus >= len(m.configFields) {
+		return m, nil
+	}
+	flat := flattenPaste(content)
+	if flat == "" {
+		return m, nil
+	}
+	m.configFields[m.configFocus].value += flat
+	m.configDirty = true
+	return m, nil
+}
+
+// copyConfigField copies the focused field's value to the clipboard.
+func (m Model) copyConfigField() (tea.Model, tea.Cmd) {
+	if m.configFocus < 0 || m.configFocus >= len(m.configFields) {
+		return m, nil
+	}
+	m.configStatus = "✓ Copied field value"
+	m.configStatusErr = false
+	return m, tea.SetClipboard(m.configFields[m.configFocus].value)
+}
+
+// handleConfigRightClick copies the focused field's value when right-clicking
+// inside the Config panel (mirrors the Logs right-click copy).
+func (m Model) handleConfigRightClick(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if msg.Button != tea.MouseRight {
+		return m, nil
+	}
+	x, y, w, h := m.configPanelBounds()
+	if msg.X < x || msg.X >= x+w || msg.Y < y || msg.Y >= y+h {
+		return m, nil
+	}
+	return m.copyConfigField()
 }
 
 // handleConfigMouse handles left-click releases on the Config tab: the

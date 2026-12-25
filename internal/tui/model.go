@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -284,6 +285,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.height = msg.Height
 		}
 		return m, nil
+	case tea.PasteMsg:
+		return m.handlePaste(msg)
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	case tea.MouseClickMsg:
@@ -377,6 +380,67 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// handlePaste routes bracketed-paste text to the active tab: the focused
+// Config field, the Prompts editor cursor, or the Dashboard console input.
+func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
+	switch m.activeTab {
+	case TabConfig:
+		return m.handleConfigPaste(msg.Content)
+	case TabPrompts:
+		return m.handlePromptsPaste(msg.Content)
+	case TabManage:
+		return m, nil
+	default:
+		flat := flattenPaste(msg.Content)
+		if flat == "" {
+			return m, nil
+		}
+		m.input = append(m.input, []rune(flat)...)
+		return m, nil
+	}
+}
+
+// flattenPaste turns pasted text into a single line: ANSI/control runes are
+// stripped and every newline (CRLF, CR, or LF) and tab becomes one space.
+func flattenPaste(s string) string {
+	s = ansi.Strip(s)
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "\t", " ")
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// isCopyKey reports whether msg is the copy shortcut (alt+c or ctrl+y).
+// Keystroke() is used because String() returns the plain text ("c") for
+// Alt+letter presses, hiding the modifier. ctrl+c is never matched here:
+// it stays the global quit key handled in handleKey.
+func isCopyKey(msg tea.KeyPressMsg) bool {
+	switch msg.Keystroke() {
+	case "alt+c", "ctrl+y":
+		return true
+	}
+	if msg.Mod&tea.ModAlt != 0 && msg.Mod&tea.ModCtrl == 0 {
+		if msg.Code == 'c' || msg.Code == 'C' || msg.Text == "c" || msg.Text == "C" {
+			return true
+		}
+	}
+	if msg.Mod&tea.ModCtrl != 0 && msg.Mod&tea.ModAlt == 0 {
+		if msg.Code == 'y' || msg.Code == 'Y' || msg.Text == "y" || msg.Text == "Y" {
+			return true
+		}
+	}
+	return false
+}
+
 // handleMouse dispatches mouse releases on the bottom-right 2x2 action
 // buttons, the [ ↓ Bottom ] pill, and the expand/collapse badges in the Logs
 // panel.
@@ -395,7 +459,16 @@ func (m Model) handleMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 		m.selActive = false
 	}
 	if msg.Button == tea.MouseRight {
-		return m.handleLogRightClick(msg)
+		switch m.activeTab {
+		case TabConfig:
+			return m.handleConfigRightClick(msg)
+		case TabPrompts:
+			return m.handlePromptsRightClick(msg)
+		case TabManage:
+			return m, nil
+		default:
+			return m.handleLogRightClick(msg)
+		}
 	}
 	if msg.Button != tea.MouseLeft {
 		return m, nil
