@@ -1,4 +1,4 @@
-package tools
+package files
 
 import (
 	"context"
@@ -7,12 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // NewEditFileTool returns a tool that performs an exact search-and-replace on a
 // file inside the caller's sandboxed user workspace and writes it atomically.
-func NewEditFileTool() Tool {
-	return Tool{
+func NewEditFileTool() tools.Tool {
+	return tools.Tool{
 		Name:        "edit_file",
 		Description: "Replace an exact old_string with new_string in a file inside your isolated user workspace. Fails unless old_string matches exactly once, unless replace_all=true.",
 		Parameters: map[string]any{
@@ -53,7 +54,7 @@ func NewEditFileTool() Tool {
 			if in.NewString == nil {
 				return "", fmt.Errorf("new_string is required")
 			}
-			target, err := resolveSandboxPath(UserWorkspaceFromContext(requestContext), in.Path)
+			target, err := tools.ResolveSandboxPath(tools.UserWorkspaceFromContext(requestContext), in.Path)
 			if err != nil {
 				return "", err
 			}
@@ -79,7 +80,7 @@ func NewEditFileTool() Tool {
 			if info, err := os.Stat(target); err == nil {
 				perm = info.Mode().Perm()
 			}
-			if err := atomicWriteFile(target, []byte(updated), perm); err != nil {
+			if err := tools.AtomicWriteFile(target, []byte(updated), perm); err != nil {
 				return "", fmt.Errorf("write file %s: %w", filepath.Clean(in.Path), err)
 			}
 			return fmt.Sprintf("updated %s (%d replacement(s))", filepath.Clean(strings.TrimSpace(in.Path)), count), nil

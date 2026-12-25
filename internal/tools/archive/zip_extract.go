@@ -1,4 +1,4 @@
-package tools
+package archive
 
 import (
 	"archive/zip"
@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // maxExtractFiles and maxExtractBytes cap extracted files and total
@@ -16,7 +17,7 @@ const maxExtractFiles = 500
 const maxExtractBytes int64 = 50 << 20 // 50 MB
 
 func runZipExtract(requestContext context.Context, zipRel, destRel string, overwrite bool) (string, error) {
-	root := UserWorkspaceFromContext(requestContext)
+	root := tools.UserWorkspaceFromContext(requestContext)
 	if strings.TrimSpace(root) == "" {
 		return "", fmt.Errorf("user workspace is unavailable")
 	}
@@ -48,7 +49,7 @@ func runZipExtract(requestContext context.Context, zipRel, destRel string, overw
 	if destRelTrim == "" || destRelTrim == "." {
 		absDest = realRoot
 		destDisplay = "."
-	} else if resolved, err := resolveSandboxPath(root, destRel); err != nil {
+	} else if resolved, err := tools.ResolveSandboxPath(root, destRel); err != nil {
 		return "", err
 	} else {
 		absDest = resolved
@@ -61,7 +62,7 @@ func runZipExtract(requestContext context.Context, zipRel, destRel string, overw
 	// Ensure dest directory exists and is a directory.
 	if info, err := os.Lstat(absDest); err == nil {
 		if !info.IsDir() {
-			// resolveSandboxPath already guards symlink escapes, but a plain
+			// tools.ResolveSandboxPath already guards symlink escapes, but a plain
 			// file/symlink-to-file at dest must be rejected.
 			stat, serr := os.Stat(absDest)
 			if serr != nil || !stat.IsDir() {
@@ -76,7 +77,7 @@ func runZipExtract(requestContext context.Context, zipRel, destRel string, overw
 		return "", fmt.Errorf("stat dest: %w", err)
 	}
 
-	absZip, err := resolveSandboxPath(root, zipRel)
+	absZip, err := tools.ResolveSandboxPath(root, zipRel)
 	if err != nil {
 		return "", err
 	}
@@ -87,7 +88,7 @@ func runZipExtract(requestContext context.Context, zipRel, destRel string, overw
 	if zipInfo.IsDir() {
 		return "", fmt.Errorf("path is a directory: %s", strings.TrimSpace(zipRel))
 	}
-	// Follow symlink only if it stays inside (resolveSandboxPath already
+	// Follow symlink only if it stays inside (tools.ResolveSandboxPath already
 	// rejected escaping symlinks); open the resolved target.
 	absZipReal := absZip
 	if zipInfo.Mode()&os.ModeSymlink != 0 {
@@ -156,7 +157,7 @@ func runZipExtract(requestContext context.Context, zipRel, destRel string, overw
 			continue
 		}
 		joinedRel := filepath.Join(destDisplay, filepath.FromSlash(name))
-		absTarget, err := resolveSandboxPath(root, joinedRel)
+		absTarget, err := tools.ResolveSandboxPath(root, joinedRel)
 		if err != nil {
 			return "", err
 		}
@@ -178,7 +179,7 @@ func runZipExtract(requestContext context.Context, zipRel, destRel string, overw
 			return "", fmt.Errorf("mkdir for %s: %w", name, err)
 		}
 		// Re-resolve after mkdir (guards symlink ancestors created meanwhile).
-		absTarget, err = resolveSandboxPath(root, joinedRel)
+		absTarget, err = tools.ResolveSandboxPath(root, joinedRel)
 		if err != nil {
 			return "", err
 		}
@@ -199,7 +200,7 @@ func runZipExtract(requestContext context.Context, zipRel, destRel string, overw
 			perm = 0o644
 		}
 		perm &= 0o777
-		if err := atomicWriteFile(absTarget, data, perm); err != nil {
+		if err := tools.AtomicWriteFile(absTarget, data, perm); err != nil {
 			return "", fmt.Errorf("write %s: %w", name, err)
 		}
 		totalWritten += int64(len(data))
@@ -240,7 +241,7 @@ func ensureSandboxDirectory(root, relSlash string) (string, error) {
 		}
 		return filepath.EvalSymlinks(absRoot)
 	}
-	resolved, err := resolveSandboxPath(root, relSlash)
+	resolved, err := tools.ResolveSandboxPath(root, relSlash)
 	if err != nil {
 		return "", err
 	}
@@ -248,7 +249,7 @@ func ensureSandboxDirectory(root, relSlash string) (string, error) {
 		return "", fmt.Errorf("mkdir %s: %w", relSlash, err)
 	}
 	// Re-resolve in case a symlink ancestor appeared.
-	resolved, err = resolveSandboxPath(root, relSlash)
+	resolved, err = tools.ResolveSandboxPath(root, relSlash)
 	if err != nil {
 		return "", err
 	}

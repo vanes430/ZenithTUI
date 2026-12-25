@@ -1,4 +1,4 @@
-package tools
+package web
 
 import (
 	"bytes"
@@ -9,11 +9,12 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"zenith-tui/internal/tools"
 )
 
 // NewBrowserSearchTool returns a tool that queries a web search endpoint.
-func NewBrowserSearchTool(endpoint, apiKey, model string, cleaner func(requestContext context.Context, query, raw string) (string, error)) Tool {
-	return Tool{
+func NewBrowserSearchTool(endpoint, apiKey, model string, cleaner func(requestContext context.Context, query, raw string) (string, error)) tools.Tool {
+	return tools.Tool{
 		Name:        "browser_search",
 		Description: "Search the web for up-to-date information, news, and facts.",
 		Parameters: map[string]any{

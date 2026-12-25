@@ -1,16 +1,17 @@
-package tools
+package archive
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // NewZipFilesTool returns a tool that creates (.zip archive) or extracts
 // (.zip archive) files inside the caller's sandboxed user workspace.
-func NewZipFilesTool() Tool {
-	return Tool{
+func NewZipFilesTool() tools.Tool {
+	return tools.Tool{
 		Name:        "zip_files",
 		Description: "Create a .zip archive from files/directories in the sandbox (action='archive', default), or extract a .zip archive inside the sandbox (action='extract').",
 		Parameters: map[string]any{

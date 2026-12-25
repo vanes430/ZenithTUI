@@ -12,6 +12,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 
 	"zenith-tui/internal/tui"
+	"zenith-tui/internal/wa/xml"
 )
 
 // handleMessage filters to incoming text messages, debounces per user,
@@ -185,7 +186,7 @@ func (client *Client) handleMessage(event *events.Message) {
 	resolvedText := client.resolveMentions(requestContext, text)
 	resolvedQuoted := client.resolveMentions(requestContext, quotedText)
 	quotedNumber, quotedName := client.resolveJIDNumberAndName(requestContext, quotedSender, groupID)
-	d := incomingXMLData{
+	d := xml.IncomingData{
 		At:           msgTime,
 		Number:       number,
 		Name:         name,
@@ -208,9 +209,9 @@ func (client *Client) handleMessage(event *events.Message) {
 	}
 	var wrapped string
 	if info.IsGroup {
-		wrapped = formatGroupXML(d)
+		wrapped = xml.FormatIncomingGroup(d)
 	} else {
-		wrapped = formatPrivateXML(d)
+		wrapped = xml.FormatIncomingPrivate(d)
 	}
 
 	replyTo := chat

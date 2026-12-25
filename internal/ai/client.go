@@ -13,6 +13,10 @@ import (
 
 	"zenith-tui/internal/history"
 	"zenith-tui/internal/tools"
+	"zenith-tui/internal/tools/archive"
+	"zenith-tui/internal/tools/chat"
+	"zenith-tui/internal/tools/files"
+	"zenith-tui/internal/tools/media"
 )
 
 // Client wraps an OpenAI chat completions client with project defaults.
@@ -54,7 +58,19 @@ func NewClient(apiKey, baseURL, model, systemPrompt, cacheKeyPrefix string, maxT
 		systemPrompt:    systemPrompt,
 		cacheKeyPrefix:  cacheKeyPrefix,
 		reasoningEffort: reasoningEffort,
-		tools:           tools.NewRegistry(tools.DefaultTools()...),
+		tools: tools.NewRegistry(
+			chat.NewSendProgressTool(),
+			chat.NewListGroupMembersTool(),
+			files.NewCreateFileTool(),
+			files.NewEditFileTool(),
+			files.NewDeleteFileTool(),
+			media.NewSendFileTool(),
+			files.NewReadFileTool(),
+			files.NewListFilesTool(),
+			archive.NewZipFilesTool(),
+			chat.NewReminderTool(),
+			media.NewDownloadMediaTool(),
+		),
 	}
 }
 

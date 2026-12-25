@@ -1,4 +1,4 @@
-package tools
+package chat
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"zenith-tui/internal/tools"
 )
 
 var (
@@ -34,8 +35,8 @@ func wibLocation() *time.Location {
 // NewReminderTool returns a compact multi-action reminder tool for the
 // current chat: action='set' (default) schedules a one-time reminder, action='list'
 // lists the active reminders, and action='cancel' removes one by ID.
-func NewReminderTool() Tool {
-	return Tool{
+func NewReminderTool() tools.Tool {
+	return tools.Tool{
 		Name:        "reminder",
 		Description: "Manage one-time reminders for this chat. action='set' (default) requires 'at' in exact Asia/Jakarta (WIB) 'YYYY-MM-DD HH:MM' format (date, hour, minute only, no seconds) in the future and 'message'; due reminders are checked and delivered every minute. action='list' lists the active reminders (ID, due time, message). action='cancel' requires 'id' and cancels that reminder in this chat.",
 		Parameters: map[string]any{
@@ -43,7 +44,7 @@ func NewReminderTool() Tool {
 			"properties": map[string]any{
 				"action": map[string]any{
 					"type":        "string",
-					"description": "Reminder action: 'set' (default), 'list', or 'cancel'",
+					"description": "tools.Reminder action: 'set' (default), 'list', or 'cancel'",
 					"enum":        []string{"set", "list", "cancel"},
 				},
 				"at": map[string]any{
@@ -52,7 +53,7 @@ func NewReminderTool() Tool {
 				},
 				"message": map[string]any{
 					"type":        "string",
-					"description": "Reminder text to deliver when due (required for action='set')",
+					"description": "tools.Reminder text to deliver when due (required for action='set')",
 				},
 				"id": map[string]any{
 					"type":        "string",
@@ -87,7 +88,7 @@ func NewReminderTool() Tool {
 				if !due.After(time.Now().Truncate(time.Minute)) {
 					return "", fmt.Errorf("at %q is in the past", due.Format("2006-01-02 15:04"))
 				}
-				set := ReminderSetterFromContext(requestContext)
+				set := tools.ReminderSetterFromContext(requestContext)
 				if set == nil {
 					return "", fmt.Errorf("reminder setter unavailable")
 				}
@@ -96,7 +97,7 @@ func NewReminderTool() Tool {
 				}
 				return fmt.Sprintf("reminder set for %s: %s", due.Format("2006-01-02 15:04"), message), nil
 			case "list":
-				list := ReminderListerFromContext(requestContext)
+				list := tools.ReminderListerFromContext(requestContext)
 				if list == nil {
 					return "", fmt.Errorf("reminder lister unavailable")
 				}
@@ -124,7 +125,7 @@ func NewReminderTool() Tool {
 				if id == "" {
 					return "", fmt.Errorf("id is required")
 				}
-				cancel := ReminderCancellerFromContext(requestContext)
+				cancel := tools.ReminderCancellerFromContext(requestContext)
 				if cancel == nil {
 					return "", fmt.Errorf("reminder canceller unavailable")
 				}
@@ -145,6 +146,6 @@ func NewReminderTool() Tool {
 
 // NewSetReminderTool is kept as an alias for NewReminderTool: the tool was
 // renamed from set_reminder to the unified reminder tool.
-func NewSetReminderTool() Tool {
+func NewSetReminderTool() tools.Tool {
 	return NewReminderTool()
 }

@@ -1,4 +1,4 @@
-package tools
+package files
 
 import (
 	"context"
@@ -8,12 +8,13 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // NewListFilesTool returns a tool that lists files and directories inside the
 // caller's sandboxed user workspace, relative to the workspace root.
-func NewListFilesTool() Tool {
-	return Tool{
+func NewListFilesTool() tools.Tool {
+	return tools.Tool{
 		Name:        "list_files",
 		Description: "List files and directories inside your isolated user workspace. Call without a path (or with path='.') to list the workspace root; pass a relative directory path to list inside it. Paths are relative to the workspace root.",
 		Parameters: map[string]any{
@@ -33,7 +34,7 @@ func NewListFilesTool() Tool {
 				return "", fmt.Errorf("parse list_files args: %w", err)
 			}
 
-			root := UserWorkspaceFromContext(requestContext)
+			root := tools.UserWorkspaceFromContext(requestContext)
 			wanted := strings.TrimSpace(in.Path)
 
 			if wanted == "" || wanted == "." {
@@ -53,7 +54,7 @@ func NewListFilesTool() Tool {
 				return listSandboxDirectory(requestContext, absRoot, absRoot)
 			}
 
-			target, err := resolveSandboxPath(root, wanted)
+			target, err := tools.ResolveSandboxPath(root, wanted)
 			if err != nil {
 				return "", err
 			}
@@ -142,7 +143,7 @@ func listSandboxDirectory(requestContext context.Context, dir, root string) (str
 // list_files output, e.g. "sandbox: 1.4 MB / 10 MB (14%) · files >24h
 // auto-cleaned when over 10 MB". Sizes are formatted with formatSize.
 func sandboxSummaryText(requestContext context.Context, root string) string {
-	limits := SandboxLimitsFromContext(requestContext)
+	limits := tools.SandboxLimitsFromContext(requestContext)
 	var used int64
 	root = strings.TrimSpace(root)
 	if root != "" {

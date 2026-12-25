@@ -1,4 +1,4 @@
-package tools
+package archive
 
 import (
 	"archive/zip"
@@ -8,13 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // maxZipFiles caps the total number of files archived by zip_files.
 const maxZipFiles = 500
 
 func runZipArchive(requestContext context.Context, output string, paths []string, overwrite bool) (string, error) {
-	root := UserWorkspaceFromContext(requestContext)
+	root := tools.UserWorkspaceFromContext(requestContext)
 	if strings.TrimSpace(root) == "" {
 		return "", fmt.Errorf("user workspace is unavailable")
 	}
@@ -24,7 +25,7 @@ func runZipArchive(requestContext context.Context, output string, paths []string
 	}
 	realRoot, err := filepath.EvalSymlinks(absRoot)
 	if err != nil {
-		// Root may not exist yet; resolveSandboxPath ensures it on
+		// Root may not exist yet; tools.ResolveSandboxPath ensures it on
 		// subsequent calls, but we need the real root up front.
 		if os.IsNotExist(err) {
 			if mkErr := os.MkdirAll(absRoot, 0o755); mkErr != nil {
@@ -39,7 +40,7 @@ func runZipArchive(requestContext context.Context, output string, paths []string
 		}
 	}
 
-	absOutput, err := resolveSandboxPath(root, output)
+	absOutput, err := tools.ResolveSandboxPath(root, output)
 	if err != nil {
 		return "", err
 	}

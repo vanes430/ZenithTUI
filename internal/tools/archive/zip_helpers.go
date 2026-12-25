@@ -1,10 +1,11 @@
-package tools
+package archive
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 type zipArchiveCandidate struct {
@@ -34,7 +35,7 @@ func collectZipArchiveCandidates(root, realRoot, absOutput string, paths []strin
 		if trimmed == "" || trimmed == "." {
 			absPath = realRoot
 		} else {
-			resolved, err := resolveSandboxPath(root, p)
+			resolved, err := tools.ResolveSandboxPath(root, p)
 			if err != nil {
 				return nil, err
 			}
@@ -45,7 +46,7 @@ func collectZipArchiveCandidates(root, realRoot, absOutput string, paths []strin
 			return nil, fmt.Errorf("stat path %s: %w", displayZipPath(trimmed), err)
 		}
 		// A requested path that is itself a symlink escaping the sandbox
-		// is rejected by resolveSandboxPath for non-root paths; a symlink
+		// is rejected by tools.ResolveSandboxPath for non-root paths; a symlink
 		// at the requested root path inside the sandbox is skipped below.
 		if info.IsDir() {
 			// Directory tree: include recursively, skipping the output
@@ -113,7 +114,7 @@ func collectZipArchiveCandidates(root, realRoot, absOutput string, paths []strin
 				return nil, walkErr
 			}
 		} else if info.Mode()&os.ModeSymlink != 0 {
-			// Requested symlink file: resolveSandboxPath already
+			// Requested symlink file: tools.ResolveSandboxPath already
 			// verified it stays inside (for non-root paths).
 			realPath, err := filepath.EvalSymlinks(absPath)
 			if err != nil {

@@ -1,4 +1,4 @@
-package tools
+package chat
 
 import (
 	"context"
@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // NewListGroupMembersTool returns a tool that lists members of the current
 // WhatsApp group filtered by a required case-insensitive regex.
-func NewListGroupMembersTool() Tool {
-	return Tool{
+func NewListGroupMembersTool() tools.Tool {
+	return tools.Tool{
 		Name:        "list_group_members",
 		Description: "List members of the current WhatsApp group (phone number, name, and admin/superadmin status) filtered by a required case-insensitive regex to save tokens.",
 		Parameters: map[string]any{
@@ -54,7 +55,7 @@ func NewListGroupMembersTool() Tool {
 			if limit > 100 {
 				limit = 100
 			}
-			listFn := GroupMemberListerFromContext(requestContext)
+			listFn := tools.GroupMemberListerFromContext(requestContext)
 			if listFn == nil {
 				return "", fmt.Errorf("list_group_members unavailable in this chat")
 			}
@@ -63,9 +64,9 @@ func NewListGroupMembersTool() Tool {
 				return "", err
 			}
 			total := len(members)
-			matched := make([]GroupMember, 0, min(total, limit))
+			matched := make([]tools.GroupMember, 0, min(total, limit))
 			totalMatched := 0
-			format := func(m GroupMember) string {
+			format := func(m tools.GroupMember) string {
 				line := m.Number
 				if m.Name != "" {
 					line += " - " + m.Name

@@ -1,16 +1,17 @@
-package tools
+package chat
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // NewSendProgressTool returns a tool that sends a short intermediate progress
 // message to the user via the context's progress sender.
-func NewSendProgressTool() Tool {
-	return Tool{
+func NewSendProgressTool() tools.Tool {
+	return tools.Tool{
 		Name:        "send_progress",
 		Description: "Send a short intermediate progress message to the user on WhatsApp while continuing to run other tools.",
 		Parameters: map[string]any{
@@ -34,7 +35,7 @@ func NewSendProgressTool() Tool {
 			if message == "" {
 				return "", fmt.Errorf("message is required")
 			}
-			send := ProgressSenderFromContext(requestContext)
+			send := tools.ProgressSenderFromContext(requestContext)
 			if send == nil {
 				return "", fmt.Errorf("progress sender unavailable")
 			}

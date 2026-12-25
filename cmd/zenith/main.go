@@ -19,7 +19,8 @@ import (
 	"zenith-tui/internal/config"
 	"zenith-tui/internal/history"
 	"zenith-tui/internal/prompt"
-	"zenith-tui/internal/tools"
+	"zenith-tui/internal/tools/media"
+	"zenith-tui/internal/tools/web"
 	"zenith-tui/internal/tui"
 	"zenith-tui/internal/wa"
 )
@@ -139,10 +140,10 @@ func run(configPath string) error {
 	aiClient.SetMiniPrompts(compactPrompt, searchCleanerPrompt, fetchCleanerPrompt)
 	aiClient.SetMiniPromptGetters(hotCompact.Get, hotSearchCleaner.Get, hotFetchCleaner.Get)
 	if appConfig.Search.URL != "" {
-		aiClient.RegisterTool(tools.NewBrowserSearchTool(appConfig.Search.URL, appConfig.Search.APIKey, appConfig.Search.Model, aiClient.SummarizeSearch))
+		aiClient.RegisterTool(web.NewBrowserSearchTool(appConfig.Search.URL, appConfig.Search.APIKey, appConfig.Search.Model, aiClient.SummarizeSearch))
 	}
 	if appConfig.Tinyfish.APIKey != "" {
-		aiClient.RegisterTool(tools.NewBrowserFetchTool(appConfig.Tinyfish.APIKey, aiClient.SummarizeFetch))
+		aiClient.RegisterTool(web.NewBrowserFetchTool(appConfig.Tinyfish.APIKey, aiClient.SummarizeFetch))
 	}
 
 	requestContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -171,7 +172,7 @@ func run(configPath string) error {
 		hotMedia := prompt.NewHotPrompt(filepath.Join(promptsDir, "media_analyzer.md"), mediaPrompt)
 		mediaClient.SetSystemPromptGetter(hotMedia.Get)
 		waClient.SetMediaClient(mediaClient)
-		aiClient.RegisterTool(tools.NewImageVisionTool(mediaClient.AnalyzeImage))
+		aiClient.RegisterTool(media.NewImageVisionTool(mediaClient.AnalyzeImage))
 	}
 
 	toolNames := aiClient.ToolNames()

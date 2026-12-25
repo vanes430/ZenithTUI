@@ -1,4 +1,4 @@
-package tools
+package media
 
 import (
 	"context"
@@ -7,12 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // NewSendFileTool returns a tool that sends one or more files from the caller's
 // sandboxed user workspace to WhatsApp, each as a separate message.
-func NewSendFileTool() Tool {
-	return Tool{
+func NewSendFileTool() tools.Tool {
+	return tools.Tool{
 		Name:        "send_file",
 		Description: "Send one or more files from your isolated user workspace to WhatsApp. Each file is delivered as a separate file message with its own optional caption. Paths are relative to the workspace root.",
 		Parameters: map[string]any{
@@ -54,11 +55,11 @@ func NewSendFileTool() Tool {
 			if len(in.Files) < 1 || len(in.Files) > 10 {
 				return "", fmt.Errorf("files must contain between 1 and 10 items")
 			}
-			root := UserWorkspaceFromContext(requestContext)
+			root := tools.UserWorkspaceFromContext(requestContext)
 			if strings.TrimSpace(root) == "" {
 				return "", fmt.Errorf("user workspace is unavailable")
 			}
-			sendFn := FileSenderFromContext(requestContext)
+			sendFn := tools.FileSenderFromContext(requestContext)
 			if sendFn == nil {
 				return "", fmt.Errorf("file sender unavailable")
 			}
@@ -71,7 +72,7 @@ func NewSendFileTool() Tool {
 			}
 			resolved := make([]resolvedFile, 0, len(in.Files))
 			for _, item := range in.Files {
-				absPath, err := resolveSandboxPath(root, item.Path)
+				absPath, err := tools.ResolveSandboxPath(root, item.Path)
 				if err != nil {
 					return "", err
 				}

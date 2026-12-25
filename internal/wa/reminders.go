@@ -12,6 +12,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 
 	"zenith-tui/internal/tui"
+	"zenith-tui/internal/wa/xml"
 )
 
 // reminder is one persisted one-time reminder. ChatJID is the destination
@@ -195,7 +196,7 @@ func (client *Client) runReminderScheduler(requestContext context.Context) {
 // removes the delivered ones, and persists the remainder atomically.
 // Reminders that fail to send are kept for the next tick.
 func (client *Client) deliverDueReminders(requestContext context.Context) {
-	now := time.Now().In(wibLocation())
+	now := time.Now().In(xml.WIBLocation())
 	client.reminderMu.Lock()
 	var due []reminder
 	for _, reminder := range client.reminders {

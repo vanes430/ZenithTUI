@@ -83,20 +83,3 @@ func (registry *Registry) Execute(requestContext context.Context, name string, r
 	}
 	return out
 }
-
-// DefaultTools returns the built-in tools.
-func DefaultTools() []Tool {
-	return []Tool{
-		NewSendProgressTool(),
-		NewListGroupMembersTool(),
-		NewCreateFileTool(),
-		NewEditFileTool(),
-		NewDeleteFileTool(),
-		NewSendFileTool(),
-		NewReadFileTool(),
-		NewListFilesTool(),
-		NewZipFilesTool(),
-		NewReminderTool(),
-		NewDownloadMediaTool(),
-	}
-}

@@ -1,4 +1,4 @@
-package tools
+package media
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 var downloadMediaUnsafeChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -83,8 +84,8 @@ func sanitizeMediaFileName(raw, ext string) string {
 // WhatsApp media item (image, sticker, or document) into the caller's
 // sandbox. Media is never auto-downloaded; the model decides when to call
 // this with the media_id from the incoming <media> tag.
-func NewDownloadMediaTool() Tool {
-	return Tool{
+func NewDownloadMediaTool() tools.Tool {
+	return tools.Tool{
 		Name:        "download_media",
 		Description: "Download a pending incoming WhatsApp media item (image, sticker, or document) into your sandbox. Use the media_id from the <media id=\"...\"> tag in the incoming message. The file is saved under incoming/ by default; pass path to choose a relative destination inside your sandbox. After downloading an image/sticker, inspect it with image_vision; process documents with read_file/zip_files.",
 		Parameters: map[string]any{
@@ -113,7 +114,7 @@ func NewDownloadMediaTool() Tool {
 			if mediaID == "" {
 				return "", fmt.Errorf("media_id is required")
 			}
-			downloader := MediaDownloaderFromContext(requestContext)
+			downloader := tools.MediaDownloaderFromContext(requestContext)
 			if downloader == nil {
 				return "", fmt.Errorf("media downloader unavailable")
 			}
@@ -129,7 +130,7 @@ func NewDownloadMediaTool() Tool {
 				}
 				relPath = "incoming/" + safeName
 			}
-			target, err := resolveSandboxPath(UserWorkspaceFromContext(requestContext), relPath)
+			target, err := tools.ResolveSandboxPath(tools.UserWorkspaceFromContext(requestContext), relPath)
 			if err != nil {
 				return "", err
 			}
@@ -138,7 +139,7 @@ func NewDownloadMediaTool() Tool {
 			} else if err != nil && !os.IsNotExist(err) {
 				return "", fmt.Errorf("stat destination: %w", err)
 			}
-			if err := atomicWriteFile(target, data, 0o644); err != nil {
+			if err := tools.AtomicWriteFile(target, data, 0o644); err != nil {
 				return "", fmt.Errorf("write media file %s: %w", filepath.Clean(relPath), err)
 			}
 			return fmt.Sprintf("downloaded %s (%s, %s, %d bytes)", filepath.Clean(relPath), kind, mediaMime, len(data)), nil

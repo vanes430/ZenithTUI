@@ -1,4 +1,4 @@
-package tools
+package web
 
 import (
 	"bytes"
@@ -9,12 +9,13 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"zenith-tui/internal/tools"
 )
 
 // NewBrowserFetchTool returns a tool that fetches readable content from web
 // URLs via the TinyFish Fetch API.
-func NewBrowserFetchTool(apiKey string, cleaner func(requestContext context.Context, query, raw string) (string, error)) Tool {
-	return Tool{
+func NewBrowserFetchTool(apiKey string, cleaner func(requestContext context.Context, query, raw string) (string, error)) tools.Tool {
+	return tools.Tool{
 		Name:        "browser_fetch",
 		Description: "Fetch and extract readable content from one or more web URLs.",
 		Parameters: map[string]any{

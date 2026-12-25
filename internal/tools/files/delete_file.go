@@ -1,4 +1,4 @@
-package tools
+package files
 
 import (
 	"context"
@@ -7,12 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // NewDeleteFileTool returns a tool that deletes one or more files inside the
 // caller's sandboxed user workspace.
-func NewDeleteFileTool() Tool {
-	return Tool{
+func NewDeleteFileTool() tools.Tool {
+	return tools.Tool{
 		Name:        "delete_file",
 		Description: "Delete one or more files (1-50) inside your isolated user workspace. Refuses to delete directories or the workspace root. Every path is validated before anything is deleted.",
 		Parameters: map[string]any{
@@ -67,7 +68,7 @@ func NewDeleteFileTool() Tool {
 
 			// Validate every path before deleting anything so a bad path does
 			// not result in a partial batch.
-			root := UserWorkspaceFromContext(requestContext)
+			root := tools.UserWorkspaceFromContext(requestContext)
 			type validatedFile struct {
 				rel string
 				abs string
@@ -77,7 +78,7 @@ func NewDeleteFileTool() Tool {
 				if rel == "." {
 					return "", fmt.Errorf("refusing to delete workspace root")
 				}
-				target, err := resolveSandboxPath(root, rel)
+				target, err := tools.ResolveSandboxPath(root, rel)
 				if err != nil {
 					return "", err
 				}

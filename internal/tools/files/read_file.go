@@ -1,4 +1,4 @@
-package tools
+package files
 
 import (
 	"context"
@@ -7,12 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"zenith-tui/internal/tools"
 )
 
 // NewReadFileTool returns a tool that reads a file inside the caller's
 // sandboxed user workspace, truncating long output.
-func NewReadFileTool() Tool {
-	return Tool{
+func NewReadFileTool() tools.Tool {
+	return tools.Tool{
 		Name:        "read_file",
 		Description: "Read a file inside your isolated user workspace and return its content. Paths are relative to the workspace root. Output is truncated if longer than max_chars.",
 		Parameters: map[string]any{
@@ -48,7 +49,7 @@ func NewReadFileTool() Tool {
 				maxChars = 50000
 			}
 
-			target, err := resolveSandboxPath(UserWorkspaceFromContext(requestContext), in.Path)
+			target, err := tools.ResolveSandboxPath(tools.UserWorkspaceFromContext(requestContext), in.Path)
 			if err != nil {
 				return "", err
 			}

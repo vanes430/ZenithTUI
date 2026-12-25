@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// resolveSandboxPath resolves relPath strictly inside root. It rejects empty
+// ResolveSandboxPath resolves relPath strictly inside root. It rejects empty
 // roots/paths, absolute paths, lexical traversal, and symlinks (on the root or
 // any existing ancestor of the target) that point outside the root.
-func resolveSandboxPath(root, relPath string) (string, error) {
+func ResolveSandboxPath(root, relPath string) (string, error) {
 	if strings.TrimSpace(root) == "" {
 		return "", fmt.Errorf("user workspace is unavailable")
 	}
@@ -74,9 +74,9 @@ func resolveSandboxPath(root, relPath string) (string, error) {
 	return resolved, nil
 }
 
-// atomicWriteFile writes data to path via a temp file in the same directory,
+// AtomicWriteFile writes data to path via a temp file in the same directory,
 // syncs it, and renames it into place. The temp file is removed on any error.
-func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
+func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("mkdir %s: %w", dir, err)
