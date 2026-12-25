@@ -672,15 +672,17 @@ func collapsedLogLine(l LogEvent, width int) (line string, badgeCol, badgeW int)
 	badge := renderPill(cPillBg, cMuted, false, label)
 	bw := lipgloss.Width(badge)
 	sw := lipgloss.Width(suffix)
-	if width <= bw+1+sw {
+	ellipsis := dimHint.Render("…")
+	ew := lipgloss.Width(ellipsis)
+	if width <= bw+1+ew+sw {
 		return truncateStyled(full, width), -1, 0
 	}
-	// Reserve room for the repeat suffix so truncating the message for the
-	// [expand] badge cannot cut the counter off; the badge hit box starts
-	// right after trunc+suffix+space.
-	trunc := truncateStyled(full, width-1-bw-sw)
+	// Reserve room for the repeat suffix and the subtle ellipsis so
+	// truncating the message for the [expand] badge cannot cut the counter
+	// off; the badge hit box starts right after trunc+suffix+ellipsis+space.
+	trunc := truncateStyled(full, width-1-ew-bw-sw)
 	tw := lipgloss.Width(trunc)
-	return trunc + suffix + " " + badge, tw + sw + 1, bw
+	return trunc + suffix + ellipsis + " " + badge, tw + sw + ew + 1, bw
 }
 
 // expandedLogLayout renders an expanded log entry wrapped across multiple

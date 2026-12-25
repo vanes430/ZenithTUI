@@ -10,6 +10,6 @@
 <required_structure>
 # User Memory
 ## User Profile / Preferences
-## Key Facts &amp; Decisions
+## Key Facts & Decisions
 ## Ongoing Topics / Context
 </required_structure>

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -136,6 +137,60 @@ func (m Model) handleManageAction(msg manageActionResultMsg) (tea.Model, tea.Cmd
 	return m, m.startManageRefresh()
 }
 
+// manageSearchQuery returns the normalized active Manage filter query.
+func (m Model) manageSearchQuery() string {
+	return strings.ToLower(strings.TrimSpace(m.manageSearch))
+}
+
+// filteredManageUsers returns the Users rows matching the active search,
+// checking UserID and the resolved group label ("@<group name>" or "#<last4>").
+func (m Model) filteredManageUsers() []ManageUserItem {
+	q := m.manageSearchQuery()
+	if q == "" {
+		return m.manageUsers
+	}
+	var out []ManageUserItem
+	for _, u := range m.manageUsers {
+		if strings.Contains(strings.ToLower(u.UserID), q) {
+			out = append(out, u)
+			continue
+		}
+		raw := sanitizeText(u.UserID)
+		if idx := strings.LastIndex(raw, "__"); idx >= 0 {
+			label := m.manageGroupLabelForKey(raw[:idx])
+			if strings.Contains(strings.ToLower(label), q) {
+				out = append(out, u)
+			}
+		}
+	}
+	return out
+}
+
+// filteredManageGroups returns the Groups rows matching the active search,
+// checking Name and JID case-insensitively.
+func (m Model) filteredManageGroups() []ManageGroupItem {
+	q := m.manageSearchQuery()
+	if q == "" {
+		return m.manageGroups
+	}
+	var out []ManageGroupItem
+	for _, g := range m.manageGroups {
+		if strings.Contains(strings.ToLower(g.Name), q) ||
+			strings.Contains(strings.ToLower(g.JID), q) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// resetManageSelection clears focus and scroll offsets when the filter changes.
+func (m *Model) resetManageSelection() {
+	m.manageUserFocus = 0
+	m.manageGroupFocus = 0
+	m.manageUserScroll = 0
+	m.manageGroupScroll = 0
+}
+
 // clampManageState keeps selections and scroll offsets within bounds.
 func (m *Model) clampManageState() {
 	l := m.manageLayout()
@@ -143,7 +198,7 @@ func (m *Model) clampManageState() {
 	if l.ok {
 		listH = l.listH
 	}
-	nu, ng := len(m.manageUsers), len(m.manageGroups)
+	nu, ng := len(m.filteredManageUsers()), len(m.filteredManageGroups())
 	if nu == 0 {
 		m.manageUserFocus = 0
 	} else {
@@ -158,28 +213,70 @@ func (m *Model) clampManageState() {
 	m.manageGroupScroll = clampInt(m.manageGroupScroll, 0, max(0, ng-listH))
 }
 
-// selectedManageUser returns the highlighted user row, if any.
+// selectedManageUser returns the highlighted filtered user row, if any.
 func (m Model) selectedManageUser() (ManageUserItem, bool) {
-	if m.manageUserFocus < 0 || m.manageUserFocus >= len(m.manageUsers) {
+	users := m.filteredManageUsers()
+	if m.manageUserFocus < 0 || m.manageUserFocus >= len(users) {
 		return ManageUserItem{}, false
 	}
-	return m.manageUsers[m.manageUserFocus], true
+	return users[m.manageUserFocus], true
 }
 
-// selectedManageGroup returns the highlighted group row, if any.
+// selectedManageGroup returns the highlighted filtered group row, if any.
 func (m Model) selectedManageGroup() (ManageGroupItem, bool) {
-	if m.manageGroupFocus < 0 || m.manageGroupFocus >= len(m.manageGroups) {
+	groups := m.filteredManageGroups()
+	if m.manageGroupFocus < 0 || m.manageGroupFocus >= len(groups) {
 		return ManageGroupItem{}, false
 	}
-	return m.manageGroups[m.manageGroupFocus], true
+	return groups[m.manageGroupFocus], true
 }
 
 // handleManageKey handles key presses while the Manage tab is active:
 // navigation between columns, row selection, and the footer shortcuts
 // (c compact, d delete, r refresh, Enter/Space lock/unlock).
 func (m Model) handleManageKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if m.manageSearching {
+		switch msg.String() {
+		case "enter":
+			m.manageSearching = false
+			return m, nil
+		case "esc":
+			m.manageSearching = false
+			m.manageSearch = ""
+			m.resetManageSelection()
+			return m, nil
+		case "backspace":
+			if r := []rune(m.manageSearch); len(r) > 0 {
+				m.manageSearch = string(r[:len(r)-1])
+				m.resetManageSelection()
+			}
+			return m, nil
+		}
+		if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && msg.Text != "" {
+			var b strings.Builder
+			for _, r := range msg.Text {
+				if !unicode.IsControl(r) {
+					b.WriteRune(r)
+				}
+			}
+			if b.Len() > 0 {
+				m.manageSearch += b.String()
+				m.resetManageSelection()
+			}
+		}
+		return m, nil
+	}
 	l := m.manageLayout()
 	switch msg.String() {
+	case "/":
+		m.manageSearching = true
+		return m, nil
+	case "esc":
+		if m.manageSearch != "" {
+			m.manageSearch = ""
+			m.resetManageSelection()
+		}
+		return m, nil
 	case "left":
 		m.manageCol = 0
 	case "right":
@@ -211,18 +308,18 @@ func (m Model) handleManageKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if l.ok {
 			step := max(1, l.listH/2)
 			if m.manageCol == 0 {
-				m.manageUserScroll = clampInt(m.manageUserScroll-step, 0, max(0, len(m.manageUsers)-l.listH))
+				m.manageUserScroll = clampInt(m.manageUserScroll-step, 0, max(0, len(m.filteredManageUsers())-l.listH))
 			} else {
-				m.manageGroupScroll = clampInt(m.manageGroupScroll-step, 0, max(0, len(m.manageGroups)-l.listH))
+				m.manageGroupScroll = clampInt(m.manageGroupScroll-step, 0, max(0, len(m.filteredManageGroups())-l.listH))
 			}
 		}
 	case "pgdown":
 		if l.ok {
 			step := max(1, l.listH/2)
 			if m.manageCol == 0 {
-				m.manageUserScroll = clampInt(m.manageUserScroll+step, 0, max(0, len(m.manageUsers)-l.listH))
+				m.manageUserScroll = clampInt(m.manageUserScroll+step, 0, max(0, len(m.filteredManageUsers())-l.listH))
 			} else {
-				m.manageGroupScroll = clampInt(m.manageGroupScroll+step, 0, max(0, len(m.manageGroups)-l.listH))
+				m.manageGroupScroll = clampInt(m.manageGroupScroll+step, 0, max(0, len(m.filteredManageGroups())-l.listH))
 			}
 		}
 	}
@@ -237,7 +334,7 @@ func (m *Model) moveManageFocus(delta int) {
 		listH = l.listH
 	}
 	if m.manageCol == 0 {
-		n := len(m.manageUsers)
+		n := len(m.filteredManageUsers())
 		if n == 0 {
 			return
 		}
@@ -245,7 +342,7 @@ func (m *Model) moveManageFocus(delta int) {
 		m.manageUserScroll = ensureManageVisible(m.manageUserFocus, m.manageUserScroll, listH, n)
 		return
 	}
-	n := len(m.manageGroups)
+	n := len(m.filteredManageGroups())
 	if n == 0 {
 		return
 	}
@@ -287,13 +384,13 @@ func (m Model) handleManageMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 	row := msg.Y - l.listY
 	if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
 		idx := m.manageUserScroll + row
-		if idx >= 0 && idx < len(m.manageUsers) {
+		if idx >= 0 && idx < len(m.filteredManageUsers()) {
 			m.manageUserFocus = idx
 			m.manageCol = 0
 		}
 	} else if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
 		idx := m.manageGroupScroll + row
-		if idx >= 0 && idx < len(m.manageGroups) {
+		if idx >= 0 && idx < len(m.filteredManageGroups()) {
 			m.manageGroupFocus = idx
 			m.manageCol = 1
 		}
@@ -317,9 +414,9 @@ func (m Model) handleManageWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
-		m.manageGroupScroll = clampInt(m.manageGroupScroll+delta, 0, max(0, len(m.manageGroups)-l.listH))
+		m.manageGroupScroll = clampInt(m.manageGroupScroll+delta, 0, max(0, len(m.filteredManageGroups())-l.listH))
 	} else if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
-		m.manageUserScroll = clampInt(m.manageUserScroll+delta, 0, max(0, len(m.manageUsers)-l.listH))
+		m.manageUserScroll = clampInt(m.manageUserScroll+delta, 0, max(0, len(m.filteredManageUsers())-l.listH))
 	}
 	return m, nil
 }
@@ -455,7 +552,7 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 		return nil
 	}
 	_, hasUser := m.selectedManageUser()
-	_, hasGroup := m.selectedManageGroup()
+	group, hasGroup := m.selectedManageGroup()
 
 	leftDefs := []struct {
 		action  string
@@ -489,7 +586,7 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 
 	toggleLabel := "[Space] Unlock"
 	toggleFg := color.Color(cEmerald)
-	if hasGroup && m.manageGroups[m.manageGroupFocus].Unlocked {
+	if hasGroup && group.Unlocked {
 		toggleLabel = "[Space] Lock"
 		toggleFg = cAmber
 	}
@@ -515,6 +612,21 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 		return
 	}
 	g.panel(x, y, w, h, "")
+
+	l := m.manageLayout()
+	sepStyle := lipgloss.NewStyle().Foreground(cBorder)
+	if l.ok && l.rightX-l.leftX-l.leftW >= 1 {
+		dividerX := l.leftX + l.leftW
+		g.put(dividerX, y, sepStyle.Render("┬"))
+		for row := 0; row < l.ih; row++ {
+			g.put(dividerX, l.iy+row, sepStyle.Render("│"))
+		}
+		if y+h-1 < g.h {
+			g.put(dividerX, y+h-1, sepStyle.Render("┴"))
+		}
+	}
+
+	statusLeft := x + w - 1
 	if m.manageStatus != "" {
 		fg := color.Color(cEmerald)
 		if m.manageStatusErr {
@@ -530,25 +642,46 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 			// Top-right of the panel border, clear of the bottom buttons.
 			if sx := x + w - 1 - pw; sx >= x+1 {
 				g.put(sx, y, pill)
+				statusLeft = sx
 			}
 		}
 	}
+	if m.manageSearching || m.manageSearch != "" {
+		label := "/ " + sanitizeText(m.manageSearch)
+		if m.manageSearching {
+			label += "█"
+		}
+		searchPill := renderPill(cActivePillBg, cIndigo, m.manageSearching, label)
+		// Leave one border cell between the search bar and the status pill.
+		if maxW := statusLeft - (x + 2) - 1; maxW > 0 {
+			if lipgloss.Width(searchPill) > maxW {
+				searchPill = truncateStyled(searchPill, maxW)
+			}
+			g.put(x+2, y, searchPill)
+		}
+	}
 
-	l := m.manageLayout()
 	if !l.ok {
 		return
 	}
-	sepStyle := lipgloss.NewStyle().Foreground(cBorder)
-	for row := 0; row < l.ih; row++ {
-		g.put(l.leftX+l.leftW, l.iy+row, sepStyle.Render("│"))
+	users := m.filteredManageUsers()
+	groups := m.filteredManageGroups()
+	filtering := m.manageSearchQuery() != ""
+	userTitle := fmt.Sprintf("Users · %d", len(m.manageUsers))
+	groupTitle := fmt.Sprintf("Groups · %d", len(m.manageGroups))
+	if filtering {
+		userTitle = fmt.Sprintf("Users · %d/%d", len(users), len(m.manageUsers))
+		groupTitle = fmt.Sprintf("Groups · %d/%d", len(groups), len(m.manageGroups))
 	}
-
-	g.put(l.leftX, l.iy, sectionDivider(fmt.Sprintf("Users · %d", len(m.manageUsers)), l.leftW))
-	g.put(l.rightX, l.iy, sectionDivider(fmt.Sprintf("Groups · %d", len(m.manageGroups)), l.rightW))
+	g.put(l.leftX, l.iy, sectionDivider(userTitle, l.leftW))
+	g.put(l.rightX, l.iy, sectionDivider(groupTitle, l.rightW))
 
 	// Left column: Users list.
-	if len(m.manageUsers) == 0 {
+	if len(users) == 0 {
 		msg := dimHint.Render("no users yet")
+		if filtering {
+			msg = dimHint.Render("no matching users")
+		}
 		if m.manageLoading {
 			msg = dimHint.Render("loading…")
 		} else if m.manageErr != "" {
@@ -560,21 +693,24 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 			g.put(l.leftX, l.listY, fitStyled(msg, l.leftW))
 		}
 	} else {
-		scroll := clampInt(m.manageUserScroll, 0, max(0, len(m.manageUsers)-l.listH))
+		scroll := clampInt(m.manageUserScroll, 0, max(0, len(users)-l.listH))
 		for row := 0; row < l.listH; row++ {
 			idx := scroll + row
-			if idx >= len(m.manageUsers) {
+			if idx >= len(users) {
 				break
 			}
 			selected := idx == m.manageUserFocus
-			line := m.renderManageUserRow(m.manageUsers[idx], selected, m.manageCol == 0, l.leftW)
+			line := m.renderManageUserRow(users[idx], selected, m.manageCol == 0, l.leftW)
 			g.put(l.leftX, l.listY+row, fitStyled(line, l.leftW))
 		}
 	}
 
 	// Right column: Groups list.
-	if len(m.manageGroups) == 0 {
+	if len(groups) == 0 {
 		msg := dimHint.Render("no groups")
+		if filtering {
+			msg = dimHint.Render("no matching groups")
+		}
 		if m.manageLoading {
 			msg = dimHint.Render("loading…")
 		} else if m.manageErr != "" {
@@ -586,14 +722,14 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 			g.put(l.rightX, l.listY, fitStyled(msg, l.rightW))
 		}
 	} else {
-		scroll := clampInt(m.manageGroupScroll, 0, max(0, len(m.manageGroups)-l.listH))
+		scroll := clampInt(m.manageGroupScroll, 0, max(0, len(groups)-l.listH))
 		for row := 0; row < l.listH; row++ {
 			idx := scroll + row
-			if idx >= len(m.manageGroups) {
+			if idx >= len(groups) {
 				break
 			}
 			selected := idx == m.manageGroupFocus
-			line := m.renderManageGroupRow(m.manageGroups[idx], selected, m.manageCol == 1, l.rightW)
+			line := m.renderManageGroupRow(groups[idx], selected, m.manageCol == 1, l.rightW)
 			g.put(l.rightX, l.listY+row, fitStyled(line, l.rightW))
 		}
 	}

@@ -173,6 +173,8 @@ type Model struct {
 	manageErr         string
 	manageStatus      string
 	manageStatusErr   bool
+	manageSearch      string // active Manage live filter query
+	manageSearching   bool   // true while typing in the Manage search bar
 
 	startedAt time.Time
 
@@ -1091,9 +1093,9 @@ func (m Model) footerText() string {
 		return base
 	case TabManage:
 		if m.manageCol == 1 {
-			return "Alt+1..4 tabs  ·  Tab users  ·  ↑/↓ select  ·  Enter/Space lock/unlock  ·  r refresh  ·  Ctrl+C quit"
+			return "Alt+1..4 tabs  ·  Tab users  ·  ↑/↓ select  ·  Enter/Space lock/unlock  ·  / search  ·  r refresh  ·  Ctrl+C quit"
 		}
-		return "Alt+1..4 tabs  ·  Tab groups  ·  ↑/↓ select  ·  c compact  ·  d delete  ·  r refresh  ·  Ctrl+C quit"
+		return "Alt+1..4 tabs  ·  Tab groups  ·  ↑/↓ select  ·  c compact  ·  d delete  ·  / search  ·  r refresh  ·  Ctrl+C quit"
 	case TabPrompts:
 		return "Alt+1..4 tabs  ·  Tab file  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
 	default:
