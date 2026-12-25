@@ -562,7 +562,9 @@ func (c *Client) sendReply(ctx context.Context, to types.JID, text, quotedID str
 		}
 		if quotedID != "" {
 			ctxInfo.StanzaID = proto.String(quotedID)
-			ctxInfo.Participant = proto.String(quotedSender.String())
+			if !quotedSender.IsEmpty() {
+				ctxInfo.Participant = proto.String(quotedSender.ToNonAD().String())
+			}
 			ctxInfo.QuotedMessage = quotedMsg
 		}
 		msg = &waE2E.Message{

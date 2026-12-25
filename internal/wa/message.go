@@ -456,7 +456,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 
 	replyTo := chat
 	quotedID := string(info.ID)
-	replyQuotedSender := info.Sender
+	replyQuotedSender := info.Sender.ToNonAD()
 	quotedMsg := evt.Message
 	c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "user", Content: resolvedText, Timestamp: time.Now()})
 
