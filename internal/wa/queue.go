@@ -472,12 +472,11 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 		c.cachedTokens += res.CachedTokens
 		c.promptTokens += res.PromptTokens
 		c.completionTokens += res.CompletionTokens
-		c.totalAIDuration += time.Since(t0)
+		dur := time.Since(t0)
+		c.totalAIDuration += dur
+		c.recordTPSSampleLocked(res.CompletionTokens, dur)
 		c.metricsDirty = true
-		avgTPS := 0.0
-		if c.totalAIDuration > 0 {
-			avgTPS = float64(c.completionTokens) / c.totalAIDuration.Seconds()
-		}
+		avgTPS := c.rollingAvgTPSLocked()
 		reqs, cached, prompt, completion := c.requests, c.cachedTokens, c.promptTokens, c.completionTokens
 		c.metricsMu.Unlock()
 		c.sink.Emit(tui.CacheMetricsEvent{

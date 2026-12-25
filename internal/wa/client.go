@@ -55,6 +55,7 @@ type Client struct {
 	promptTokens     int64
 	completionTokens int64
 	totalAIDuration  time.Duration
+	tpsSamples       []tpsSample
 	metricsDirty     bool
 	metricsPath      string
 

@@ -11,14 +11,25 @@ import (
 	"zenith-tui/internal/tui"
 )
 
+// maxTPSSamples bounds the rolling TPS window to the last 10 AI requests.
+const maxTPSSamples = 10
+
+// tpsSample is one AI request's completion-token count and wall-clock
+// duration, used for the rolling Avg TPS calculation.
+type tpsSample struct {
+	Tokens     int64 `json:"tokens"`
+	DurationMs int64 `json:"duration_ms"`
+}
+
 // persistedMetrics is the on-disk JSON representation of the cumulative
 // prompt-cache counters shown in the TUI right panel.
 type persistedMetrics struct {
-	Requests          int64 `json:"requests"`
-	CachedTokens      int64 `json:"cached_tokens"`
-	PromptTokens      int64 `json:"prompt_tokens"`
-	CompletionTokens  int64 `json:"completion_tokens"`
-	TotalAIDurationNS int64 `json:"total_ai_duration_ns"`
+	Requests          int64       `json:"requests"`
+	CachedTokens      int64       `json:"cached_tokens"`
+	PromptTokens      int64       `json:"prompt_tokens"`
+	CompletionTokens  int64       `json:"completion_tokens"`
+	TotalAIDurationNS int64       `json:"total_ai_duration_ns"`
+	TPSSamples        []tpsSample `json:"tps_samples,omitempty"`
 }
 
 // metricsFilePath returns the metrics persistence path (c.metricsPath when
@@ -51,6 +62,10 @@ func (c *Client) loadMetrics() error {
 	c.promptTokens = m.PromptTokens
 	c.completionTokens = m.CompletionTokens
 	c.totalAIDuration = time.Duration(m.TotalAIDurationNS)
+	c.tpsSamples = append(c.tpsSamples[:0], m.TPSSamples...)
+	if len(c.tpsSamples) > maxTPSSamples {
+		c.tpsSamples = append(c.tpsSamples[:0], c.tpsSamples[len(c.tpsSamples)-maxTPSSamples:]...)
+	}
 	c.metricsMu.Unlock()
 	return nil
 }
@@ -71,6 +86,7 @@ func (c *Client) saveMetricsIfDirty() error {
 		PromptTokens:      c.promptTokens,
 		CompletionTokens:  c.completionTokens,
 		TotalAIDurationNS: int64(c.totalAIDuration),
+		TPSSamples:        append([]tpsSample(nil), c.tpsSamples...),
 	}
 	c.metricsDirty = false
 	c.metricsMu.Unlock()
@@ -130,6 +146,7 @@ func (c *Client) ResetMetrics() error {
 	c.promptTokens = 0
 	c.completionTokens = 0
 	c.totalAIDuration = 0
+	c.tpsSamples = nil
 	c.metricsDirty = true
 	c.metricsMu.Unlock()
 	if err := c.saveMetricsIfDirty(); err != nil {
@@ -139,13 +156,34 @@ func (c *Client) ResetMetrics() error {
 	return nil
 }
 
+// rollingAvgTPSLocked computes Avg TPS over the last <=10 request samples
+// (sum of tokens / sum of duration in seconds); 0 when there are no samples
+// or the total duration is not positive. Caller must hold metricsMu.
+func (c *Client) rollingAvgTPSLocked() float64 {
+	var tokens, ms int64
+	for _, s := range c.tpsSamples {
+		tokens += s.Tokens
+		ms += s.DurationMs
+	}
+	if ms <= 0 {
+		return 0
+	}
+	return float64(tokens) / (float64(ms) / 1000)
+}
+
+// recordTPSSampleLocked appends one request sample to the rolling window,
+// trimming it to the last maxTPSSamples entries. Caller must hold metricsMu.
+func (c *Client) recordTPSSampleLocked(tokens int64, d time.Duration) {
+	c.tpsSamples = append(c.tpsSamples, tpsSample{Tokens: tokens, DurationMs: d.Milliseconds()})
+	if len(c.tpsSamples) > maxTPSSamples {
+		c.tpsSamples = append(c.tpsSamples[:0], c.tpsSamples[len(c.tpsSamples)-maxTPSSamples:]...)
+	}
+}
+
 // emitMetrics emits the current cumulative prompt-cache counters to the TUI.
 func (c *Client) emitMetrics() {
 	c.metricsMu.Lock()
-	avgTPS := 0.0
-	if c.totalAIDuration > 0 {
-		avgTPS = float64(c.completionTokens) / c.totalAIDuration.Seconds()
-	}
+	avgTPS := c.rollingAvgTPSLocked()
 	ev := tui.CacheMetricsEvent{
 		Requests:         c.requests,
 		CachedTokens:     c.cachedTokens,
