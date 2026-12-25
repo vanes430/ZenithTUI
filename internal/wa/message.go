@@ -276,6 +276,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 		ctx = context.Background()
 	}
 	phone, historyKey, displayUser := c.senderDisplayUser(ctx, info)
+	c.observeUserName(phone, info.PushName)
 	if evt.Message != nil && info.IsGroup {
 		if pm := evt.Message.GetProtocolMessage(); pm != nil && pm.GetType() == waE2E.ProtocolMessage_GROUP_MEMBER_LABEL_CHANGE {
 			c.updateMemberLabel(info, phone, pm.GetMemberLabel().GetLabel())

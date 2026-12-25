@@ -14,6 +14,7 @@ import (
 // ManageUserItem is one user row in the Manage tab's Users column.
 type ManageUserItem struct {
 	UserID    string
+	Name      string // stored PushName for the user, "" when unknown
 	Messages  int
 	HasMemory bool
 	UpdatedAt string
@@ -143,7 +144,8 @@ func (m Model) manageSearchQuery() string {
 }
 
 // filteredManageUsers returns the Users rows matching the active search,
-// checking UserID and the resolved group label ("@<group name>" or "#<last4>").
+// checking UserID, the stored PushName, and the resolved group label
+// ("@<group name>" or "#<last4>").
 func (m Model) filteredManageUsers() []ManageUserItem {
 	q := m.manageSearchQuery()
 	if q == "" {
@@ -151,7 +153,7 @@ func (m Model) filteredManageUsers() []ManageUserItem {
 	}
 	var out []ManageUserItem
 	for _, u := range m.manageUsers {
-		if strings.Contains(strings.ToLower(u.UserID), q) {
+		if strings.Contains(strings.ToLower(u.UserID), q) || strings.Contains(strings.ToLower(u.Name), q) {
 			out = append(out, u)
 			continue
 		}
@@ -364,7 +366,10 @@ func ensureManageVisible(focus, scroll, listH, n int) int {
 	return clampInt(scroll, 0, max(0, n-listH))
 }
 
-// handleManageMouse handles left clicks on rows and capsule buttons.
+// handleManageMouse handles left clicks on rows and capsule buttons inside
+// the two cards. leftX/leftW and rightX/rightW are the inner content columns
+// (inside each card's borders, with the 1-column gap between the cards), so
+// clicks on a border or in the gap are ignored.
 func (m Model) handleManageMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 	if msg.Button != tea.MouseLeft {
 		return m, nil
@@ -387,18 +392,24 @@ func (m Model) handleManageMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 		if idx >= 0 && idx < len(m.filteredManageUsers()) {
 			m.manageUserFocus = idx
 			m.manageCol = 0
+		} else {
+			m.manageCol = 0
 		}
 	} else if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
 		idx := m.manageGroupScroll + row
 		if idx >= 0 && idx < len(m.filteredManageGroups()) {
 			m.manageGroupFocus = idx
 			m.manageCol = 1
+		} else {
+			m.manageCol = 1
 		}
 	}
 	return m, nil
 }
 
-// handleManageWheel scrolls the hovered column with the mouse wheel.
+// handleManageWheel scrolls the hovered card with the mouse wheel. The
+// inner columns are inside each card's borders and separated by the
+// 1-column gap, so wheel events over a border or the gap do nothing.
 func (m Model) handleManageWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	l := m.manageLayout()
 	if !l.ok {
@@ -413,9 +424,9 @@ func (m Model) handleManageWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	default:
 		return m, nil
 	}
-	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
+	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW && msg.Y >= l.y && msg.Y < l.y+l.h {
 		m.manageGroupScroll = clampInt(m.manageGroupScroll+delta, 0, max(0, len(m.filteredManageGroups())-l.listH))
-	} else if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
+	} else if msg.X >= l.leftX && msg.X < l.leftX+l.leftW && msg.Y >= l.y && msg.Y < l.y+l.h {
 		m.manageUserScroll = clampInt(m.manageUserScroll+delta, 0, max(0, len(m.filteredManageUsers())-l.listH))
 	}
 	return m, nil
@@ -482,14 +493,20 @@ func (m Model) activateManageButton(action string) (tea.Model, tea.Cmd) {
 }
 
 // manageGeometry holds the shared layout geometry for rendering, keys, and
-// mouse hit-testing.
+// mouse hit-testing. Users and Groups are two separate bordered cards side
+// by side with a 1-column gap: leftCardW + 1 + rightCardW == w, and both
+// cards share the same y/h so they are exactly the same height.
+// leftX/leftW and rightX/rightW are the inner content columns (inside the
+// card borders) used for rows, buttons, and hit-testing.
 type manageGeometry struct {
-	ok                 bool
-	x, y, w, h         int // outer panel
-	ix, iy, iw, ih     int // inner panel
-	leftX, leftW       int
-	rightX, rightW     int
-	listY, listH, btnY int
+	ok                     bool
+	x, y, w, h             int // area spanning both cards
+	leftCardX, leftCardW   int // Users card outer border rect
+	rightCardX, rightCardW int // Groups card outer border rect
+	leftX, leftW           int // Users inner content column
+	rightX, rightW         int // Groups inner content column
+	headerY                int
+	listY, listH, btnY     int
 }
 
 // managePanelBounds returns the outer rectangle of the Manage panel.
@@ -509,28 +526,46 @@ func (m Model) managePanelBounds() (x, y, w, h int) {
 	return 0, tabH, w, h
 }
 
-// manageLayout computes the two-column inner layout and reserves the header
-// row, list rows, and bottom button row.
+// manageLayout computes the two-card layout: the Users card on the left and
+// the Groups card on the right, separated by a 1-column gap. Both cards
+// share y/h (exactly the same height) and their outer widths plus the gap
+// sum to the full panel width, so nothing wraps or overflows. Inside each
+// card the inner content reserves a header row, the list rows, and a bottom
+// button row.
 func (m Model) manageLayout() manageGeometry {
 	var g manageGeometry
 	g.x, g.y, g.w, g.h = m.managePanelBounds()
-	if g.w < 5 || g.h < 4 {
+	if g.w < 7 || g.h < 4 {
 		return g
 	}
-	g.ix, g.iy, g.iw, g.ih = g.x+1, g.y+1, g.w-2, g.h-2
-	if g.iw < 5 || g.ih < 2 {
+	// Two complete card borders plus the 1-column gap:
+	// leftCardW + 1 + rightCardW == w. The left card takes the odd column.
+	avail := g.w - 1
+	if avail < 6 {
 		return g
 	}
-	g.leftW = (g.iw - 1) / 2
-	g.rightW = g.iw - g.leftW - 1
+	g.leftCardW = (avail + 1) / 2
+	g.rightCardW = avail - g.leftCardW
+	if g.leftCardW < 3 || g.rightCardW < 3 {
+		return g
+	}
+	g.leftCardX = g.x
+	g.rightCardX = g.x + g.leftCardW + 1
+	ih := g.h - 2
+	if ih < 2 {
+		return g
+	}
+	g.leftX = g.leftCardX + 1
+	g.leftW = g.leftCardW - 2
+	g.rightX = g.rightCardX + 1
+	g.rightW = g.rightCardW - 2
 	if g.leftW < 1 || g.rightW < 1 {
 		return g
 	}
-	g.leftX = g.ix
-	g.rightX = g.ix + g.leftW + 1
-	g.listY = g.iy + 1
-	g.btnY = g.iy + g.ih - 1
-	g.listH = g.ih - 2
+	g.headerY = g.y + 1
+	g.listY = g.y + 2
+	g.btnY = g.y + g.h - 2
+	g.listH = ih - 2
 	if g.listH < 0 {
 		g.listH = 0
 	}
@@ -606,58 +641,93 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 	return buttons
 }
 
-// renderManage draws the full-screen Manage tab with Users and Groups columns.
+// manageCardBorder returns the border color for one Manage card: the
+// focused card gets the Dracula Violet accent border, the unfocused card
+// the muted border.
+func manageCardBorder(focused bool) color.Color {
+	if focused {
+		return cViolet
+	}
+	return cBorder
+}
+
+// drawManageCard draws one complete rounded-border card at (x,y,w,h) in
+// borderColor, without any title (headers are drawn inside the card).
+func drawManageCard(g *grid, x, y, w, h int, borderColor color.Color) {
+	if w < 2 || h < 2 {
+		return
+	}
+	g.put(x, y, borderLine("╭", "─", "╮", w, borderColor))
+	if y+h-1 < g.h {
+		g.put(x, y+h-1, borderLine("╰", "─", "╯", w, borderColor))
+	}
+	side := lipgloss.NewStyle().Foreground(borderColor).Render("│")
+	for dy := 1; dy < h-1; dy++ {
+		if y+dy >= g.h {
+			break
+		}
+		g.put(x, y+dy, side)
+		g.put(x+w-1, y+dy, side)
+	}
+}
+
+// renderManage draws the full-screen Manage tab as two separate bordered
+// cards side by side with a 1-column gap: Users (left) and Groups (right).
+// The focused card carries the violet accent border; the unfocused card
+// stays muted.
 func (m Model) renderManage(g *grid, x, y, w, h int) {
 	if w < 2 || h < 2 {
 		return
 	}
-	g.panel(x, y, w, h, "")
 
 	l := m.manageLayout()
-	sepStyle := lipgloss.NewStyle().Foreground(cBorder)
-	if l.ok && l.rightX-l.leftX-l.leftW >= 1 {
-		dividerX := l.leftX + l.leftW
-		g.put(dividerX, y, sepStyle.Render("┬"))
-		for row := 0; row < l.ih; row++ {
-			g.put(dividerX, l.iy+row, sepStyle.Render("│"))
-		}
-		if y+h-1 < g.h {
-			g.put(dividerX, y+h-1, sepStyle.Render("┴"))
-		}
+	if l.ok {
+		drawManageCard(g, l.leftCardX, y, l.leftCardW, l.h, manageCardBorder(m.manageCol == 0))
+		drawManageCard(g, l.rightCardX, y, l.rightCardW, l.h, manageCardBorder(m.manageCol == 1))
+	} else {
+		g.panel(x, y, w, h, "")
 	}
 
-	statusLeft := x + w - 1
-	if m.manageStatus != "" {
-		fg := color.Color(cEmerald)
-		if m.manageStatusErr {
-			fg = cRose
-		}
-		pill := renderPill(cPillBg, fg, false, " "+sanitizeText(m.manageStatus)+" ")
-		if maxW := w - 4; maxW > 0 {
-			pw := lipgloss.Width(pill)
-			if pw > maxW {
-				pill = truncateStyled(pill, maxW)
-				pw = lipgloss.Width(pill)
-			}
-			// Top-right of the panel border, clear of the bottom buttons.
-			if sx := x + w - 1 - pw; sx >= x+1 {
-				g.put(sx, y, pill)
-				statusLeft = sx
-			}
-		}
-	}
 	if m.manageSearching || m.manageSearch != "" {
 		label := "/ " + sanitizeText(m.manageSearch)
 		if m.manageSearching {
 			label += "█"
 		}
 		searchPill := renderPill(cIndigo, cBg, m.manageSearching, label)
-		// Leave one border cell between the search bar and the status pill.
-		if maxW := statusLeft - (x + 2) - 1; maxW > 0 {
+		// On the Users card's top border, clamped so it never crosses the
+		// 1-column gap into the Groups card.
+		cardLeft, cardRight := x, x+w-1
+		if l.ok {
+			cardLeft, cardRight = l.leftCardX, l.leftCardX+l.leftCardW-1
+		}
+		if maxW := cardRight - (cardLeft + 2) - 1; maxW > 0 {
 			if lipgloss.Width(searchPill) > maxW {
 				searchPill = truncateStyled(searchPill, maxW)
 			}
-			g.put(x+2, y, searchPill)
+			g.put(cardLeft+2, y, searchPill)
+		}
+	}
+	if m.manageStatus != "" {
+		fg := color.Color(cEmerald)
+		if m.manageStatusErr {
+			fg = cRose
+		}
+		pill := renderPill(cPillBg, fg, false, " "+sanitizeText(m.manageStatus)+" ")
+		// On the Groups card's top border (the shared area's top-right when
+		// the layout is too small for two cards), clear of the bottom buttons.
+		cardLeft, cardRight := x, x+w-1
+		if l.ok {
+			cardLeft, cardRight = l.rightCardX, l.rightCardX+l.rightCardW-1
+		}
+		if maxW := cardRight - cardLeft - 2; maxW > 0 {
+			pw := lipgloss.Width(pill)
+			if pw > maxW {
+				pill = truncateStyled(pill, maxW)
+				pw = lipgloss.Width(pill)
+			}
+			if sx := cardRight - pw + 1; sx >= cardLeft+1 {
+				g.put(sx, y, pill)
+			}
 		}
 	}
 
@@ -673,8 +743,8 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 		userTitle = fmt.Sprintf("Users · %d/%d", len(users), len(m.manageUsers))
 		groupTitle = fmt.Sprintf("Groups · %d/%d", len(groups), len(m.manageGroups))
 	}
-	g.put(l.leftX, l.iy, sectionDivider(userTitle, l.leftW))
-	g.put(l.rightX, l.iy, sectionDivider(groupTitle, l.rightW))
+	g.put(l.leftX, l.headerY, sectionDivider(userTitle, l.leftW))
+	g.put(l.rightX, l.headerY, sectionDivider(groupTitle, l.rightW))
 
 	// Left column: Users list.
 	if len(users) == 0 {
@@ -782,8 +852,9 @@ func (m Model) manageGroupLabelForKey(groupKey string) string {
 
 // renderManageUserRow renders one selectable user row with message count
 // and memory indicator right-aligned to width. Composite keys
-// "<groupJID>__<phone>" show the phone part as primary text with a dim
-// group sub-label next to it.
+// "<groupJID>__<phone>" show the phone part as primary text with a group
+// sub-label next to it; a known PushName is shown as
+// "<userDigits> (<Name>) @DM" / "<userDigits> (<Name>) @<Group>".
 func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, width int) string {
 	raw := sanitizeText(u.UserID)
 	primary := raw
@@ -804,6 +875,14 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, w
 	if primary == "" {
 		primary = "user"
 	}
+	// The row's plain left-side label; "" parts are omitted. It is truncated
+	// as one string when the card is narrow (the sub-label, coming last,
+	// is cut first).
+	nameLabel := ""
+	if n := sanitizeText(u.Name); n != "" {
+		nameLabel = " (" + n + ")"
+	}
+	fullLabel := manageUserLabel(primary, nameLabel, sublabel)
 	var prefix string
 	idStyle := lipgloss.NewStyle().Foreground(cText)
 	if selected && activeCol {
@@ -821,48 +900,38 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, w
 	}
 	metaW := lipgloss.Width(metaRendered)
 	if width <= 0 {
-		line := prefix + idStyle.Render(primary)
-		if sublabel != "" {
-			line += " " + lipgloss.NewStyle().Foreground(cDim).Render(sublabel)
-		}
-		return line + "  " + metaRendered
+		return prefix + idStyle.Render(fullLabel) + "  " + metaRendered
 	}
 	avail := width - 2 - 1 - metaW
 	if avail <= 0 {
 		return truncateStyled(prefix+metaRendered, width)
 	}
-	primaryShown := primary
-	subShown := sublabel
-	if lipgloss.Width(primaryShown) > avail {
+	labelShown := fullLabel
+	if lipgloss.Width(labelShown) > avail {
 		if avail == 1 {
-			primaryShown = ansi.Truncate(primaryShown, avail, "")
+			labelShown = ansi.Truncate(labelShown, avail, "")
 		} else {
-			primaryShown = ansi.Truncate(primaryShown, avail, "…")
-		}
-		subShown = ""
-	} else if subShown != "" {
-		rem := avail - lipgloss.Width(primaryShown) - 1
-		if rem <= 0 {
-			subShown = ""
-		} else if lipgloss.Width(subShown) > rem {
-			if rem == 1 {
-				subShown = ansi.Truncate(subShown, rem, "")
-			} else {
-				subShown = ansi.Truncate(subShown, rem, "…")
-			}
+			labelShown = ansi.Truncate(labelShown, avail, "…")
 		}
 	}
-	left := idStyle.Render(primaryShown)
-	leftW := lipgloss.Width(primaryShown)
-	if subShown != "" {
-		left += " " + lipgloss.NewStyle().Foreground(cDim).Render(subShown)
-		leftW += 1 + lipgloss.Width(subShown)
-	}
+	left := idStyle.Render(labelShown)
+	leftW := lipgloss.Width(labelShown)
 	gap := width - 2 - leftW - metaW
 	if gap < 1 {
 		gap = 1
 	}
 	return prefix + left + strings.Repeat(" ", gap) + metaRendered
+}
+
+// manageUserLabel joins the user digits, optional " (<Name>)", and the
+// optional sub-label (e.g. "@DM" or "@<Group>") into one plain row label.
+// Empty parts are omitted, so unnamed users render exactly as before.
+func manageUserLabel(primary, nameLabel, sublabel string) string {
+	label := primary + nameLabel
+	if sublabel != "" {
+		label += " " + sublabel
+	}
+	return label
 }
 
 // renderManageGroupRow renders one selectable group row with its sanitized

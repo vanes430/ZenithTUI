@@ -113,6 +113,10 @@ type Client struct {
 	mediaMu      sync.Mutex
 	pendingMedia map[string]pendingMedia
 	mediaSeq     uint64
+
+	// userNames is the O(1) PushName cache (user digits -> trimmed PushName)
+	// persisted to data/user_names.json; see user_names.go.
+	userNames *UserNames
 }
 
 // NewClient creates a WhatsApp client. dbPath is the SQLite file backing the
@@ -145,10 +149,18 @@ func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiCl
 		userQueues:       make(map[string]*userQueue),
 		memberLabels:     make(map[string]map[string]string),
 		memberLabelsPath: filepath.Join("data", "member_labels.json"),
+		userNames:        NewUserNames(filepath.Join("data", "user_names.json")),
 	}
+	c.userNames.SetErrorHandler(func(err error) {
+		sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: save user names: %v", err), At: time.Now()})
+	})
 	if err := c.loadMemberLabels(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		_ = container.Close()
 		return nil, fmt.Errorf("wa: load member labels: %w", err)
+	}
+	if err := c.userNames.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_ = container.Close()
+		return nil, fmt.Errorf("wa: load user names: %w", err)
 	}
 	if err := c.loadReminders(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		_ = container.Close()
@@ -218,6 +230,9 @@ func (c *Client) SetMediaClient(m mediaClient) {
 // safe to call more than once.
 func (c *Client) Close() error {
 	_ = c.saveMetricsIfDirty()
+	if c.userNames != nil {
+		_ = c.userNames.Flush()
+	}
 	c.closeOnce.Do(func() {
 		if c.cli != nil {
 			c.cli.Disconnect()

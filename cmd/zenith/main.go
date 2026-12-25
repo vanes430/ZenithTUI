@@ -244,6 +244,7 @@ func run(configPath string) error {
 			}
 			users = append(users, tui.ManageUserItem{
 				UserID:    s.UserID,
+				Name:      waClient.UserName(s.UserID),
 				Messages:  s.Messages,
 				HasMemory: strings.TrimSpace(memory) != "",
 				UpdatedAt: s.UpdatedAt.Format("2006-01-02 15:04:05"),
