@@ -303,9 +303,217 @@ func TestSendFileRejectsUnsafeAndMissing(t *testing.T) {
 	}
 }
 
+func TestReadFile(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	create, read := NewCreateFileTool(), NewReadFileTool()
+
+	if _, err := runFileTool(t, create, ctx, map[string]any{"path": "notes/hello.txt", "content": "hello world"}); err != nil {
+		t.Fatalf("seed file: %v", err)
+	}
+	out, err := runFileTool(t, read, ctx, map[string]any{"path": "notes/hello.txt"})
+	if err != nil {
+		t.Fatalf("read_file: %v", err)
+	}
+	if out != "hello world" {
+		t.Fatalf("content = %q, want %q", out, "hello world")
+	}
+
+	// Missing file.
+	if _, err := runFileTool(t, read, ctx, map[string]any{"path": "missing.txt"}); err == nil {
+		t.Fatal("expected error reading missing file")
+	}
+	// Directory must be refused.
+	if _, err := runFileTool(t, read, ctx, map[string]any{"path": "notes"}); err == nil {
+		t.Fatal("expected error reading a directory")
+	}
+	// Workspace root must be refused.
+	if _, err := runFileTool(t, read, ctx, map[string]any{"path": "."}); err == nil {
+		t.Fatal("expected error reading workspace root")
+	}
+}
+
+func TestReadFileTruncation(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	create, read := NewCreateFileTool(), NewReadFileTool()
+
+	long := strings.Repeat("a", 300)
+	if _, err := runFileTool(t, create, ctx, map[string]any{"path": "long.txt", "content": long}); err != nil {
+		t.Fatalf("seed long file: %v", err)
+	}
+	out, err := runFileTool(t, read, ctx, map[string]any{"path": "long.txt", "max_chars": 100})
+	if err != nil {
+		t.Fatalf("read_file truncated: %v", err)
+	}
+	if !strings.HasSuffix(out, "\n...[truncated]") {
+		t.Fatalf("truncated output lacks suffix: %q", out)
+	}
+	body := strings.TrimSuffix(out, "\n...[truncated]")
+	if len([]rune(body)) != 100 {
+		t.Fatalf("truncated body runes = %d, want 100", len([]rune(body)))
+	}
+	if body != strings.Repeat("a", 100) {
+		t.Fatalf("truncated body = %q, want 100 'a' chars", body)
+	}
+
+	// max_chars below the clamp must be clamped to 100.
+	out, err = runFileTool(t, read, ctx, map[string]any{"path": "long.txt", "max_chars": 5})
+	if err != nil {
+		t.Fatalf("read_file clamped: %v", err)
+	}
+	body = strings.TrimSuffix(out, "\n...[truncated]")
+	if len([]rune(body)) != 100 {
+		t.Fatalf("clamped body runes = %d, want 100", len([]rune(body)))
+	}
+
+	// A short file is returned in full without a truncation marker.
+	if _, err := runFileTool(t, create, ctx, map[string]any{"path": "short.txt", "content": "hi"}); err != nil {
+		t.Fatalf("seed short file: %v", err)
+	}
+	out, err = runFileTool(t, read, ctx, map[string]any{"path": "short.txt", "max_chars": 100})
+	if err != nil {
+		t.Fatalf("read_file short: %v", err)
+	}
+	if out != "hi" {
+		t.Fatalf("short content = %q, want %q", out, "hi")
+	}
+}
+
+func TestReadFileTraversalRejection(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	outside := filepath.Join(filepath.Dir(root), "escape.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link.txt")); err != nil {
+		t.Fatalf("create file symlink: %v", err)
+	}
+
+	read := NewReadFileTool()
+	for _, path := range []string{"../escape.txt", "/etc/passwd", "link.txt"} {
+		if _, err := runFileTool(t, read, ctx, map[string]any{"path": path}); err == nil {
+			t.Errorf("read_file accepted unsafe path %q", path)
+		}
+	}
+	if _, err := runFileTool(t, read, context.Background(), map[string]any{"path": "a.txt"}); err == nil {
+		t.Fatal("expected error when workspace context is missing")
+	}
+}
+
+func TestListFilesEmptyAndNested(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "nonexistent-root")
+	ctx := WithUserWorkspace(context.Background(), root)
+	list := NewListFilesTool()
+
+	// Nonexistent sandbox root -> friendly empty message, not an error.
+	out, err := runFileTool(t, list, ctx, map[string]any{})
+	if err != nil {
+		t.Fatalf("list_files on nonexistent root: %v", err)
+	}
+	if out != "no files in sandbox" {
+		t.Fatalf("nonexistent root output = %q, want %q", out, "no files in sandbox")
+	}
+	// Explicit '.' behaves the same.
+	out, err = runFileTool(t, list, ctx, map[string]any{"path": "."})
+	if err != nil {
+		t.Fatalf("list_files on '.': %v", err)
+	}
+	if out != "no files in sandbox" {
+		t.Fatalf("'.' output = %q, want %q", out, "no files in sandbox")
+	}
+
+	// Seed a nested tree.
+	if err := os.MkdirAll(filepath.Join(root, "notes", "deep"), 0o755); err != nil {
+		t.Fatalf("mkdir notes/deep: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("alpha"), 0o644); err != nil {
+		t.Fatalf("seed a.txt: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "hello.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatalf("seed notes/hello.txt: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "deep", "b.txt"), []byte("bb"), 0o644); err != nil {
+		t.Fatalf("seed notes/deep/b.txt: %v", err)
+	}
+
+	out, err = runFileTool(t, list, ctx, map[string]any{})
+	if err != nil {
+		t.Fatalf("list_files root: %v", err)
+	}
+	wantLines := []string{
+		"a.txt (5 bytes)",
+		"notes/",
+		"notes/deep/",
+		"notes/deep/b.txt (2 bytes)",
+		"notes/hello.txt (5 bytes)",
+	}
+	gotLines := strings.Split(out, "\n")
+	if len(gotLines) != len(wantLines) {
+		t.Fatalf("root listing = %q, want lines %v", out, wantLines)
+	}
+	for i, want := range wantLines {
+		if gotLines[i] != want {
+			t.Errorf("line %d = %q, want %q (full output %q)", i, gotLines[i], want, out)
+		}
+	}
+
+	// Listing a subdirectory is relative to the sandbox root.
+	out, err = runFileTool(t, list, ctx, map[string]any{"path": "notes"})
+	if err != nil {
+		t.Fatalf("list_files notes: %v", err)
+	}
+	wantLines = []string{
+		"notes/deep/",
+		"notes/deep/b.txt (2 bytes)",
+		"notes/hello.txt (5 bytes)",
+	}
+	gotLines = strings.Split(out, "\n")
+	if len(gotLines) != len(wantLines) {
+		t.Fatalf("notes listing = %q, want lines %v", out, wantLines)
+	}
+	for i, want := range wantLines {
+		if gotLines[i] != want {
+			t.Errorf("notes line %d = %q, want %q (full output %q)", i, gotLines[i], want, out)
+		}
+	}
+
+	// Listing a file (not a directory) is an error.
+	if _, err := runFileTool(t, list, ctx, map[string]any{"path": "a.txt"}); err == nil {
+		t.Fatal("expected error listing a file path")
+	}
+}
+
+func TestListFilesTraversalRejection(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	outsideDir := filepath.Join(filepath.Dir(root), "outside_dir")
+	if err := os.MkdirAll(outsideDir, 0o755); err != nil {
+		t.Fatalf("mkdir outside dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(outsideDir, "secret.txt"), []byte("secret"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(root, "link_dir")); err != nil {
+		t.Fatalf("create dir symlink: %v", err)
+	}
+
+	list := NewListFilesTool()
+	for _, path := range []string{"../outside_dir", "/etc", "link_dir"} {
+		if _, err := runFileTool(t, list, ctx, map[string]any{"path": path}); err == nil {
+			t.Errorf("list_files accepted unsafe path %q", path)
+		}
+	}
+	if _, err := runFileTool(t, list, context.Background(), map[string]any{}); err == nil {
+		t.Fatal("expected error when workspace context is missing")
+	}
+}
+
 func TestDefaultToolsIncludeFileTools(t *testing.T) {
 	r := NewRegistry(DefaultTools()...)
-	for _, name := range []string{"create_file", "edit_file", "delete_file", "send_file"} {
+	for _, name := range []string{"create_file", "edit_file", "delete_file", "send_file", "read_file", "list_files"} {
 		if _, ok := r.tools[name]; !ok {
 			t.Errorf("missing tool %q in DefaultTools", name)
 		}

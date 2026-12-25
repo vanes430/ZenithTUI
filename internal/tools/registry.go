@@ -93,5 +93,7 @@ func DefaultTools() []Tool {
 		NewEditFileTool(),
 		NewDeleteFileTool(),
 		NewSendFileTool(),
+		NewReadFileTool(),
+		NewListFilesTool(),
 	}
 }

@@ -1,0 +1,136 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// NewListFilesTool returns a tool that lists files and directories inside the
+// caller's sandboxed user workspace, relative to the workspace root.
+func NewListFilesTool() Tool {
+	return Tool{
+		Name:        "list_files",
+		Description: "List files and directories inside your isolated user workspace. Call without a path (or with path='.') to list the workspace root; pass a relative directory path to list inside it. Paths are relative to the workspace root.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path": map[string]any{
+					"type":        "string",
+					"description": "Optional relative directory path inside the user workspace (default is the workspace root)",
+				},
+			},
+		},
+		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+			var in struct {
+				Path string `json:"path"`
+			}
+			if err := json.Unmarshal(args, &in); err != nil {
+				return "", fmt.Errorf("parse list_files args: %w", err)
+			}
+
+			root := UserWorkspaceFromContext(ctx)
+			wanted := strings.TrimSpace(in.Path)
+
+			if wanted == "" || wanted == "." {
+				if strings.TrimSpace(root) == "" {
+					return "", fmt.Errorf("user workspace is unavailable")
+				}
+				absRoot, err := filepath.Abs(root)
+				if err != nil {
+					return "", fmt.Errorf("resolve workspace root: %w", err)
+				}
+				if _, err := os.Stat(absRoot); err != nil {
+					if os.IsNotExist(err) {
+						return "no files in sandbox", nil
+					}
+					return "", fmt.Errorf("stat workspace root: %w", err)
+				}
+				return listSandboxDir(absRoot, absRoot)
+			}
+
+			target, err := resolveSandboxPath(root, wanted)
+			if err != nil {
+				return "", err
+			}
+			absRoot, err := filepath.Abs(root)
+			if err != nil {
+				return "", fmt.Errorf("resolve workspace root: %w", err)
+			}
+			info, err := os.Stat(target)
+			if err != nil {
+				return "", fmt.Errorf("stat path %s: %w", filepath.Clean(wanted), err)
+			}
+			if !info.IsDir() {
+				return "", fmt.Errorf("path is not a directory: %s", filepath.Clean(wanted))
+			}
+			return listSandboxDir(target, absRoot)
+		},
+	}
+}
+
+// listSandboxDir walks dir recursively, returning one sorted line per entry.
+// File lines are "<relpath> (<size> bytes)"; directory lines end with "/".
+// Output is capped at 200 entries.
+func listSandboxDir(dir, root string) (string, error) {
+	type entry struct {
+		rel  string
+		line string
+	}
+	var entries []entry
+	total := 0
+
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == dir {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return fmt.Errorf("relative path %s: %w", path, err)
+		}
+		rel = filepath.ToSlash(rel)
+
+		var line string
+		if d.IsDir() {
+			line = rel + "/"
+		} else {
+			info, err := d.Info()
+			if err != nil {
+				return fmt.Errorf("stat entry %s: %w", rel, err)
+			}
+			line = fmt.Sprintf("%s (%d bytes)", rel, info.Size())
+		}
+		total++
+		if len(entries) < 200 {
+			entries = append(entries, entry{rel: rel, line: line})
+		}
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("list files: %w", err)
+	}
+	if len(entries) == 0 {
+		return "no files in sandbox", nil
+	}
+
+	sort.Slice(entries, func(i, j int) bool { return entries[i].rel < entries[j].rel })
+
+	var b strings.Builder
+	for _, e := range entries {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(e.line)
+	}
+	if total > 200 {
+		b.WriteString("\n... (truncated at 200 entries)")
+	}
+	return b.String(), nil
+}
