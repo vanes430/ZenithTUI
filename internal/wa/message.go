@@ -52,6 +52,167 @@ func mediaExt(mimeType string) string {
 	return ".bin"
 }
 
+// maxIncomingDocumentBytes caps auto-saved WhatsApp documents (20 MB).
+const maxIncomingDocumentBytes = 20 << 20
+
+// documentFileExt returns a filename extension for a document mime type.
+func documentFileExt(mimeType string) string {
+	mt := strings.ToLower(strings.TrimSpace(mimeType))
+	if i := strings.Index(mt, ";"); i >= 0 {
+		mt = strings.TrimSpace(mt[:i])
+	}
+	switch mt {
+	case "application/pdf":
+		return ".pdf"
+	case "application/zip", "application/x-zip-compressed":
+		return ".zip"
+	case "text/plain":
+		return ".txt"
+	case "text/csv":
+		return ".csv"
+	case "application/json":
+		return ".json"
+	case "application/msword":
+		return ".doc"
+	case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+		return ".docx"
+	case "application/vnd.ms-excel":
+		return ".xls"
+	case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+		return ".xlsx"
+	case "application/vnd.ms-powerpoint":
+		return ".ppt"
+	case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+		return ".pptx"
+	case "image/jpeg", "image/jpg":
+		return ".jpg"
+	case "image/png":
+		return ".png"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	}
+	return ".bin"
+}
+
+// safeDocumentFileName maps a sender-supplied document file name to a safe
+// single path component (no directories, traversal, or control characters).
+func safeDocumentFileName(raw, mimeType string) string {
+	name := strings.TrimSpace(raw)
+	name = strings.ReplaceAll(name, "\\", "/")
+	if i := strings.LastIndex(name, "/"); i >= 0 {
+		name = name[i+1:]
+	}
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, name)
+	name = sanitizeFilenamePart(name)
+	name = strings.TrimLeft(name, ".")
+	if name == "" || name == "_" {
+		return "document" + documentFileExt(mimeType)
+	}
+	if filepath.Ext(name) == "" {
+		name += documentFileExt(mimeType)
+	}
+	return name
+}
+
+// uniqueIncomingDocumentPath returns path inside dir that does not exist yet,
+// appending -1, -2, ... before the extension on collisions.
+func uniqueIncomingDocumentPath(dir, name string) string {
+	candidate := filepath.Join(dir, name)
+	if _, err := os.Lstat(candidate); os.IsNotExist(err) {
+		return candidate
+	}
+	ext := filepath.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	for i := 1; ; i++ {
+		candidate = filepath.Join(dir, fmt.Sprintf("%s-%d%s", base, i, ext))
+		if _, err := os.Lstat(candidate); os.IsNotExist(err) {
+			return candidate
+		}
+	}
+}
+
+// atomicWriteDocumentFile writes data to path via a temp file in the same
+// directory, syncs it, and renames it into place.
+func atomicWriteDocumentFile(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("mkdir %s: %w", dir, err)
+	}
+	tmp, err := os.CreateTemp(dir, ".doc-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // no-op after a successful rename
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write temp file: %w", err)
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return fmt.Errorf("chmod temp file: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return fmt.Errorf("sync temp file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp file: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("rename temp file: %w", err)
+	}
+	return nil
+}
+
+// saveIncomingDocument downloads a WhatsApp document and saves it atomically
+// into the sender's sandbox under incoming/. Documents over 20 MB are
+// skipped with a warn log. Returns the sandbox-relative path
+// ("incoming/<safeFileName>"), display file name, mime type, and size;
+// empty values mean the document could not be saved.
+func (c *Client) saveIncomingDocument(ctx context.Context, historyKey string, doc *waE2E.DocumentMessage) (filePath, fileName, fileMime string, fileSize uint64, sizeKnown bool) {
+	if doc == nil || c.cli == nil {
+		return "", "", "", 0, false
+	}
+	fileMime = strings.TrimSpace(doc.GetMimetype())
+	if declared := doc.GetFileLength(); declared > maxIncomingDocumentBytes {
+		c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: incoming document too large (%d bytes, limit %d), skipping: %s", declared, maxIncomingDocumentBytes, doc.GetFileName()), At: time.Now()})
+		return "", "", "", 0, false
+	}
+	data, err := c.cli.Download(ctx, doc)
+	if err != nil {
+		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("document download: %v", err), At: time.Now()})
+		return "", "", "", 0, false
+	}
+	if uint64(len(data)) > maxIncomingDocumentBytes {
+		c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: incoming document too large (%d bytes, limit %d), skipping: %s", len(data), maxIncomingDocumentBytes, doc.GetFileName()), At: time.Now()})
+		return "", "", "", 0, false
+	}
+	safeName := safeDocumentFileName(doc.GetFileName(), fileMime)
+	dir := filepath.Join("data", "workspaces", sanitizeWorkspaceUser(historyKey), "incoming")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("document save mkdir: %v", err), At: time.Now()})
+		return "", "", "", 0, false
+	}
+	dest := uniqueIncomingDocumentPath(dir, safeName)
+	if err := atomicWriteDocumentFile(dest, data); err != nil {
+		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("document save: %v", err), At: time.Now()})
+		return "", "", "", 0, false
+	}
+	fileName = filepath.Base(dest)
+	filePath = "incoming/" + fileName
+	fileSize = uint64(len(data))
+	sizeKnown = true
+	return filePath, fileName, fileMime, fileSize, true
+}
+
 // saveTempMedia writes downloaded media bytes under data/temp/<historyKey>/.
 func saveTempMedia(historyKey, msgID string, at time.Time, mimeType string, data []byte) (string, error) {
 	dir := filepath.Join("data", "temp", sanitizeFilenamePart(historyKey))
@@ -177,8 +338,8 @@ func (c *Client) detectGroupTrigger(evt *events.Message) string {
 	}
 }
 
-// messageContextInfo returns the context info from text or image messages
-// (including wrapped ephemeral/view-once messages).
+// messageContextInfo returns the context info from text, image, sticker, or
+// document messages (including wrapped ephemeral/view-once messages).
 func messageContextInfo(msg *waE2E.Message) *waE2E.ContextInfo {
 	if msg == nil {
 		return nil
@@ -190,6 +351,9 @@ func messageContextInfo(msg *waE2E.Message) *waE2E.ContextInfo {
 		return ci
 	}
 	if ci := extractStickerMessage(msg).GetContextInfo(); ci != nil {
+		return ci
+	}
+	if ci := extractDocumentMessage(msg).GetContextInfo(); ci != nil {
 		return ci
 	}
 	return nil
@@ -343,11 +507,19 @@ func (c *Client) handleMessage(evt *events.Message) {
 	text := extractText(evt.Message)
 	imgMsg := extractImageMessage(evt.Message)
 	stickerMsg := extractStickerMessage(evt.Message)
+	docMsg := extractDocumentMessage(evt.Message)
 	if text == "" && imgMsg != nil && c.media != nil {
 		text = imgMsg.GetCaption()
 	}
+	if text == "" && docMsg != nil {
+		text = docMsg.GetCaption()
+	}
 	hasMedia := (imgMsg != nil || stickerMsg != nil) && c.media != nil
-	if strings.TrimSpace(text) == "" && !hasMedia {
+	// Document-only messages are accepted just like images: the document is
+	// saved into the user sandbox below. Requires a live WhatsApp client to
+	// download; oversized documents (>20 MB) are skipped there.
+	hasDocument := docMsg != nil && c.cli != nil
+	if strings.TrimSpace(text) == "" && !hasMedia && !hasDocument {
 		return
 	}
 
@@ -424,7 +596,13 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 		}
 	}
-	if strings.TrimSpace(text) == "" && imagePath == "" {
+	var filePath, fileName, fileMime string
+	var fileSize uint64
+	var fileSizeKnown bool
+	if docMsg != nil && c.cli != nil {
+		filePath, fileName, fileMime, fileSize, fileSizeKnown = c.saveIncomingDocument(ctx, historyKey, docMsg)
+	}
+	if strings.TrimSpace(text) == "" && imagePath == "" && filePath == "" {
 		return
 	}
 
@@ -470,6 +648,11 @@ func (c *Client) handleMessage(evt *events.Message) {
 		ImagePath:     imagePath,
 		ImageMime:     imageMime,
 		IsSticker:     isSticker,
+		FilePath:      filePath,
+		FileName:      fileName,
+		FileMime:      fileMime,
+		FileSize:      fileSize,
+		FileSizeSet:   fileSizeKnown,
 		Text:          resolvedText,
 	}
 	var wrapped string
@@ -678,6 +861,30 @@ func extractImageMessage(msg *waE2E.Message) *waE2E.ImageMessage {
 	}
 	if inner := msg.GetDeviceSentMessage().GetMessage(); inner != nil {
 		return extractImageMessage(inner)
+	}
+	return nil
+}
+
+// extractDocumentMessage recursively unwraps WhatsApp message wrappers and
+// returns the document message, if any.
+func extractDocumentMessage(msg *waE2E.Message) *waE2E.DocumentMessage {
+	if msg == nil {
+		return nil
+	}
+	if doc := msg.GetDocumentMessage(); doc != nil {
+		return doc
+	}
+	if inner := msg.GetEphemeralMessage().GetMessage(); inner != nil {
+		return extractDocumentMessage(inner)
+	}
+	if inner := msg.GetViewOnceMessage().GetMessage(); inner != nil {
+		return extractDocumentMessage(inner)
+	}
+	if inner := msg.GetViewOnceMessageV2().GetMessage(); inner != nil {
+		return extractDocumentMessage(inner)
+	}
+	if inner := msg.GetDeviceSentMessage().GetMessage(); inner != nil {
+		return extractDocumentMessage(inner)
 	}
 	return nil
 }

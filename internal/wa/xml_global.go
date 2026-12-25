@@ -2,6 +2,7 @@ package wa
 
 import (
 	"html"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -24,6 +25,11 @@ type incomingXMLData struct {
 	ImagePath     string
 	ImageMime     string
 	IsSticker     bool
+	FilePath      string
+	FileName      string
+	FileMime      string
+	FileSize      uint64
+	FileSizeSet   bool
 	Text          string
 }
 
@@ -76,6 +82,16 @@ func writeIncomingBody(b *strings.Builder, d incomingXMLData) {
 		} else {
 			b.WriteString(" />\n")
 		}
+	}
+	if d.FilePath != "" || d.FileName != "" {
+		b.WriteString(`  <file`)
+		writeXMLAttr(b, "path", d.FilePath)
+		writeXMLAttr(b, "name", d.FileName)
+		writeXMLAttr(b, "mime", d.FileMime)
+		if d.FileSizeSet {
+			writeXMLAttr(b, "size", strconv.FormatUint(d.FileSize, 10))
+		}
+		b.WriteString(" />\n")
 	}
 	b.WriteString("  <text>")
 	b.WriteString(html.EscapeString(d.Text))

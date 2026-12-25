@@ -574,9 +574,9 @@ func TestZipFiles(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"a.txt":             "alpha",
-		"notes/hello.txt":   "hello",
-		"notes/deep/b.txt":  "bb",
+		"a.txt":            "alpha",
+		"notes/hello.txt":  "hello",
+		"notes/deep/b.txt": "bb",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("entries = %v, want %v", got, want)
@@ -684,6 +684,150 @@ func TestZipFilesTraversalRejection(t *testing.T) {
 	// No partial archive inside the sandbox from rejected calls.
 	if _, err := os.Stat(filepath.Join(root, "bundle.zip")); !os.IsNotExist(err) {
 		t.Fatalf("bundle.zip exists despite rejected paths, stat err = %v", err)
+	}
+}
+
+func writeZipForTest(t *testing.T, absPath string, entries map[string]string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(absPath), 0o755); err != nil {
+		t.Fatalf("mkdir zip dir: %v", err)
+	}
+	f, err := os.Create(absPath)
+	if err != nil {
+		t.Fatalf("create zip: %v", err)
+	}
+	zw := zip.NewWriter(f)
+	for name, content := range entries {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("zip create %s: %v", name, err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatalf("zip write %s: %v", name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close zip writer: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close zip file: %v", err)
+	}
+}
+
+func TestZipExtract(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	tool := NewZipFilesTool()
+
+	writeZipForTest(t, filepath.Join(root, "archive.zip"), map[string]string{
+		"a.txt":          "alpha",
+		"sub/b.txt":      "bravo",
+		"sub/deep/c.txt": "charlie",
+	})
+
+	out, err := runFileTool(t, tool, ctx, map[string]any{
+		"action": "extract", "path": "archive.zip", "dest": "out",
+	})
+	if err != nil {
+		t.Fatalf("zip extract: %v", err)
+	}
+	if !strings.Contains(out, "archive.zip") || !strings.Contains(out, "out/") || !strings.Contains(out, "3 files") {
+		t.Fatalf("summary = %q, want archive.zip -> out/ (3 files, ...)", out)
+	}
+	for rel, want := range map[string]string{
+		"out/a.txt":          "alpha",
+		"out/sub/b.txt":      "bravo",
+		"out/sub/deep/c.txt": "charlie",
+	} {
+		got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil || string(got) != want {
+			t.Fatalf("extracted %s = %q, err = %v, want %q", rel, got, err, want)
+		}
+	}
+
+	// Default action stays archive (backward compat): no action + output/paths.
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"output": "bundle.zip", "paths": []string{"out/a.txt"},
+	}); err != nil {
+		t.Fatalf("default-action archive: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "bundle.zip")); err != nil {
+		t.Fatalf("bundle.zip missing after default archive: %v", err)
+	}
+}
+
+func TestZipExtractOverwrite(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	tool := NewZipFilesTool()
+
+	writeZipForTest(t, filepath.Join(root, "archive.zip"), map[string]string{
+		"a.txt": "new",
+	})
+	if err := os.MkdirAll(filepath.Join(root, "out"), 0o755); err != nil {
+		t.Fatalf("seed out: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "out", "a.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatalf("seed out/a.txt: %v", err)
+	}
+
+	// overwrite=false (default) must fail and leave the file untouched.
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"action": "extract", "path": "archive.zip", "dest": "out",
+	}); err == nil {
+		t.Fatal("expected error when overwrite=false and file exists")
+	}
+	got, err := os.ReadFile(filepath.Join(root, "out", "a.txt"))
+	if err != nil || string(got) != "old" {
+		t.Fatalf("out/a.txt = %q, err = %v, want untouched %q", got, err, "old")
+	}
+
+	// overwrite=true replaces it.
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"action": "extract", "path": "archive.zip", "dest": "out", "overwrite": true,
+	}); err != nil {
+		t.Fatalf("zip extract overwrite=true: %v", err)
+	}
+	got, err = os.ReadFile(filepath.Join(root, "out", "a.txt"))
+	if err != nil || string(got) != "new" {
+		t.Fatalf("out/a.txt = %q, err = %v, want %q", got, err, "new")
+	}
+}
+
+func TestZipExtractZipSlipRejection(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	tool := NewZipFilesTool()
+
+	writeZipForTest(t, filepath.Join(root, "evil.zip"), map[string]string{
+		"../evil.txt": "pwned",
+	})
+
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"action": "extract", "path": "evil.zip", "dest": "out",
+	}); err == nil {
+		t.Fatal("expected error for zip-slip entry ../evil.txt")
+	}
+	if _, err := os.Stat(filepath.Join(root, "..", "evil.txt")); !os.IsNotExist(err) {
+		// root's parent dir holding evil.txt means extraction escaped; also
+		// guard against a file landing anywhere under the sandbox root.
+		t.Fatalf("zip-slip wrote outside sandbox: ../evil.txt stat err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(root), "evil.txt")); !os.IsNotExist(err) {
+		t.Fatalf("zip-slip wrote outside sandbox: stat err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "evil.txt")); !os.IsNotExist(err) {
+		t.Fatalf("zip-slip wrote inside sandbox root: stat err = %v", err)
+	}
+
+	// Absolute-path entry must also be rejected.
+	writeZipForTest(t, filepath.Join(root, "abs.zip"), map[string]string{
+		"/tmp/evil.txt": "pwned",
+	})
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"action": "extract", "path": "abs.zip", "dest": "out",
+	}); err == nil {
+		t.Fatal("expected error for absolute-path zip entry")
 	}
 }
 
