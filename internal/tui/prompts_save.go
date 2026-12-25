@@ -52,16 +52,16 @@ func writeFileAtomic(path string, data []byte) error {
 // startPromptSave launches an async atomic write of the editor contents to
 // the current prompt file so Update never blocks on disk I/O. HotPrompt
 // reloads it on mtime change.
-func (m *Model) startPromptSave() tea.Cmd {
-	path := m.promptFilePath()
+func (model *Model) startPromptSave() tea.Cmd {
+	path := model.promptFilePath()
 	if path == "" {
-		m.promptsStatus = "✗ no prompt file selected"
-		m.promptsStatusErr = true
+		model.promptsStatus = "✗ no prompt file selected"
+		model.promptsStatusErr = true
 		return nil
 	}
-	content := strings.Join(m.promptsLines, "\n")
-	m.promptsStatus = "saving…"
-	m.promptsStatusErr = false
+	content := strings.Join(model.promptsLines, "\n")
+	model.promptsStatus = "saving…"
+	model.promptsStatusErr = false
 	return func() tea.Msg {
 		if err := writeFileAtomic(path, []byte(content)); err != nil {
 			return promptSavedMsg{err: err}
@@ -71,14 +71,14 @@ func (m *Model) startPromptSave() tea.Cmd {
 }
 
 // handlePromptSaved applies a completed async prompt save.
-func (m Model) handlePromptSaved(msg promptSavedMsg) (tea.Model, tea.Cmd) {
-	if msg.err != nil {
-		m.promptsStatus = "✗ " + msg.err.Error()
-		m.promptsStatusErr = true
-		return m, nil
+func (model Model) handlePromptSaved(message promptSavedMsg) (tea.Model, tea.Cmd) {
+	if message.err != nil {
+		model.promptsStatus = "✗ " + message.err.Error()
+		model.promptsStatusErr = true
+		return model, nil
 	}
-	m.promptsStatus = "✓ Saved (live!)"
-	m.promptsStatusErr = false
-	m.promptsDirty = false
-	return m, nil
+	model.promptsStatus = "✓ Saved (live!)"
+	model.promptsStatusErr = false
+	model.promptsDirty = false
+	return model, nil
 }

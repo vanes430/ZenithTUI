@@ -29,30 +29,30 @@ type pendingMedia struct {
 
 // registerPendingMedia stores dl under a fresh short ID ("m1", "m2", ...)
 // and returns it. The registry is bounded to maxPendingMedia entries.
-func (c *Client) registerPendingMedia(userKey string, dl whatsmeow.DownloadableMessage, kind, mime, fileName string, size uint64) string {
+func (client *Client) registerPendingMedia(userKey string, dl whatsmeow.DownloadableMessage, kind, mime, fileName string, size uint64) string {
 	if dl == nil {
 		return ""
 	}
-	c.mediaMu.Lock()
-	defer c.mediaMu.Unlock()
-	if c.pendingMedia == nil {
-		c.pendingMedia = make(map[string]pendingMedia)
+	client.mediaMu.Lock()
+	defer client.mediaMu.Unlock()
+	if client.pendingMedia == nil {
+		client.pendingMedia = make(map[string]pendingMedia)
 	}
-	c.mediaSeq++
-	id := "m" + strconv.FormatUint(c.mediaSeq, 10)
-	c.pendingMedia[id] = pendingMedia{
+	client.mediaSeq++
+	id := "m" + strconv.FormatUint(client.mediaSeq, 10)
+	client.pendingMedia[id] = pendingMedia{
 		UserKey:      userKey,
 		Downloadable: dl,
 		Kind:         kind,
 		Mime:         mime,
 		FileName:     fileName,
 		Size:         size,
-		seq:          c.mediaSeq,
+		seq:          client.mediaSeq,
 	}
-	for len(c.pendingMedia) > maxPendingMedia {
+	for len(client.pendingMedia) > maxPendingMedia {
 		var oldestID string
 		var oldestSeq uint64
-		for k, v := range c.pendingMedia {
+		for k, v := range client.pendingMedia {
 			if oldestID == "" || v.seq < oldestSeq {
 				oldestID, oldestSeq = k, v.seq
 			}
@@ -60,7 +60,7 @@ func (c *Client) registerPendingMedia(userKey string, dl whatsmeow.DownloadableM
 		if oldestID == "" {
 			break
 		}
-		delete(c.pendingMedia, oldestID)
+		delete(client.pendingMedia, oldestID)
 	}
 	return id
 }
@@ -68,10 +68,10 @@ func (c *Client) registerPendingMedia(userKey string, dl whatsmeow.DownloadableM
 // downloadPendingMedia downloads the media registered under mediaID. It
 // enforces that mediaID belongs to historyKey (the requesting user) and
 // caps the resulting payload at 20 MB.
-func (c *Client) downloadPendingMedia(ctx context.Context, historyKey, mediaID string) (data []byte, mime, fileName, kind string, err error) {
-	c.mediaMu.Lock()
-	pm, ok := c.pendingMedia[mediaID]
-	c.mediaMu.Unlock()
+func (client *Client) downloadPendingMedia(requestContext context.Context, historyKey, mediaID string) (data []byte, mime, fileName, kind string, err error) {
+	client.mediaMu.Lock()
+	pm, ok := client.pendingMedia[mediaID]
+	client.mediaMu.Unlock()
 	if !ok {
 		return nil, "", "", "", fmt.Errorf("unknown media id %q", mediaID)
 	}
@@ -81,10 +81,10 @@ func (c *Client) downloadPendingMedia(ctx context.Context, historyKey, mediaID s
 	if pm.Size > maxPendingMediaBytes {
 		return nil, "", "", "", fmt.Errorf("media %q too large (%d bytes, limit %d)", mediaID, pm.Size, maxPendingMediaBytes)
 	}
-	if c.cli == nil {
+	if client.cli == nil {
 		return nil, "", "", "", fmt.Errorf("whatsapp client unavailable")
 	}
-	data, err = c.cli.Download(ctx, pm.Downloadable)
+	data, err = client.cli.Download(requestContext, pm.Downloadable)
 	if err != nil {
 		return nil, "", "", "", fmt.Errorf("download media %q: %w", mediaID, err)
 	}

@@ -34,7 +34,7 @@ func NewDeleteFileTool() Tool {
 			},
 			"required": []string{},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Paths []string `json:"paths"`
 				Path  string   `json:"path"`
@@ -67,7 +67,7 @@ func NewDeleteFileTool() Tool {
 
 			// Validate every path before deleting anything so a bad path does
 			// not result in a partial batch.
-			root := UserWorkspaceFromContext(ctx)
+			root := UserWorkspaceFromContext(requestContext)
 			type validatedFile struct {
 				rel string
 				abs string

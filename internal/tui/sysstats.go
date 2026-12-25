@@ -26,33 +26,33 @@ type hostStats struct {
 // sampleStats reads /proc once and returns the current snapshot. Every field
 // degrades gracefully when /proc is unavailable (e.g. non-Linux hosts).
 func sampleStats() hostStats {
-	s := hostStats{
+	stats := hostStats{
 		startTime: time.Now(),
 	}
 
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-	s.procAllocMB = int64(ms.Alloc) / (1024 * 1024)
-	s.procSysMB = int64(ms.Sys) / (1024 * 1024)
-	s.goroutines = runtime.NumGoroutine()
+	var memoryStats runtime.MemStats
+	runtime.ReadMemStats(&memoryStats)
+	stats.procAllocMB = int64(memoryStats.Alloc) / (1024 * 1024)
+	stats.procSysMB = int64(memoryStats.Sys) / (1024 * 1024)
+	stats.goroutines = runtime.NumGoroutine()
 
-	s.sampleMemoryInfo()
-	s.sampleLoadAverage()
-	return s
+	stats.sampleMemoryInfo()
+	stats.sampleLoadAverage()
+	return stats
 }
 
 // sampleMemoryInfo parses /proc/meminfo for MemTotal/MemAvailable.
-func (s *hostStats) sampleMemoryInfo() {
-	f, err := os.Open("/proc/meminfo")
+func (stats *hostStats) sampleMemoryInfo() {
+	file, err := os.Open("/proc/meminfo")
 	if err != nil {
 		return
 	}
-	defer f.Close()
+	defer file.Close()
 
 	var totalKB, availKB int64
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := sc.Text()
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		line := scanner.Text()
 		switch {
 		case strings.HasPrefix(line, "MemTotal:"):
 			totalKB = parseMeminfoKB(line)
@@ -66,13 +66,13 @@ func (s *hostStats) sampleMemoryInfo() {
 	if totalKB <= 0 {
 		return
 	}
-	s.hostRAMTotalMB = totalKB / 1024
+	stats.hostRAMTotalMB = totalKB / 1024
 	usedKB := totalKB - availKB
 	if usedKB < 0 {
 		usedKB = 0
 	}
-	s.hostRAMUsedMB = usedKB / 1024
-	s.hostRAMPct = 100 * float64(usedKB) / float64(totalKB)
+	stats.hostRAMUsedMB = usedKB / 1024
+	stats.hostRAMPct = 100 * float64(usedKB) / float64(totalKB)
 }
 
 // parseMeminfoKB extracts the kB value from a "/proc/meminfo" line such as
@@ -82,15 +82,15 @@ func parseMeminfoKB(line string) int64 {
 	if len(fields) < 2 {
 		return 0
 	}
-	v, err := strconv.ParseInt(fields[1], 10, 64)
+	value, err := strconv.ParseInt(fields[1], 10, 64)
 	if err != nil {
 		return 0
 	}
-	return v
+	return value
 }
 
 // sampleLoadAverage parses /proc/loadavg for the 1/5/15 minute averages.
-func (s *hostStats) sampleLoadAverage() {
+func (stats *hostStats) sampleLoadAverage() {
 	data, err := os.ReadFile("/proc/loadavg")
 	if err != nil {
 		return
@@ -99,18 +99,18 @@ func (s *hostStats) sampleLoadAverage() {
 	if len(fields) < 3 {
 		return
 	}
-	if v, err := strconv.ParseFloat(fields[0], 64); err == nil {
-		s.load1 = v
+	if value, err := strconv.ParseFloat(fields[0], 64); err == nil {
+		stats.load1 = value
 	}
-	if v, err := strconv.ParseFloat(fields[1], 64); err == nil {
-		s.load5 = v
+	if value, err := strconv.ParseFloat(fields[1], 64); err == nil {
+		stats.load5 = value
 	}
-	if v, err := strconv.ParseFloat(fields[2], 64); err == nil {
-		s.load15 = v
+	if value, err := strconv.ParseFloat(fields[2], 64); err == nil {
+		stats.load15 = value
 	}
 }
 
 // uptime formats the process uptime as HH:MM:SS.
-func (s hostStats) uptime() time.Duration {
-	return time.Since(s.startTime)
+func (stats hostStats) uptime() time.Duration {
+	return time.Since(stats.startTime)
 }

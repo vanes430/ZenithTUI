@@ -9,44 +9,44 @@ import (
 )
 
 // configPanelBounds returns the outer rectangle of the Config panel.
-func (m Model) configPanelBounds() (x, y, w, h int) {
-	w = m.width
-	if w <= 0 {
-		w = 120
+func (model Model) configPanelBounds() (x, y, width, height int) {
+	width = model.width
+	if width <= 0 {
+		width = 120
 	}
-	h = m.height
-	if h <= 0 {
-		h = 40
+	height = model.height
+	if height <= 0 {
+		height = 40
 	}
-	h -= tabHeight + m.footerHeight()
-	if h < 0 {
-		h = 0
+	height -= tabHeight + model.footerHeight()
+	if height < 0 {
+		height = 0
 	}
-	return 0, tabHeight, w, h
+	return 0, tabHeight, width, height
 }
 
 // configInnerSize returns the usable Config content width and height.
-func (m Model) configInnerSize() (iw, ih int) {
-	_, _, w, h := m.configPanelBounds()
-	if w < 3 || h < 2 {
+func (model Model) configInnerSize() (innerWidth, innerHeight int) {
+	_, _, width, height := model.configPanelBounds()
+	if width < 3 || height < 2 {
 		return 0, 0
 	}
-	return w - 2, h - 2
+	return width - 2, height - 2
 }
 
 // configScrollLimit returns the maximum Config scroll offset.
-func (m Model) configScrollLimit() int {
-	_, ih := m.configInnerSize()
-	if ih <= 0 {
+func (model Model) configScrollLimit() int {
+	_, innerHeight := model.configInnerSize()
+	if innerHeight <= 0 {
 		return 0
 	}
-	return max(0, len(configRows)-ih)
+	return max(0, len(configRows)-innerHeight)
 }
 
 // configPageStep is the number of lines pgup/pgdown scroll the Config panel.
-func (m Model) configPageStep() int {
-	_, ih := m.configInnerSize()
-	step := ih / 2
+func (model Model) configPageStep() int {
+	_, innerHeight := model.configInnerSize()
+	step := innerHeight / 2
 	if step < 1 {
 		step = 1
 	}
@@ -62,98 +62,98 @@ type configPill struct {
 
 // configPills renders the Save, Reload, and Save & Restart pills right-aligned
 // on the Config panel's bottom border and returns their exact screen hit boxes.
-func (m Model) configPills() []configPill {
-	x, y, w, h := m.configPanelBounds()
-	if w < 2 || h < 2 {
+func (model Model) configPills() []configPill {
+	x, y, width, height := model.configPanelBounds()
+	if width < 2 || height < 2 {
 		return nil
 	}
 	saveFg := cDim
-	if m.configDirty {
+	if model.configDirty {
 		saveFg = cEmerald
 	}
-	defs := []struct {
-		label  string
-		action string
-		fg     color.Color
+	definitions := []struct {
+		label      string
+		action     string
+		foreground color.Color
 	}{
 		{"Save", "save", saveFg},
 		{"Reload", "reload", cIndigo},
 		{"Save & Restart", "restart", cAmber},
 	}
-	rendered := make([]string, len(defs))
+	rendered := make([]string, len(definitions))
 	total := 0
-	for i, d := range defs {
-		rendered[i] = renderPill(cPillBg, d.fg, false, d.label)
+	for i, definition := range definitions {
+		rendered[i] = renderPill(cPillBg, definition.foreground, false, definition.label)
 		total += lipgloss.Width(rendered[i])
 		if i > 0 {
 			total++
 		}
 	}
-	by := y + h - 1
-	cursor := x + w - 1 - total
+	by := y + height - 1
+	cursor := x + width - 1 - total
 	if cursor < x+1 {
 		cursor = x + 1
 	}
 	var pills []configPill
-	for i, d := range defs {
-		pw := lipgloss.Width(rendered[i])
-		if cursor+pw > x+w-1 {
+	for i, definition := range definitions {
+		pillWidth := lipgloss.Width(rendered[i])
+		if cursor+pillWidth > x+width-1 {
 			continue
 		}
 		pills = append(pills, configPill{
-			action:   d.action,
+			action:   definition.action,
 			rendered: rendered[i],
-			hit:      buttonHit{x: cursor, y: by, w: pw},
+			hit:      buttonHit{x: cursor, y: by, width: pillWidth},
 		})
-		cursor += pw + 1
+		cursor += pillWidth + 1
 	}
 	return pills
 }
 
 // renderConfig draws the full-screen Config panel as an interactive form.
-func (m Model) renderConfig(g *grid, x, y, w, h int) {
-	if w < 2 || h < 2 {
+func (model Model) renderConfig(canvas *grid, x, y, width, height int) {
+	if width < 2 || height < 2 {
 		return
 	}
 	title := ""
 	titleFg := cMuted
-	if m.configDirty {
+	if model.configDirty {
 		title = "* Unsaved changes"
 		titleFg = cAmber
 	}
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, title, cPillBg, titleFg, false)
-	if m.configStatus != "" {
+	innerX, innerY, innerWidth, innerHeight := canvas.panelPill(x, y, width, height, title, cPillBg, titleFg, false)
+	if model.configStatus != "" {
 		style := lipgloss.NewStyle().Foreground(cEmerald)
-		if m.configStatusErr {
+		if model.configStatusErr {
 			style = lipgloss.NewStyle().Foreground(cRose)
 		}
-		g.put(x+2, y+h-1, truncateStyled(style.Render(m.configStatus), max(0, w-4)))
+		canvas.put(x+2, y+height-1, truncateStyled(style.Render(model.configStatus), max(0, width-4)))
 	}
-	for _, p := range m.configPills() {
-		g.put(p.hit.x, p.hit.y, p.rendered)
+	for _, pill := range model.configPills() {
+		canvas.put(pill.hit.x, pill.hit.y, pill.rendered)
 	}
-	if iw <= 0 || ih <= 0 {
+	if innerWidth <= 0 || innerHeight <= 0 {
 		return
 	}
-	if m.configErr != "" {
-		msg := lipgloss.NewStyle().Foreground(cRose).Render("config error: " + sanitizeText(m.configErr))
-		g.put(ix, iy, fitStyled(msg, iw))
+	if model.configErr != "" {
+		message := lipgloss.NewStyle().Foreground(cRose).Render("config error: " + sanitizeText(model.configErr))
+		canvas.put(innerX, innerY, fitStyled(message, innerWidth))
 		return
 	}
-	if !m.configLoaded {
-		g.put(ix, iy, fitStyled(dimHint.Render("config not loaded"), iw))
+	if !model.configLoaded {
+		canvas.put(innerX, innerY, fitStyled(dimHint.Render("config not loaded"), innerWidth))
 		return
 	}
-	if len(m.configFields) == 0 {
-		g.put(ix, iy, fitStyled(dimHint.Render("no config fields"), iw))
+	if len(model.configFields) == 0 {
+		canvas.put(innerX, innerY, fitStyled(dimHint.Render("no config fields"), innerWidth))
 		return
 	}
-	scroll := clampInt(m.configScroll, 0, max(0, len(configRows)-ih))
+	scroll := clampInt(model.configScroll, 0, max(0, len(configRows)-innerHeight))
 	// Scroll indicator ("↑/↓ more" in cDim) on the bottom-left of the panel
 	// border, so a bottom-border status message never overlaps it.
-	if len(configRows) > ih {
+	if len(configRows) > innerHeight {
 		above := scroll > 0
-		below := scroll+ih < len(configRows)
+		below := scroll+innerHeight < len(configRows)
 		indicator := ""
 		switch {
 		case above && below:
@@ -165,27 +165,27 @@ func (m Model) renderConfig(g *grid, x, y, w, h int) {
 		}
 		if indicator != "" {
 			styled := lipgloss.NewStyle().Foreground(cDim).Render(indicator)
-			if maxW := w - 4; maxW > 0 {
-				if lipgloss.Width(styled) > maxW {
-					styled = truncateStyled(styled, maxW)
+			if maxWidth := width - 4; maxWidth > 0 {
+				if lipgloss.Width(styled) > maxWidth {
+					styled = truncateStyled(styled, maxWidth)
 				}
-				g.put(x+2, y+h-1, styled)
+				canvas.put(x+2, y+height-1, styled)
 			}
 		}
 	}
-	labelW := configLabelWidth(iw)
-	for row := range ih {
-		idx := scroll + row
-		if idx >= len(configRows) {
+	labelWidth := configLabelWidth(innerWidth)
+	for row := range innerHeight {
+		index := scroll + row
+		if index >= len(configRows) {
 			break
 		}
-		r := configRows[idx]
-		switch r.kind {
+		configRow := configRows[index]
+		switch configRow.kind {
 		case configRowSection:
-			g.put(ix, iy+row, fitStyled(sectionDivider(r.section, iw), iw))
+			canvas.put(innerX, innerY+row, fitStyled(sectionDivider(configRow.section, innerWidth), innerWidth))
 		case configRowField:
-			if r.fieldIdx < len(m.configFields) {
-				g.put(ix, iy+row, fitStyled(m.renderConfigField(r.fieldIdx, labelW, iw), iw))
+			if configRow.fieldIdx < len(model.configFields) {
+				canvas.put(innerX, innerY+row, fitStyled(model.renderConfigField(configRow.fieldIdx, labelWidth, innerWidth), innerWidth))
 			}
 		}
 	}
@@ -193,9 +193,9 @@ func (m Model) renderConfig(g *grid, x, y, w, h int) {
 
 // renderConfigField renders one labeled input row. The focused field uses
 // calm text with a subtle border and a soft block cursor.
-func (m Model) renderConfigField(fieldIdx, labelW, iw int) string {
-	f := m.configFields[fieldIdx]
-	focused := fieldIdx == m.configFocus
+func (model Model) renderConfigField(fieldIdx, labelWidth, innerWidth int) string {
+	field := model.configFields[fieldIdx]
+	focused := fieldIdx == model.configFocus
 
 	prefix := "  "
 	labelStyle := lipgloss.NewStyle().Foreground(cMuted)
@@ -203,42 +203,42 @@ func (m Model) renderConfigField(fieldIdx, labelW, iw int) string {
 		prefix = lipgloss.NewStyle().Foreground(cIndigo).Render("▌ ")
 		labelStyle = lipgloss.NewStyle().Foreground(cBright)
 	}
-	label := fitStyled(labelStyle.Render(truncateStyled(f.key, labelW)), labelW)
+	label := fitStyled(labelStyle.Render(truncateStyled(field.key, labelWidth)), labelWidth)
 
-	boxW := iw - labelW - 1 - 2
-	if boxW < 4 {
+	boxWidth := innerWidth - labelWidth - 1 - 2
+	if boxWidth < 4 {
 		return prefix + label
 	}
-	innerW := boxW - 2
-	bg := cSurface
+	innerW := boxWidth - 2
+	background := cSurface
 	borderStyle := lipgloss.NewStyle().Foreground(cBorder)
-	textStyle := lipgloss.NewStyle().Foreground(cText).Background(bg)
+	textStyle := lipgloss.NewStyle().Foreground(cText).Background(background)
 	if focused {
-		bg = cPillBg
+		background = cPillBg
 		borderStyle = lipgloss.NewStyle().Foreground(cDim)
-		textStyle = lipgloss.NewStyle().Foreground(cBright).Background(bg)
+		textStyle = lipgloss.NewStyle().Foreground(cBright).Background(background)
 	}
-	bgStyle := lipgloss.NewStyle().Background(bg)
+	bgStyle := lipgloss.NewStyle().Background(background)
 
-	isEnum := isConfigReasoningEffortKey(f.key)
-	typed := f.isBool || isEnum
+	isEnum := isConfigReasoningEffortKey(field.key)
+	typed := field.isBool || isEnum
 	displayStyle := textStyle
-	display := f.value
+	display := field.value
 	switch {
-	case f.isBool:
-		if b, err := strconv.ParseBool(strings.TrimSpace(f.value)); err == nil && b {
+	case field.isBool:
+		if enabled, err := strconv.ParseBool(strings.TrimSpace(field.value)); err == nil && enabled {
 			display = "[x] true"
-			displayStyle = lipgloss.NewStyle().Foreground(cEmerald).Background(bg)
+			displayStyle = lipgloss.NewStyle().Foreground(cEmerald).Background(background)
 		} else {
 			display = "[ ] false"
-			displayStyle = lipgloss.NewStyle().Foreground(cMuted).Background(bg)
+			displayStyle = lipgloss.NewStyle().Foreground(cMuted).Background(background)
 		}
 	case isEnum:
 		// Always show cycle arrows so the value reads as a selector; the
 		// styled content below recolors them (dim unfocused, bright focused).
-		display = "◀ " + f.value + " ▶"
-	case isConfigSecretKey(f.key) && !m.configRevealSecret:
-		display = maskConfigSecretValue(f.value)
+		display = "◀ " + field.value + " ▶"
+	case isConfigSecretKey(field.key) && !model.configRevealSecret:
+		display = maskConfigSecretValue(field.value)
 	}
 	value := sanitizeConfigLine(display)
 	var content string
@@ -248,22 +248,22 @@ func (m Model) renderConfigField(fieldIdx, labelW, iw int) string {
 		if focused {
 			arrowFg = cIndigo
 		}
-		arrowStyle := lipgloss.NewStyle().Foreground(arrowFg).Background(bg)
-		val := tailFit(sanitizeConfigLine(f.value), innerW-4)
-		pad := max(0, innerW-4-lipgloss.Width(val))
-		content = arrowStyle.Render("◀ ") + displayStyle.Render(val) +
+		arrowStyle := lipgloss.NewStyle().Foreground(arrowFg).Background(background)
+		trimmedValue := tailFit(sanitizeConfigLine(field.value), innerW-4)
+		pad := max(0, innerW-4-lipgloss.Width(trimmedValue))
+		content = arrowStyle.Render("◀ ") + displayStyle.Render(trimmedValue) +
 			arrowStyle.Render(" ▶") + bgStyle.Render(strings.Repeat(" ", pad))
 	} else if focused && !typed {
-		cursor := lipgloss.NewStyle().Foreground(cIndigo).Background(bg).Render("█")
+		cursor := lipgloss.NewStyle().Foreground(cIndigo).Background(background).Render("█")
 		cursorW := lipgloss.Width(cursor)
-		avail := max(0, innerW-cursorW)
-		vis := tailFit(value, avail)
-		pad := max(0, innerW-lipgloss.Width(vis)-cursorW)
-		content = displayStyle.Render(vis) + cursor + bgStyle.Render(strings.Repeat(" ", pad))
+		available := max(0, innerW-cursorW)
+		visibleText := tailFit(value, available)
+		pad := max(0, innerW-lipgloss.Width(visibleText)-cursorW)
+		content = displayStyle.Render(visibleText) + cursor + bgStyle.Render(strings.Repeat(" ", pad))
 	} else {
-		vis := tailFit(value, innerW)
-		pad := max(0, innerW-lipgloss.Width(vis))
-		content = displayStyle.Render(vis) + bgStyle.Render(strings.Repeat(" ", pad))
+		visibleText := tailFit(value, innerW)
+		pad := max(0, innerW-lipgloss.Width(visibleText))
+		content = displayStyle.Render(visibleText) + bgStyle.Render(strings.Repeat(" ", pad))
 	}
 	box := borderStyle.Render("│") + content + borderStyle.Render("│")
 	return prefix + label + " " + box

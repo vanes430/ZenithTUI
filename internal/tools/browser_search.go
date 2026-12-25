@@ -12,7 +12,7 @@ import (
 )
 
 // NewBrowserSearchTool returns a tool that queries a web search endpoint.
-func NewBrowserSearchTool(endpoint, apiKey, model string, cleaner func(ctx context.Context, query, raw string) (string, error)) Tool {
+func NewBrowserSearchTool(endpoint, apiKey, model string, cleaner func(requestContext context.Context, query, raw string) (string, error)) Tool {
 	return Tool{
 		Name:        "browser_search",
 		Description: "Search the web for up-to-date information, news, and facts.",
@@ -34,7 +34,7 @@ func NewBrowserSearchTool(endpoint, apiKey, model string, cleaner func(ctx conte
 			},
 			"required": []string{"query"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Query      string `json:"query"`
 				MaxResults *int   `json:"max_results"`
@@ -71,25 +71,25 @@ func NewBrowserSearchTool(endpoint, apiKey, model string, cleaner func(ctx conte
 			if err != nil {
 				return "", fmt.Errorf("encode browser_search request: %w", err)
 			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+			request, err := http.NewRequestWithContext(requestContext, http.MethodPost, endpoint, bytes.NewReader(payload))
 			if err != nil {
 				return "", fmt.Errorf("create browser_search request: %w", err)
 			}
-			req.Header.Set("Authorization", "Bearer "+apiKey)
-			req.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Authorization", "Bearer "+apiKey)
+			request.Header.Set("Content-Type", "application/json")
 
 			client := &http.Client{Timeout: 20 * time.Second}
-			resp, err := client.Do(req)
+			response, err := client.Do(request)
 			if err != nil {
 				return "", fmt.Errorf("browser_search request: %w", err)
 			}
-			defer resp.Body.Close()
-			body, err := io.ReadAll(resp.Body)
+			defer response.Body.Close()
+			body, err := io.ReadAll(response.Body)
 			if err != nil {
 				return "", fmt.Errorf("read browser_search response: %w", err)
 			}
-			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				return "", fmt.Errorf("browser_search: status %s: %s", resp.Status, strings.TrimSpace(string(body)))
+			if response.StatusCode < 200 || response.StatusCode >= 300 {
+				return "", fmt.Errorf("browser_search: status %s: %s", response.Status, strings.TrimSpace(string(body)))
 			}
 
 			var out struct {
@@ -115,7 +115,7 @@ func NewBrowserSearchTool(endpoint, apiKey, model string, cleaner func(ctx conte
 			}
 			raw := b.String()
 			if cleaner != nil {
-				clean, err := cleaner(ctx, query, raw)
+				clean, err := cleaner(requestContext, query, raw)
 				if err == nil && strings.TrimSpace(clean) != "" {
 					return clean, nil
 				}

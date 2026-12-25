@@ -13,68 +13,68 @@ import (
 // aiRawGeometry holds the shared master-detail layout geometry for
 // rendering, keys, and mouse hit-testing.
 type aiRawGeometry struct {
-	ok               bool
-	x, y, w, h       int // outer panel
-	ix, iy, iw, ih   int // inner panel
-	leftX, leftW     int
-	rightX, rightW   int
-	dividerX         int
-	listY, listH     int
-	detailY, detailH int
+	ok                                      bool
+	x, y, width, height                     int // outer panel
+	innerX, innerY, innerWidth, innerHeight int // inner panel
+	leftX, leftWidth                        int
+	rightX, rightWidth                      int
+	dividerX                                int
+	listY, listHeight                       int
+	detailY, detailHeight                   int
 }
 
 // aiRawPanelBounds returns the outer rectangle of the AI Raw panel.
-func (m Model) aiRawPanelBounds() (x, y, w, h int) {
-	w = m.width
-	if w <= 0 {
-		w = 120
+func (model Model) aiRawPanelBounds() (x, y, width, height int) {
+	width = model.width
+	if width <= 0 {
+		width = 120
 	}
-	h = m.height
-	if h <= 0 {
-		h = 40
+	height = model.height
+	if height <= 0 {
+		height = 40
 	}
-	h -= tabHeight + m.footerHeight()
-	if h < 0 {
-		h = 0
+	height -= tabHeight + model.footerHeight()
+	if height < 0 {
+		height = 0
 	}
-	return 0, tabHeight, w, h
+	return 0, tabHeight, width, height
 }
 
 // aiRawLayout computes the ~30/70 master-detail inner layout, reserving the
 // header row above the list and detail panes.
-func (m Model) aiRawLayout() aiRawGeometry {
-	var g aiRawGeometry
-	g.x, g.y, g.w, g.h = m.aiRawPanelBounds()
-	if g.w < 5 || g.h < 4 {
-		return g
+func (model Model) aiRawLayout() aiRawGeometry {
+	var geometry aiRawGeometry
+	geometry.x, geometry.y, geometry.width, geometry.height = model.aiRawPanelBounds()
+	if geometry.width < 5 || geometry.height < 4 {
+		return geometry
 	}
-	g.ix, g.iy, g.iw, g.ih = g.x+1, g.y+1, g.w-2, g.h-2
-	if g.iw < 5 || g.ih < 2 {
-		return g
+	geometry.innerX, geometry.innerY, geometry.innerWidth, geometry.innerHeight = geometry.x+1, geometry.y+1, geometry.width-2, geometry.height-2
+	if geometry.innerWidth < 5 || geometry.innerHeight < 2 {
+		return geometry
 	}
-	g.leftW = (g.iw - 1) * 30 / 100
-	if g.leftW < 1 {
-		g.leftW = 1
+	geometry.leftWidth = (geometry.innerWidth - 1) * 30 / 100
+	if geometry.leftWidth < 1 {
+		geometry.leftWidth = 1
 	}
-	if g.leftW > g.iw-2 {
-		g.leftW = g.iw - 2
+	if geometry.leftWidth > geometry.innerWidth-2 {
+		geometry.leftWidth = geometry.innerWidth - 2
 	}
-	g.rightW = g.iw - g.leftW - 1
-	if g.leftW < 1 || g.rightW < 1 {
-		return g
+	geometry.rightWidth = geometry.innerWidth - geometry.leftWidth - 1
+	if geometry.leftWidth < 1 || geometry.rightWidth < 1 {
+		return geometry
 	}
-	g.leftX = g.ix
-	g.dividerX = g.ix + g.leftW
-	g.rightX = g.dividerX + 1
-	g.listY = g.iy + 1
-	g.detailY = g.iy + 1
-	g.listH = g.ih - 1
-	if g.listH < 0 {
-		g.listH = 0
+	geometry.leftX = geometry.innerX
+	geometry.dividerX = geometry.innerX + geometry.leftWidth
+	geometry.rightX = geometry.dividerX + 1
+	geometry.listY = geometry.innerY + 1
+	geometry.detailY = geometry.innerY + 1
+	geometry.listHeight = geometry.innerHeight - 1
+	if geometry.listHeight < 0 {
+		geometry.listHeight = 0
 	}
-	g.detailH = g.listH
-	g.ok = true
-	return g
+	geometry.detailHeight = geometry.listHeight
+	geometry.ok = true
+	return geometry
 }
 
 // wrapAIRawPayload splits a raw payload into visual lines of at most width
@@ -89,14 +89,14 @@ func wrapAIRawPayload(payload string, width int) []string {
 	}
 	rawLines := strings.Split(payload, "\n")
 	out := make([]string, 0, len(rawLines))
-	for _, rl := range rawLines {
-		rl = ansi.Strip(rl)
-		rl = strings.ReplaceAll(rl, "\t", "  ")
-		if rl == "" {
+	for _, rawLine := range rawLines {
+		rawLine = ansi.Strip(rawLine)
+		rawLine = strings.ReplaceAll(rawLine, "\t", "  ")
+		if rawLine == "" {
 			out = append(out, "")
 			continue
 		}
-		out = append(out, strings.Split(ansi.Wrap(rl, width, ""), "\n")...)
+		out = append(out, strings.Split(ansi.Wrap(rawLine, width, ""), "\n")...)
 	}
 	if len(out) == 0 {
 		return []string{""}
@@ -107,155 +107,155 @@ func wrapAIRawPayload(payload string, width int) []string {
 // renderAIRaw draws the full-screen AI Raw tab: captured REQ/RES list on the
 // left (~30%) and the selected raw payload on the right (~70%), separated by
 // a crisp vertical divider like the Manage tab.
-func (m Model) renderAIRaw(g *grid, x, y, w, h int) {
-	if w < 2 || h < 2 {
+func (model Model) renderAIRaw(canvas *grid, x, y, width, height int) {
+	if width < 2 || height < 2 {
 		return
 	}
-	g.panel(x, y, w, h, "")
+	canvas.panel(x, y, width, height, "")
 
-	l := m.aiRawLayout()
+	layout := model.aiRawLayout()
 	sepStyle := lipgloss.NewStyle().Foreground(cBorder)
-	if l.ok {
-		g.put(l.dividerX, y, sepStyle.Render("┬"))
-		for row := 0; row < l.ih; row++ {
-			g.put(l.dividerX, l.iy+row, sepStyle.Render("│"))
+	if layout.ok {
+		canvas.put(layout.dividerX, y, sepStyle.Render("┬"))
+		for row := 0; row < layout.innerHeight; row++ {
+			canvas.put(layout.dividerX, layout.innerY+row, sepStyle.Render("│"))
 		}
-		if y+h-1 < g.h {
-			g.put(l.dividerX, y+h-1, sepStyle.Render("┴"))
+		if y+height-1 < canvas.height {
+			canvas.put(layout.dividerX, y+height-1, sepStyle.Render("┴"))
 		}
 	}
 
 	// Status pill on the top-right border (like Manage), or the transient
 	// "✓ Copied!" notice right after a copy.
-	topLeftLimit := x + w - 1
-	statusText := m.aiRawStatus
-	statusErr := m.aiRawStatusErr
-	if statusText == "" && time.Now().Before(m.aiRawCopyNoticeUntil) {
+	topLeftLimit := x + width - 1
+	statusText := model.aiRawStatus
+	statusErr := model.aiRawStatusErr
+	if statusText == "" && time.Now().Before(model.aiRawCopyNoticeUntil) {
 		statusText = "✓ Copied!"
 		statusErr = false
 	}
 	if statusText != "" {
-		fg := color.Color(cEmerald)
+		foreground := color.Color(cEmerald)
 		if statusErr {
-			fg = color.Color(cRose)
+			foreground = color.Color(cRose)
 		}
-		pill := renderPill(cPillBg, fg, false, " "+sanitizeText(statusText)+" ")
-		if maxW := w - 4; maxW > 0 {
-			if lipgloss.Width(pill) > maxW {
-				pill = truncateStyled(pill, maxW)
+		pill := renderPill(cPillBg, foreground, false, " "+sanitizeText(statusText)+" ")
+		if maxWidth := width - 4; maxWidth > 0 {
+			if lipgloss.Width(pill) > maxWidth {
+				pill = truncateStyled(pill, maxWidth)
 			}
-			if sx := x + w - 1 - lipgloss.Width(pill); sx >= x+1 {
-				g.put(sx, y, pill)
-				topLeftLimit = sx - 1
+			if startX := x + width - 1 - lipgloss.Width(pill); startX >= x+1 {
+				canvas.put(startX, y, pill)
+				topLeftLimit = startX - 1
 			}
 		}
 	}
 	// Live-search pill on the top border while searching or while the
 	// query stays active.
-	if m.aiRawSearching || m.aiRawSearch != "" {
-		label := "/ " + sanitizeText(m.aiRawSearch)
-		if m.aiRawSearching {
+	if model.aiRawSearching || model.aiRawSearch != "" {
+		label := "/ " + sanitizeText(model.aiRawSearch)
+		if model.aiRawSearching {
 			label += "█"
 		}
 		searchPill := renderPill(cCyan, cBg, true, label)
 		// Leave one border cell between the search bar and the status pill.
-		if maxW := topLeftLimit - (x + 2) - 1; maxW > 0 {
-			if lipgloss.Width(searchPill) > maxW {
-				searchPill = truncateStyled(searchPill, maxW)
+		if maxWidth := topLeftLimit - (x + 2) - 1; maxWidth > 0 {
+			if lipgloss.Width(searchPill) > maxWidth {
+				searchPill = truncateStyled(searchPill, maxWidth)
 			}
-			g.put(x+2, y, searchPill)
+			canvas.put(x+2, y, searchPill)
 			topLeftLimit = x + 2 + lipgloss.Width(searchPill)
 		}
 	}
 	// Subtle direction-filter indicator pill on the top border when a
 	// non-"all" filter is active, right-aligned before the status pill.
-	filterNorm := strings.ToLower(strings.TrimSpace(m.aiRawFilter))
+	filterNorm := strings.ToLower(strings.TrimSpace(model.aiRawFilter))
 	if filterNorm != "" && filterNorm != "all" {
 		filterPill := renderPill(cPillBg, cMuted, false, " "+strings.ToUpper(filterNorm)+" ")
-		pw := lipgloss.Width(filterPill)
-		if maxW := topLeftLimit - (x + 2); maxW > 0 {
-			if pw > maxW {
-				filterPill = truncateStyled(filterPill, maxW)
-				pw = lipgloss.Width(filterPill)
+		pillWidth := lipgloss.Width(filterPill)
+		if maxWidth := topLeftLimit - (x + 2); maxWidth > 0 {
+			if pillWidth > maxWidth {
+				filterPill = truncateStyled(filterPill, maxWidth)
+				pillWidth = lipgloss.Width(filterPill)
 			}
-			if sx := topLeftLimit - pw; sx >= x+2 {
-				g.put(sx, y, filterPill)
+			if startX := topLeftLimit - pillWidth; startX >= x+2 {
+				canvas.put(startX, y, filterPill)
 			}
 		}
 	}
 
-	if !l.ok {
+	if !layout.ok {
 		return
 	}
 
 	// Headers.
-	filtered := m.filteredAIRawEvents()
-	leftTitle := fmt.Sprintf("Captured · %d", len(m.aiRawEvents))
-	if len(filtered) != len(m.aiRawEvents) {
-		leftTitle = fmt.Sprintf("Captured · %d/%d", len(filtered), len(m.aiRawEvents))
+	filtered := model.filteredAIRawEvents()
+	leftTitle := fmt.Sprintf("Captured · %d", len(model.aiRawEvents))
+	if len(filtered) != len(model.aiRawEvents) {
+		leftTitle = fmt.Sprintf("Captured · %d/%d", len(filtered), len(model.aiRawEvents))
 	}
-	if fn := strings.ToLower(strings.TrimSpace(m.aiRawFilter)); fn != "" && fn != "all" {
-		leftTitle += " [" + strings.ToUpper(fn) + "]"
+	if filter := strings.ToLower(strings.TrimSpace(model.aiRawFilter)); filter != "" && filter != "all" {
+		leftTitle += " [" + strings.ToUpper(filter) + "]"
 	}
-	g.put(l.leftX, l.iy, sectionDivider(leftTitle, l.leftW))
-	ev, has := m.selectedAIRawEvent()
+	canvas.put(layout.leftX, layout.innerY, sectionDivider(leftTitle, layout.leftWidth))
+	event, has := model.selectedAIRawEvent()
 	rightTitle := "Payload"
 	if has {
-		dir := sanitizeText(ev.Direction)
+		dir := sanitizeText(event.Direction)
 		if dir == "" {
 			dir = "REQ"
 		}
 		rightTitle = "Payload · " + dir
-		if model := sanitizeText(ev.Model); model != "" {
-			rightTitle += " · " + model
+		if modelName := sanitizeText(event.Model); modelName != "" {
+			rightTitle += " · " + modelName
 		}
-		if summary := sanitizeText(ev.Summary); summary != "" {
+		if summary := sanitizeText(event.Summary); summary != "" {
 			rightTitle += " · " + summary
 		}
-		if m.aiRawDetailScroll > 0 {
-			rightTitle += fmt.Sprintf(" ↑%d", m.aiRawDetailScroll)
+		if model.aiRawDetailScroll > 0 {
+			rightTitle += fmt.Sprintf(" ↑%d", model.aiRawDetailScroll)
 		}
 	}
-	g.put(l.rightX, l.iy, sectionDivider(rightTitle, l.rightW))
+	canvas.put(layout.rightX, layout.innerY, sectionDivider(rightTitle, layout.rightWidth))
 
 	// Left pane: newest entry at the top.
-	n := len(filtered)
-	if n == 0 {
-		if l.listH > 0 {
-			msg := "no captured AI traffic yet"
-			if len(m.aiRawEvents) > 0 {
-				msg = "no matching AI traffic"
+	count := len(filtered)
+	if count == 0 {
+		if layout.listHeight > 0 {
+			message := "no captured AI traffic yet"
+			if len(model.aiRawEvents) > 0 {
+				message = "no matching AI traffic"
 			}
-			g.put(l.leftX, l.listY, fitStyled(dimHint.Render(msg), l.leftW))
+			canvas.put(layout.leftX, layout.listY, fitStyled(dimHint.Render(message), layout.leftWidth))
 		}
 	} else {
-		scroll := clampInt(m.aiRawScroll, 0, max(0, n-l.listH))
-		for row := 0; row < l.listH; row++ {
+		scroll := clampInt(model.aiRawScroll, 0, max(0, count-layout.listHeight))
+		for row := 0; row < layout.listHeight; row++ {
 			displayIdx := scroll + row
-			if displayIdx >= n {
+			if displayIdx >= count {
 				break
 			}
-			storageIdx := n - 1 - displayIdx
-			line := m.renderAIRawRow(filtered[storageIdx], storageIdx == m.aiRawFocus, l.leftW)
-			g.put(l.leftX, l.listY+row, fitStyled(line, l.leftW))
+			storageIdx := count - 1 - displayIdx
+			line := model.renderAIRawRow(filtered[storageIdx], storageIdx == model.aiRawFocus, layout.leftWidth)
+			canvas.put(layout.leftX, layout.listY+row, fitStyled(line, layout.leftWidth))
 		}
 	}
 
 	// Right pane: scrollable raw payload for the selected entry.
 	if !has {
-		if l.detailH > 0 {
-			g.put(l.rightX, l.detailY, fitStyled(dimHint.Render("waiting for AI traffic…"), l.rightW))
+		if layout.detailHeight > 0 {
+			canvas.put(layout.rightX, layout.detailY, fitStyled(dimHint.Render("waiting for AI traffic…"), layout.rightWidth))
 		}
 		return
 	}
-	lines := wrapAIRawPayload(ev.Payload, l.rightW)
-	detailScroll := clampInt(m.aiRawDetailScroll, 0, max(0, len(lines)-l.detailH))
+	lines := wrapAIRawPayload(event.Payload, layout.rightWidth)
+	detailScroll := clampInt(model.aiRawDetailScroll, 0, max(0, len(lines)-layout.detailHeight))
 	textStyle := lipgloss.NewStyle().Foreground(cText)
-	for row := 0; row < l.detailH; row++ {
-		idx := detailScroll + row
-		if idx >= len(lines) {
+	for row := 0; row < layout.detailHeight; row++ {
+		index := detailScroll + row
+		if index >= len(lines) {
 			break
 		}
-		g.put(l.rightX, l.detailY+row, fitStyled(textStyle.Render(lines[idx]), l.rightW))
+		canvas.put(layout.rightX, layout.detailY+row, fitStyled(textStyle.Render(lines[index]), layout.rightWidth))
 	}
 }

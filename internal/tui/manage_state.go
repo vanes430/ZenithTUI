@@ -49,119 +49,119 @@ type manageActionResultMsg struct {
 
 // SetManageDataHandler registers the callback that loads the Users and Groups
 // columns for the Manage tab.
-func (m *Model) SetManageDataHandler(fn func() ([]ManageUserItem, []ManageGroupItem, error)) {
-	m.onManageData = fn
+func (model *Model) SetManageDataHandler(handler func() ([]ManageUserItem, []ManageGroupItem, error)) {
+	model.onManageData = handler
 }
 
 // SetToggleGroupHandler registers the callback that toggles a group's
 // unlocked state and returns the new state.
-func (m *Model) SetToggleGroupHandler(fn func(jid string) (bool, error)) {
-	m.onToggleGroup = fn
+func (model *Model) SetToggleGroupHandler(handler func(jid string) (bool, error)) {
+	model.onToggleGroup = handler
 }
 
 // startManageRefresh launches an async refresh of the Manage tab data.
-func (m *Model) startManageRefresh() tea.Cmd {
-	if m.onManageData == nil {
-		m.manageErr = "manage data handler not configured"
-		m.setManageStatus("✗ manage data handler not configured", true)
+func (model *Model) startManageRefresh() tea.Cmd {
+	if model.onManageData == nil {
+		model.manageErr = "manage data handler not configured"
+		model.setManageStatus("✗ manage data handler not configured", true)
 		return nil
 	}
-	m.manageLoading = true
-	m.manageErr = ""
-	fn := m.onManageData
+	model.manageLoading = true
+	model.manageErr = ""
+	handler := model.onManageData
 	return func() tea.Msg {
-		users, groups, err := fn()
+		users, groups, err := handler()
 		return manageDataMsg{users: users, groups: groups, err: err}
 	}
 }
 
 // setManageStatus updates the Manage tab's status pill.
-func (m *Model) setManageStatus(msg string, isErr bool) {
-	m.manageStatus = msg
-	m.manageStatusErr = isErr
+func (model *Model) setManageStatus(message string, isError bool) {
+	model.manageStatus = message
+	model.manageStatusErr = isError
 }
 
 // handleManageData applies a completed Manage refresh.
-func (m Model) handleManageData(msg manageDataMsg) (tea.Model, tea.Cmd) {
-	m.manageLoading = false
-	if msg.err != nil {
-		m.manageErr = msg.err.Error()
-		m.setManageStatus("✗ "+msg.err.Error(), true)
-		return m, nil
+func (model Model) handleManageData(message manageDataMsg) (tea.Model, tea.Cmd) {
+	model.manageLoading = false
+	if message.err != nil {
+		model.manageErr = message.err.Error()
+		model.setManageStatus("✗ "+message.err.Error(), true)
+		return model, nil
 	}
-	users := msg.users
-	sortManageUsers(users, msg.groups)
-	m.manageUsers = users
-	m.manageGroups = msg.groups
-	m.manageLoaded = true
-	m.manageErr = ""
-	m.clampManageState()
+	users := message.users
+	sortManageUsers(users, message.groups)
+	model.manageUsers = users
+	model.manageGroups = message.groups
+	model.manageLoaded = true
+	model.manageErr = ""
+	model.clampManageState()
 	// Routine loads stay quiet: only real actions or errors set a status.
-	if m.manageStatusErr {
-		m.setManageStatus("", false)
+	if model.manageStatusErr {
+		model.setManageStatus("", false)
 	}
-	return m, nil
+	return model, nil
 }
 
 // handleManageToggle applies a completed group lock toggle.
-func (m Model) handleManageToggle(msg manageToggleMsg) (tea.Model, tea.Cmd) {
-	if msg.err != nil {
-		m.setManageStatus("✗ toggle group: "+msg.err.Error(), true)
-		return m, nil
+func (model Model) handleManageToggle(message manageToggleMsg) (tea.Model, tea.Cmd) {
+	if message.err != nil {
+		model.setManageStatus("✗ toggle group: "+message.err.Error(), true)
+		return model, nil
 	}
-	for i := range m.manageGroups {
-		if m.manageGroups[i].JID != msg.jid {
+	for i := range model.manageGroups {
+		if model.manageGroups[i].JID != message.jid {
 			continue
 		}
-		m.manageGroups[i].Unlocked = msg.unlocked
-		name := sanitizeText(m.manageGroups[i].Name)
+		model.manageGroups[i].Unlocked = message.unlocked
+		name := sanitizeText(model.manageGroups[i].Name)
 		if name == "" {
-			name = sanitizeText(m.manageGroups[i].JID)
+			name = sanitizeText(model.manageGroups[i].JID)
 		}
-		if msg.unlocked {
-			m.setManageStatus("✓ Unlocked "+name, false)
+		if message.unlocked {
+			model.setManageStatus("✓ Unlocked "+name, false)
 		} else {
-			m.setManageStatus("✓ Locked "+name, false)
+			model.setManageStatus("✓ Locked "+name, false)
 		}
 		break
 	}
-	return m, nil
+	return model, nil
 }
 
 // handleManageAction applies a completed Compact/Delete and refreshes the lists.
-func (m Model) handleManageAction(msg manageActionResultMsg) (tea.Model, tea.Cmd) {
-	if msg.err != nil {
-		m.setManageStatus("✗ "+msg.action+" "+sanitizeText(msg.user)+": "+msg.err.Error(), true)
-		return m, nil
+func (model Model) handleManageAction(message manageActionResultMsg) (tea.Model, tea.Cmd) {
+	if message.err != nil {
+		model.setManageStatus("✗ "+message.action+" "+sanitizeText(message.user)+": "+message.err.Error(), true)
+		return model, nil
 	}
-	m.setManageStatus("✓ "+msg.out, false)
-	return m, m.startManageRefresh()
+	model.setManageStatus("✓ "+message.out, false)
+	return model, model.startManageRefresh()
 }
 
 // manageSearchQuery returns the normalized active Manage filter query.
-func (m Model) manageSearchQuery() string {
-	return strings.ToLower(strings.TrimSpace(m.manageSearch))
+func (model Model) manageSearchQuery() string {
+	return strings.ToLower(strings.TrimSpace(model.manageSearch))
 }
 
 // filteredManageUsers returns the Users rows matching the active search,
 // checking UserID, the stored PushName, and the resolved group label
 // ("@<group name>" or "#<last4>").
-func (m Model) filteredManageUsers() []ManageUserItem {
-	q := m.manageSearchQuery()
-	if q == "" {
-		return m.manageUsers
+func (model Model) filteredManageUsers() []ManageUserItem {
+	query := model.manageSearchQuery()
+	if query == "" {
+		return model.manageUsers
 	}
 	var out []ManageUserItem
-	for _, u := range m.manageUsers {
-		if strings.Contains(strings.ToLower(u.UserID), q) || strings.Contains(strings.ToLower(u.Name), q) {
-			out = append(out, u)
+	for _, user := range model.manageUsers {
+		if strings.Contains(strings.ToLower(user.UserID), query) || strings.Contains(strings.ToLower(user.Name), query) {
+			out = append(out, user)
 			continue
 		}
-		raw := sanitizeText(u.UserID)
-		if idx := strings.LastIndex(raw, "__"); idx >= 0 {
-			label := m.manageGroupLabelForKey(raw[:idx])
-			if strings.Contains(strings.ToLower(label), q) {
-				out = append(out, u)
+		raw := sanitizeText(user.UserID)
+		if index := strings.LastIndex(raw, "__"); index >= 0 {
+			label := model.manageGroupLabelForKey(raw[:index])
+			if strings.Contains(strings.ToLower(label), query) {
+				out = append(out, user)
 			}
 		}
 	}
@@ -170,84 +170,84 @@ func (m Model) filteredManageUsers() []ManageUserItem {
 
 // filteredManageGroups returns the Groups rows matching the active search,
 // checking Name and JID case-insensitively.
-func (m Model) filteredManageGroups() []ManageGroupItem {
-	q := m.manageSearchQuery()
-	if q == "" {
-		return m.manageGroups
+func (model Model) filteredManageGroups() []ManageGroupItem {
+	query := model.manageSearchQuery()
+	if query == "" {
+		return model.manageGroups
 	}
 	var out []ManageGroupItem
-	for _, g := range m.manageGroups {
-		if strings.Contains(strings.ToLower(g.Name), q) ||
-			strings.Contains(strings.ToLower(g.JID), q) {
-			out = append(out, g)
+	for _, group := range model.manageGroups {
+		if strings.Contains(strings.ToLower(group.Name), query) ||
+			strings.Contains(strings.ToLower(group.JID), query) {
+			out = append(out, group)
 		}
 	}
 	return out
 }
 
 // resetManageSelection clears focus and scroll offsets when the filter changes.
-func (m *Model) resetManageSelection() {
-	m.manageUserFocus = 0
-	m.manageGroupFocus = 0
-	m.manageUserScroll = 0
-	m.manageGroupScroll = 0
+func (model *Model) resetManageSelection() {
+	model.manageUserFocus = 0
+	model.manageGroupFocus = 0
+	model.manageUserScroll = 0
+	model.manageGroupScroll = 0
 }
 
 // clampManageState keeps selections and scroll offsets within bounds.
-func (m *Model) clampManageState() {
-	l := m.manageLayout()
-	listH := 0
-	if l.ok {
-		listH = l.listH
+func (model *Model) clampManageState() {
+	layout := model.manageLayout()
+	listHeight := 0
+	if layout.ok {
+		listHeight = layout.listHeight
 	}
-	nu, ng := len(m.filteredManageUsers()), len(m.filteredManageGroups())
-	if nu == 0 {
-		m.manageUserFocus = 0
+	userCount, groupCount := len(model.filteredManageUsers()), len(model.filteredManageGroups())
+	if userCount == 0 {
+		model.manageUserFocus = 0
 	} else {
-		m.manageUserFocus = clampInt(m.manageUserFocus, 0, nu-1)
+		model.manageUserFocus = clampInt(model.manageUserFocus, 0, userCount-1)
 	}
-	if ng == 0 {
-		m.manageGroupFocus = 0
+	if groupCount == 0 {
+		model.manageGroupFocus = 0
 	} else {
-		m.manageGroupFocus = clampInt(m.manageGroupFocus, 0, ng-1)
+		model.manageGroupFocus = clampInt(model.manageGroupFocus, 0, groupCount-1)
 	}
-	m.manageUserScroll = clampInt(m.manageUserScroll, 0, max(0, nu-listH))
-	m.manageGroupScroll = clampInt(m.manageGroupScroll, 0, max(0, ng-listH))
+	model.manageUserScroll = clampInt(model.manageUserScroll, 0, max(0, userCount-listHeight))
+	model.manageGroupScroll = clampInt(model.manageGroupScroll, 0, max(0, groupCount-listHeight))
 }
 
 // selectedManageUser returns the highlighted filtered user row, if any.
-func (m Model) selectedManageUser() (ManageUserItem, bool) {
-	users := m.filteredManageUsers()
-	if m.manageUserFocus < 0 || m.manageUserFocus >= len(users) {
+func (model Model) selectedManageUser() (ManageUserItem, bool) {
+	users := model.filteredManageUsers()
+	if model.manageUserFocus < 0 || model.manageUserFocus >= len(users) {
 		return ManageUserItem{}, false
 	}
-	return users[m.manageUserFocus], true
+	return users[model.manageUserFocus], true
 }
 
 // selectedManageGroup returns the highlighted filtered group row, if any.
-func (m Model) selectedManageGroup() (ManageGroupItem, bool) {
-	groups := m.filteredManageGroups()
-	if m.manageGroupFocus < 0 || m.manageGroupFocus >= len(groups) {
+func (model Model) selectedManageGroup() (ManageGroupItem, bool) {
+	groups := model.filteredManageGroups()
+	if model.manageGroupFocus < 0 || model.manageGroupFocus >= len(groups) {
 		return ManageGroupItem{}, false
 	}
-	return groups[m.manageGroupFocus], true
+	return groups[model.manageGroupFocus], true
 }
 
 // manageLastFour returns the last 4 characters of s before any '@'.
-func manageLastFour(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.Index(s, "@"); i >= 0 {
-		s = s[:i]
+func manageLastFour(value string) string {
+	value = strings.TrimSpace(value)
+	if i := strings.Index(value, "@"); i >= 0 {
+		value = value[:i]
 	}
-	if len(s) > 4 {
-		return s[len(s)-4:]
+	if len(value) > 4 {
+		return value[len(value)-4:]
 	}
-	return s
+	return value
 }
 
 // manageGroupLabelForKey resolves a composite user key's group prefix to
 // "@<group name>" from m.manageGroups, or "#<last4>" as a fallback.
-func (m Model) manageGroupLabelForKey(groupKey string) string {
+func (model Model) manageGroupLabelForKey(groupKey string) string {
 	groupKey = strings.TrimSpace(groupKey)
 	if groupKey == "" {
 		return ""
@@ -256,13 +256,13 @@ func (m Model) manageGroupLabelForKey(groupKey string) string {
 	if i := strings.Index(keyID, "@"); i >= 0 {
 		keyID = keyID[:i]
 	}
-	for _, g := range m.manageGroups {
-		jidID := g.JID
+	for _, group := range model.manageGroups {
+		jidID := group.JID
 		if i := strings.Index(jidID, "@"); i >= 0 {
 			jidID = jidID[:i]
 		}
-		if g.JID == groupKey || jidID == keyID {
-			if name := sanitizeText(g.Name); name != "" {
+		if group.JID == groupKey || jidID == keyID {
+			if name := sanitizeText(group.Name); name != "" {
 				return "@" + name
 			}
 			break

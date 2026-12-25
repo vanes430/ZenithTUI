@@ -46,29 +46,29 @@ func NewHotPrompt(path, fallback string) *HotPrompt {
 
 // Get returns the current prompt text. It stats the backing file and reloads
 // it only when the modification time changed (or the file has not loaded yet).
-func (h *HotPrompt) Get() string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (hotPrompt *HotPrompt) Get() string {
+	hotPrompt.mu.Lock()
+	defer hotPrompt.mu.Unlock()
 
-	info, err := os.Stat(h.path)
+	info, err := os.Stat(hotPrompt.path)
 	if err != nil {
-		if h.loaded {
-			return h.cached
+		if hotPrompt.loaded {
+			return hotPrompt.cached
 		}
-		return h.fallback
+		return hotPrompt.fallback
 	}
-	if h.loaded && info.ModTime().Equal(h.modTime) {
-		return h.cached
+	if hotPrompt.loaded && info.ModTime().Equal(hotPrompt.modTime) {
+		return hotPrompt.cached
 	}
-	text, err := LoadSystem(h.path)
+	text, err := LoadSystem(hotPrompt.path)
 	if err != nil {
-		if h.loaded {
-			return h.cached
+		if hotPrompt.loaded {
+			return hotPrompt.cached
 		}
-		return h.fallback
+		return hotPrompt.fallback
 	}
-	h.cached = text
-	h.modTime = info.ModTime()
-	h.loaded = true
-	return h.cached
+	hotPrompt.cached = text
+	hotPrompt.modTime = info.ModTime()
+	hotPrompt.loaded = true
+	return hotPrompt.cached
 }

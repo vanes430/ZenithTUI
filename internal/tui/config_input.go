@@ -9,223 +9,223 @@ import (
 
 // handleConfigKey handles key presses while the Config tab is active. Typing
 // edits the focused field and never reaches the Dashboard console input.
-func (m Model) handleConfigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if isCopyKey(msg) {
-		return m.copyConfigField()
+func (model Model) handleConfigKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if isCopyKey(message) {
+		return model.copyConfigField()
 	}
-	if msg.Keystroke() == "ctrl+r" ||
-		(msg.Mod&tea.ModCtrl != 0 && (msg.Code == 'r' || msg.Code == 'R' || msg.Text == "r" || msg.Text == "R")) {
-		m.configRevealSecret = !m.configRevealSecret
-		return m, nil
+	if message.Keystroke() == "ctrl+r" ||
+		(message.Mod&tea.ModCtrl != 0 && (message.Code == 'r' || message.Code == 'R' || message.Text == "r" || message.Text == "R")) {
+		model.configRevealSecret = !model.configRevealSecret
+		return model, nil
 	}
-	focusedValid := m.configFocus >= 0 && m.configFocus < len(m.configFields)
+	focusedValid := model.configFocus >= 0 && model.configFocus < len(model.configFields)
 	if focusedValid {
-		f := &m.configFields[m.configFocus]
-		if f.isBool {
-			switch msg.String() {
+		field := &model.configFields[model.configFocus]
+		if field.isBool {
+			switch message.String() {
 			case "space", "left", "right", "enter":
-				f.value = toggleConfigBoolValue(f.value)
-				m.configDirty = true
-				return m, nil
+				field.value = toggleConfigBoolValue(field.value)
+				model.configDirty = true
+				return model, nil
 			}
-			if msg.Text == " " {
-				f.value = toggleConfigBoolValue(f.value)
-				m.configDirty = true
-				return m, nil
+			if message.Text == " " {
+				field.value = toggleConfigBoolValue(field.value)
+				model.configDirty = true
+				return model, nil
 			}
-		} else if isConfigReasoningEffortKey(f.key) {
-			switch msg.String() {
+		} else if isConfigReasoningEffortKey(field.key) {
+			switch message.String() {
 			case "left":
-				f.value = cycleConfigReasoningEffortValue(f.value, -1)
-				m.configDirty = true
-				return m, nil
+				field.value = cycleConfigReasoningEffortValue(field.value, -1)
+				model.configDirty = true
+				return model, nil
 			case "right":
-				f.value = cycleConfigReasoningEffortValue(f.value, 1)
-				m.configDirty = true
-				return m, nil
+				field.value = cycleConfigReasoningEffortValue(field.value, 1)
+				model.configDirty = true
+				return model, nil
 			}
 		}
 	}
-	switch msg.String() {
+	switch message.String() {
 	case "ctrl+s":
-		return m, m.startConfigSave(false)
+		return model, model.startConfigSave(false)
 	case "up", "shift+tab":
-		m.moveConfigFocus(-1)
-		return m, nil
+		model.moveConfigFocus(-1)
+		return model, nil
 	case "down", "tab":
-		m.moveConfigFocus(1)
-		return m, nil
+		model.moveConfigFocus(1)
+		return model, nil
 	case "pgup":
-		m.configScroll = clampInt(m.configScroll-m.configPageStep(), 0, m.configScrollLimit())
-		return m, nil
+		model.configScroll = clampInt(model.configScroll-model.configPageStep(), 0, model.configScrollLimit())
+		return model, nil
 	case "pgdown":
-		m.configScroll = clampInt(m.configScroll+m.configPageStep(), 0, m.configScrollLimit())
-		return m, nil
+		model.configScroll = clampInt(model.configScroll+model.configPageStep(), 0, model.configScrollLimit())
+		return model, nil
 	case "ctrl+u":
 		if focusedValid {
-			f := &m.configFields[m.configFocus]
-			if !f.isBool && !isConfigReasoningEffortKey(f.key) && f.value != "" {
-				f.value = ""
-				m.configDirty = true
+			field := &model.configFields[model.configFocus]
+			if !field.isBool && !isConfigReasoningEffortKey(field.key) && field.value != "" {
+				field.value = ""
+				model.configDirty = true
 			}
 		}
-		return m, nil
+		return model, nil
 	case "backspace":
 		if focusedValid {
-			f := &m.configFields[m.configFocus]
-			if !f.isBool && !isConfigReasoningEffortKey(f.key) && f.value != "" {
-				r := []rune(f.value)
-				f.value = string(r[:len(r)-1])
-				m.configDirty = true
+			field := &model.configFields[model.configFocus]
+			if !field.isBool && !isConfigReasoningEffortKey(field.key) && field.value != "" {
+				runes := []rune(field.value)
+				field.value = string(runes[:len(runes)-1])
+				model.configDirty = true
 			}
 		}
-		return m, nil
+		return model, nil
 	}
-	if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && msg.Text != "" && focusedValid {
-		f := &m.configFields[m.configFocus]
-		if f.isBool || isConfigReasoningEffortKey(f.key) {
-			return m, nil
+	if message.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && message.Text != "" && focusedValid {
+		field := &model.configFields[model.configFocus]
+		if field.isBool || isConfigReasoningEffortKey(field.key) {
+			return model, nil
 		}
-		var b strings.Builder
-		for _, r := range msg.Text {
-			if !unicode.IsControl(r) {
-				b.WriteRune(r)
+		var builder strings.Builder
+		for _, char := range message.Text {
+			if !unicode.IsControl(char) {
+				builder.WriteRune(char)
 			}
 		}
-		if b.Len() > 0 {
-			f.value += b.String()
-			m.configDirty = true
+		if builder.Len() > 0 {
+			field.value += builder.String()
+			model.configDirty = true
 		}
 	}
-	return m, nil
+	return model, nil
 }
 
 // handleConfigPaste inserts pasted text (flattened to one line) at the end
 // of the focused field, where the Config cursor always sits, and marks the
 // form dirty.
-func (m Model) handleConfigPaste(content string) (tea.Model, tea.Cmd) {
-	if m.configFocus < 0 || m.configFocus >= len(m.configFields) {
-		return m, nil
+func (model Model) handleConfigPaste(content string) (tea.Model, tea.Cmd) {
+	if model.configFocus < 0 || model.configFocus >= len(model.configFields) {
+		return model, nil
 	}
-	if f := m.configFields[m.configFocus]; f.isBool || isConfigReasoningEffortKey(f.key) {
-		return m, nil
+	if field := model.configFields[model.configFocus]; field.isBool || isConfigReasoningEffortKey(field.key) {
+		return model, nil
 	}
 	flat := flattenPaste(content)
 	if flat == "" {
-		return m, nil
+		return model, nil
 	}
-	m.configFields[m.configFocus].value += flat
-	m.configDirty = true
-	return m, nil
+	model.configFields[model.configFocus].value += flat
+	model.configDirty = true
+	return model, nil
 }
 
 // copyConfigField copies the focused field's value to the clipboard.
-func (m Model) copyConfigField() (tea.Model, tea.Cmd) {
-	if m.configFocus < 0 || m.configFocus >= len(m.configFields) {
-		return m, nil
+func (model Model) copyConfigField() (tea.Model, tea.Cmd) {
+	if model.configFocus < 0 || model.configFocus >= len(model.configFields) {
+		return model, nil
 	}
-	m.configStatus = "✓ Copied field value"
-	m.configStatusErr = false
-	return m, tea.SetClipboard(m.configFields[m.configFocus].value)
+	model.configStatus = "✓ Copied field value"
+	model.configStatusErr = false
+	return model, tea.SetClipboard(model.configFields[model.configFocus].value)
 }
 
 // handleConfigRightClick copies the focused field's value when right-clicking
 // inside the Config panel (mirrors the Logs right-click copy).
-func (m Model) handleConfigRightClick(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
-	if msg.Button != tea.MouseRight {
-		return m, nil
+func (model Model) handleConfigRightClick(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if message.Button != tea.MouseRight {
+		return model, nil
 	}
-	x, y, w, h := m.configPanelBounds()
-	if msg.X < x || msg.X >= x+w || msg.Y < y || msg.Y >= y+h {
-		return m, nil
+	x, y, width, height := model.configPanelBounds()
+	if message.X < x || message.X >= x+width || message.Y < y || message.Y >= y+height {
+		return model, nil
 	}
-	return m.copyConfigField()
+	return model.copyConfigField()
 }
 
 // handleConfigMouse handles left-click releases on the Config tab: the
 // Save/Reload/Save & Restart pills and the editable field rows.
-func (m Model) handleConfigMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
-	for _, p := range m.configPills() {
-		if msg.Y == p.hit.y && msg.X >= p.hit.x && msg.X < p.hit.x+p.hit.w {
-			switch p.action {
+func (model Model) handleConfigMouse(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	for _, pill := range model.configPills() {
+		if message.Y == pill.hit.y && message.X >= pill.hit.x && message.X < pill.hit.x+pill.hit.width {
+			switch pill.action {
 			case "reload":
-				if m.guardDiscardUnsaved("reload") {
-					return m, m.startConfigLoad()
+				if model.guardDiscardUnsaved("reload") {
+					return model, model.startConfigLoad()
 				}
 			case "save":
-				return m, m.startConfigSave(false)
+				return model, model.startConfigSave(false)
 			case "restart":
-				return m, m.startConfigSave(true)
+				return model, model.startConfigSave(true)
 			}
-			return m, nil
+			return model, nil
 		}
 	}
-	px, py, pw, ph := m.configPanelBounds()
-	ix, iy, iw, ih := px+1, py+1, pw-2, ph-2
-	if iw > 0 && ih > 0 && msg.X >= ix && msg.X < ix+iw && msg.Y >= iy && msg.Y < iy+ih {
-		row := m.configScroll + (msg.Y - iy)
-		for _, r := range configRows {
-			if r.idx == row && r.kind == configRowField && r.fieldIdx >= 0 && r.fieldIdx < len(m.configFields) {
-				if m.configFocus != r.fieldIdx {
-					m.configRevealSecret = false
+	panelX, panelY, panelWidth, panelHeight := model.configPanelBounds()
+	innerX, innerY, innerWidth, innerHeight := panelX+1, panelY+1, panelWidth-2, panelHeight-2
+	if innerWidth > 0 && innerHeight > 0 && message.X >= innerX && message.X < innerX+innerWidth && message.Y >= innerY && message.Y < innerY+innerHeight {
+		row := model.configScroll + (message.Y - innerY)
+		for _, configRow := range configRows {
+			if configRow.index == row && configRow.kind == configRowField && configRow.fieldIdx >= 0 && configRow.fieldIdx < len(model.configFields) {
+				if model.configFocus != configRow.fieldIdx {
+					model.configRevealSecret = false
 				}
-				m.configFocus = r.fieldIdx
-				m.ensureConfigFocusVisible()
+				model.configFocus = configRow.fieldIdx
+				model.ensureConfigFocusVisible()
 				break
 			}
 		}
 	}
-	return m, nil
+	return model, nil
 }
 
 // handleConfigWheel scrolls the Config form with the mouse wheel.
-func (m Model) handleConfigWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if msg.Y < tabHeight {
-		return m, nil
+func (model Model) handleConfigWheel(message tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	if message.Y < tabHeight {
+		return model, nil
 	}
-	switch msg.Button {
+	switch message.Button {
 	case tea.MouseWheelUp:
-		m.configScroll = clampInt(m.configScroll-3, 0, m.configScrollLimit())
+		model.configScroll = clampInt(model.configScroll-3, 0, model.configScrollLimit())
 	case tea.MouseWheelDown:
-		m.configScroll = clampInt(m.configScroll+3, 0, m.configScrollLimit())
+		model.configScroll = clampInt(model.configScroll+3, 0, model.configScrollLimit())
 	}
-	return m, nil
+	return model, nil
 }
 
 // moveConfigFocus moves field focus by delta, wrapping at the ends, and
 // scrolls the form so the focused row stays visible.
-func (m *Model) moveConfigFocus(delta int) {
-	n := len(m.configFields)
-	if n == 0 {
+func (model *Model) moveConfigFocus(delta int) {
+	count := len(model.configFields)
+	if count == 0 {
 		return
 	}
-	next := (m.configFocus + delta + n) % n
-	if next != m.configFocus {
-		m.configRevealSecret = false
+	next := (model.configFocus + delta + count) % count
+	if next != model.configFocus {
+		model.configRevealSecret = false
 	}
-	m.configFocus = next
-	m.ensureConfigFocusVisible()
+	model.configFocus = next
+	model.ensureConfigFocusVisible()
 }
 
 // ensureConfigFocusVisible adjusts configScroll so the focused field row is
 // inside the visible Config content area.
-func (m *Model) ensureConfigFocusVisible() {
-	_, ih := m.configInnerSize()
-	if ih <= 0 {
+func (model *Model) ensureConfigFocusVisible() {
+	_, innerHeight := model.configInnerSize()
+	if innerHeight <= 0 {
 		return
 	}
 	row := 0
-	for _, r := range configRows {
-		if r.kind == configRowField && r.fieldIdx == m.configFocus {
-			row = r.idx
+	for _, configRow := range configRows {
+		if configRow.kind == configRowField && configRow.fieldIdx == model.configFocus {
+			row = configRow.index
 			break
 		}
 	}
-	if row < m.configScroll {
-		m.configScroll = row
+	if row < model.configScroll {
+		model.configScroll = row
 	}
-	if row >= m.configScroll+ih {
-		m.configScroll = row - ih + 1
+	if row >= model.configScroll+innerHeight {
+		model.configScroll = row - innerHeight + 1
 	}
-	m.configScroll = clampInt(m.configScroll, 0, max(0, len(configRows)-ih))
+	model.configScroll = clampInt(model.configScroll, 0, max(0, len(configRows)-innerHeight))
 }

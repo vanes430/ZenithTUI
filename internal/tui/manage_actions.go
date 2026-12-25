@@ -5,61 +5,61 @@ import (
 )
 
 // activateManageButton runs one Manage tab capsule button.
-func (m Model) activateManageButton(action string) (tea.Model, tea.Cmd) {
+func (model Model) activateManageButton(action string) (tea.Model, tea.Cmd) {
 	switch action {
 	case "refresh":
-		return m, m.startManageRefresh()
+		return model, model.startManageRefresh()
 	case "compact":
-		user, ok := m.selectedManageUser()
+		user, ok := model.selectedManageUser()
 		if !ok {
-			m.setManageStatus("✗ no user selected", true)
-			return m, nil
+			model.setManageStatus("✗ no user selected", true)
+			return model, nil
 		}
-		if m.onCompact == nil {
-			m.setManageStatus("✗ compact handler not configured", true)
-			return m, nil
+		if model.onCompact == nil {
+			model.setManageStatus("✗ compact handler not configured", true)
+			return model, nil
 		}
-		fn := m.onCompact
+		handler := model.onCompact
 		id := user.UserID
-		m.setManageStatus("… compacting "+sanitizeText(id), false)
-		return m, func() tea.Msg {
-			out, err := fn(id)
+		model.setManageStatus("… compacting "+sanitizeText(id), false)
+		return model, func() tea.Msg {
+			out, err := handler(id)
 			return manageActionResultMsg{action: "compact", user: id, out: out, err: err}
 		}
 	case "delete":
-		user, ok := m.selectedManageUser()
+		user, ok := model.selectedManageUser()
 		if !ok {
-			m.setManageStatus("✗ no user selected", true)
-			return m, nil
+			model.setManageStatus("✗ no user selected", true)
+			return model, nil
 		}
-		if m.onReset == nil {
-			m.setManageStatus("✗ delete handler not configured", true)
-			return m, nil
+		if model.onReset == nil {
+			model.setManageStatus("✗ delete handler not configured", true)
+			return model, nil
 		}
-		fn := m.onReset
+		handler := model.onReset
 		id := user.UserID
-		m.setManageStatus("… deleting "+sanitizeText(id), false)
-		return m, func() tea.Msg {
-			out, err := fn(id)
+		model.setManageStatus("… deleting "+sanitizeText(id), false)
+		return model, func() tea.Msg {
+			out, err := handler(id)
 			return manageActionResultMsg{action: "delete", user: id, out: out, err: err}
 		}
 	case "toggle":
-		group, ok := m.selectedManageGroup()
+		group, ok := model.selectedManageGroup()
 		if !ok {
-			m.setManageStatus("✗ no group selected", true)
-			return m, nil
+			model.setManageStatus("✗ no group selected", true)
+			return model, nil
 		}
-		if m.onToggleGroup == nil {
-			m.setManageStatus("✗ toggle handler not configured", true)
-			return m, nil
+		if model.onToggleGroup == nil {
+			model.setManageStatus("✗ toggle handler not configured", true)
+			return model, nil
 		}
-		fn := m.onToggleGroup
+		handler := model.onToggleGroup
 		jid := group.JID
-		m.setManageStatus("… updating group", false)
-		return m, func() tea.Msg {
-			unlocked, err := fn(jid)
+		model.setManageStatus("… updating group", false)
+		return model, func() tea.Msg {
+			unlocked, err := handler(jid)
 			return manageToggleMsg{jid: jid, unlocked: unlocked, err: err}
 		}
 	}
-	return m, nil
+	return model, nil
 }

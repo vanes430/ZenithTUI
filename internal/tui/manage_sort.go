@@ -21,18 +21,18 @@ func sortManageUsers(users []ManageUserItem, groups []ManageGroupItem) {
 		group string
 	}
 	ann := make([]annotated, len(users))
-	for i, u := range users {
-		raw := sanitizeText(u.UserID)
+	for i, user := range users {
+		raw := sanitizeText(user.UserID)
 		gid := ""
-		if idx := strings.LastIndex(raw, "__"); idx >= 0 {
-			gid = raw[:idx]
+		if index := strings.LastIndex(raw, "__"); index >= 0 {
+			gid = raw[:index]
 		}
-		ann[i] = annotated{user: u, group: gid}
+		ann[i] = annotated{user: user, group: gid}
 		if gid != "" {
-			st := groupStats[gid]
-			st.count++
-			st.msgs += u.Messages
-			groupStats[gid] = st
+			groupStat := groupStats[gid]
+			groupStat.count++
+			groupStat.msgs += user.Messages
+			groupStats[gid] = groupStat
 		}
 	}
 	groupName := func(gid string) string {
@@ -40,40 +40,40 @@ func sortManageUsers(users []ManageUserItem, groups []ManageGroupItem) {
 		if i := strings.Index(keyID, "@"); i >= 0 {
 			keyID = keyID[:i]
 		}
-		for _, g := range groups {
-			jidID := g.JID
+		for _, group := range groups {
+			jidID := group.JID
 			if i := strings.Index(jidID, "@"); i >= 0 {
 				jidID = jidID[:i]
 			}
-			if g.JID == gid || jidID == keyID {
-				return strings.ToLower(sanitizeText(g.Name))
+			if group.JID == gid || jidID == keyID {
+				return strings.ToLower(sanitizeText(group.Name))
 			}
 		}
 		return ""
 	}
 	sort.SliceStable(ann, func(i, j int) bool {
-		a, b := ann[i], ann[j]
-		if (a.group == "") != (b.group == "") {
-			return a.group == ""
+		first, second := ann[i], ann[j]
+		if (first.group == "") != (second.group == "") {
+			return first.group == ""
 		}
-		if a.group != "" && b.group != "" && a.group != b.group {
-			sa, sb := groupStats[a.group], groupStats[b.group]
-			if sa.count != sb.count {
-				return sa.count > sb.count
+		if first.group != "" && second.group != "" && first.group != second.group {
+			firstStat, secondStat := groupStats[first.group], groupStats[second.group]
+			if firstStat.count != secondStat.count {
+				return firstStat.count > secondStat.count
 			}
-			if sa.msgs != sb.msgs {
-				return sa.msgs > sb.msgs
+			if firstStat.msgs != secondStat.msgs {
+				return firstStat.msgs > secondStat.msgs
 			}
-			na, nb := groupName(a.group), groupName(b.group)
-			if na != nb {
-				return na < nb
+			firstName, secondName := groupName(first.group), groupName(second.group)
+			if firstName != secondName {
+				return firstName < secondName
 			}
-			return a.group < b.group
+			return first.group < second.group
 		}
-		if a.user.Messages != b.user.Messages {
-			return a.user.Messages > b.user.Messages
+		if first.user.Messages != second.user.Messages {
+			return first.user.Messages > second.user.Messages
 		}
-		return a.user.UserID < b.user.UserID
+		return first.user.UserID < second.user.UserID
 	})
 	for i := range ann {
 		users[i] = ann[i].user

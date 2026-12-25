@@ -10,17 +10,17 @@ import (
 	"github.com/gurkankaymak/hocon"
 )
 
-// Save validates c, formats a clean HOCON file with all sections, and
+// Save validates configuration, formats a clean HOCON file with all sections, and
 // writes it atomically to path (temp file in the same directory, fsync, then
 // rename).
-func Save(path string, c *Config) error {
-	if c == nil {
+func Save(path string, configuration *Config) error {
+	if configuration == nil {
 		return fmt.Errorf("config: nil config")
 	}
-	if err := c.validateConfig(); err != nil {
+	if err := configuration.validateConfig(); err != nil {
 		return err
 	}
-	data := formatHOCONConfig(c)
+	data := formatHOCONConfig(configuration)
 
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
@@ -51,67 +51,67 @@ func Save(path string, c *Config) error {
 	return nil
 }
 
-// formatHOCONConfig renders c as clean, sectioned HOCON.
-func formatHOCONConfig(c *Config) string {
+// formatHOCONConfig renders configuration as clean, sectioned HOCON.
+func formatHOCONConfig(configuration *Config) string {
 	var b strings.Builder
 	b.WriteString("openai {\n")
-	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(c.OpenAI.APIKey))
-	fmt.Fprintf(&b, "  base_url = %s\n", strconv.Quote(c.OpenAI.BaseURL))
-	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(c.OpenAI.Model))
-	fmt.Fprintf(&b, "  max_tokens = %d\n", c.OpenAI.MaxTokens)
-	fmt.Fprintf(&b, "  prompt_cache_key_prefix = %s\n", strconv.Quote(c.OpenAI.PromptCacheKeyPrefix))
-	fmt.Fprintf(&b, "  reasoning_effort = %s\n", strconv.Quote(c.OpenAI.ReasoningEffort))
+	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(configuration.OpenAI.APIKey))
+	fmt.Fprintf(&b, "  base_url = %s\n", strconv.Quote(configuration.OpenAI.BaseURL))
+	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(configuration.OpenAI.Model))
+	fmt.Fprintf(&b, "  max_tokens = %d\n", configuration.OpenAI.MaxTokens)
+	fmt.Fprintf(&b, "  prompt_cache_key_prefix = %s\n", strconv.Quote(configuration.OpenAI.PromptCacheKeyPrefix))
+	fmt.Fprintf(&b, "  reasoning_effort = %s\n", strconv.Quote(configuration.OpenAI.ReasoningEffort))
 	b.WriteString("}\n\n")
 
 	b.WriteString("command_code {\n")
-	fmt.Fprintf(&b, "  enabled = %t\n", c.CommandCode.Enabled)
-	fmt.Fprintf(&b, "  base_url = %s\n", strconv.Quote(c.CommandCode.BaseURL))
-	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(c.CommandCode.APIKey))
-	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(c.CommandCode.Model))
-	fmt.Fprintf(&b, "  model_peak_time = %s\n", strconv.Quote(c.CommandCode.ModelPeakTime))
-	fmt.Fprintf(&b, "  model_off_peak = %s\n", strconv.Quote(c.CommandCode.ModelOffPeak))
-	fmt.Fprintf(&b, "  reasoning_effort = %s\n", strconv.Quote(c.CommandCode.ReasoningEffort))
+	fmt.Fprintf(&b, "  enabled = %t\n", configuration.CommandCode.Enabled)
+	fmt.Fprintf(&b, "  base_url = %s\n", strconv.Quote(configuration.CommandCode.BaseURL))
+	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(configuration.CommandCode.APIKey))
+	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(configuration.CommandCode.Model))
+	fmt.Fprintf(&b, "  model_peak_time = %s\n", strconv.Quote(configuration.CommandCode.ModelPeakTime))
+	fmt.Fprintf(&b, "  model_off_peak = %s\n", strconv.Quote(configuration.CommandCode.ModelOffPeak))
+	fmt.Fprintf(&b, "  reasoning_effort = %s\n", strconv.Quote(configuration.CommandCode.ReasoningEffort))
 	b.WriteString("}\n\n")
 
 	b.WriteString("whatsapp {\n")
-	fmt.Fprintf(&b, "  db_path = %s\n", strconv.Quote(c.WhatsApp.DBPath))
-	fmt.Fprintf(&b, "  debounce_ms = %d\n", c.WhatsApp.DebounceMS)
-	fmt.Fprintf(&b, "  qr_size = %s\n", strconv.Quote(c.WhatsApp.QRSize))
+	fmt.Fprintf(&b, "  db_path = %s\n", strconv.Quote(configuration.WhatsApp.DBPath))
+	fmt.Fprintf(&b, "  debounce_ms = %d\n", configuration.WhatsApp.DebounceMS)
+	fmt.Fprintf(&b, "  qr_size = %s\n", strconv.Quote(configuration.WhatsApp.QRSize))
 	b.WriteString("}\n\n")
 
 	b.WriteString("history {\n")
-	fmt.Fprintf(&b, "  dir = %s\n", strconv.Quote(c.History.Dir))
-	fmt.Fprintf(&b, "  max_messages = %d\n", c.History.MaxMessages)
-	fmt.Fprintf(&b, "  compact_threshold_tokens = %d\n", c.History.CompactThresholdTokens)
-	fmt.Fprintf(&b, "  compact_keep_tokens = %d\n", c.History.CompactKeepTokens)
+	fmt.Fprintf(&b, "  dir = %s\n", strconv.Quote(configuration.History.Dir))
+	fmt.Fprintf(&b, "  max_messages = %d\n", configuration.History.MaxMessages)
+	fmt.Fprintf(&b, "  compact_threshold_tokens = %d\n", configuration.History.CompactThresholdTokens)
+	fmt.Fprintf(&b, "  compact_keep_tokens = %d\n", configuration.History.CompactKeepTokens)
 	b.WriteString("}\n\n")
 
 	b.WriteString("prompt {\n")
-	fmt.Fprintf(&b, "  system_file = %s\n", strconv.Quote(c.Prompt.SystemFile))
+	fmt.Fprintf(&b, "  system_file = %s\n", strconv.Quote(configuration.Prompt.SystemFile))
 	b.WriteString("}\n\n")
 
 	b.WriteString("tui {\n")
-	fmt.Fprintf(&b, "  max_logs = %d\n", c.TUI.MaxLogs)
+	fmt.Fprintf(&b, "  max_logs = %d\n", configuration.TUI.MaxLogs)
 	b.WriteString("}\n\n")
 
 	b.WriteString("search {\n")
-	fmt.Fprintf(&b, "  url = %s\n", strconv.Quote(c.Search.URL))
-	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(c.Search.APIKey))
-	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(c.Search.Model))
+	fmt.Fprintf(&b, "  url = %s\n", strconv.Quote(configuration.Search.URL))
+	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(configuration.Search.APIKey))
+	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(configuration.Search.Model))
 	b.WriteString("}\n\n")
 
 	b.WriteString("tinyfish {\n")
-	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(c.Tinyfish.APIKey))
+	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(configuration.Tinyfish.APIKey))
 	b.WriteString("}\n\n")
 
 	b.WriteString("media {\n")
-	fmt.Fprintf(&b, "  base_url = %s\n", strconv.Quote(c.Media.BaseURL))
-	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(c.Media.APIKey))
-	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(c.Media.Model))
+	fmt.Fprintf(&b, "  base_url = %s\n", strconv.Quote(configuration.Media.BaseURL))
+	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(configuration.Media.APIKey))
+	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(configuration.Media.Model))
 	b.WriteString("}\n\n")
 
 	b.WriteString("sandbox {\n")
-	sandbox := c.Sandbox
+	sandbox := configuration.Sandbox
 	if sandbox.MaxMB <= 0 {
 		sandbox.MaxMB = 10
 	}
@@ -127,8 +127,8 @@ func formatHOCONConfig(c *Config) string {
 // hoconIntegerWithDefault returns the integer at key, or def when the key is
 // absent (which hocon reports as 0). Negative explicit values are preserved so
 // validation can reject them.
-func hoconIntegerWithDefault(cfg *hocon.Config, key string, def int) int {
-	if v, err := cfg.GetIntE(key); err == nil {
+func hoconIntegerWithDefault(appConfig *hocon.Config, key string, def int) int {
+	if v, err := appConfig.GetIntE(key); err == nil {
 		if v == 0 {
 			return def
 		}

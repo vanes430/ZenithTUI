@@ -29,7 +29,7 @@ func NewReadFileTool() Tool {
 			},
 			"required": []string{"path"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Path     string `json:"path"`
 				MaxChars *int   `json:"max_chars"`
@@ -48,7 +48,7 @@ func NewReadFileTool() Tool {
 				maxChars = 50000
 			}
 
-			target, err := resolveSandboxPath(UserWorkspaceFromContext(ctx), in.Path)
+			target, err := resolveSandboxPath(UserWorkspaceFromContext(requestContext), in.Path)
 			if err != nil {
 				return "", err
 			}

@@ -7,18 +7,18 @@ import (
 
 // ProgressSender delivers a short intermediate progress message to the user
 // while the current AI turn continues running.
-type ProgressSender func(ctx context.Context, text string) error
+type ProgressSender func(requestContext context.Context, text string) error
 
 type progressSenderKey struct{}
 
 // WithProgressSender returns a context carrying fn as the progress sender.
-func WithProgressSender(ctx context.Context, fn ProgressSender) context.Context {
-	return context.WithValue(ctx, progressSenderKey{}, fn)
+func WithProgressSender(requestContext context.Context, fn ProgressSender) context.Context {
+	return context.WithValue(requestContext, progressSenderKey{}, fn)
 }
 
-// ProgressSenderFromContext returns the progress sender carried by ctx, if any.
-func ProgressSenderFromContext(ctx context.Context) ProgressSender {
-	fn, _ := ctx.Value(progressSenderKey{}).(ProgressSender)
+// ProgressSenderFromContext returns the progress sender carried by requestContext, if any.
+func ProgressSenderFromContext(requestContext context.Context) ProgressSender {
+	fn, _ := requestContext.Value(progressSenderKey{}).(ProgressSender)
 	return fn
 }
 
@@ -28,13 +28,13 @@ type ToolObserver func(name, args, result string)
 type toolObserverKey struct{}
 
 // WithToolObserver returns a context carrying fn as the tool observer.
-func WithToolObserver(ctx context.Context, fn ToolObserver) context.Context {
-	return context.WithValue(ctx, toolObserverKey{}, fn)
+func WithToolObserver(requestContext context.Context, fn ToolObserver) context.Context {
+	return context.WithValue(requestContext, toolObserverKey{}, fn)
 }
 
-// ToolObserverFromContext returns the tool observer carried by ctx, if any.
-func ToolObserverFromContext(ctx context.Context) ToolObserver {
-	fn, _ := ctx.Value(toolObserverKey{}).(ToolObserver)
+// ToolObserverFromContext returns the tool observer carried by requestContext, if any.
+func ToolObserverFromContext(requestContext context.Context) ToolObserver {
+	fn, _ := requestContext.Value(toolObserverKey{}).(ToolObserver)
 	return fn
 }
 
@@ -47,19 +47,19 @@ type GroupMember struct {
 }
 
 // GroupMemberLister returns the current group's members (number + name).
-type GroupMemberLister func(ctx context.Context) ([]GroupMember, error)
+type GroupMemberLister func(requestContext context.Context) ([]GroupMember, error)
 
 type groupMemberListerKey struct{}
 
 // WithGroupMemberLister returns a context carrying fn as the group member lister.
-func WithGroupMemberLister(ctx context.Context, fn GroupMemberLister) context.Context {
-	return context.WithValue(ctx, groupMemberListerKey{}, fn)
+func WithGroupMemberLister(requestContext context.Context, fn GroupMemberLister) context.Context {
+	return context.WithValue(requestContext, groupMemberListerKey{}, fn)
 }
 
-// GroupMemberListerFromContext returns the group member lister carried by ctx,
+// GroupMemberListerFromContext returns the group member lister carried by requestContext,
 // if any.
-func GroupMemberListerFromContext(ctx context.Context) GroupMemberLister {
-	fn, _ := ctx.Value(groupMemberListerKey{}).(GroupMemberLister)
+func GroupMemberListerFromContext(requestContext context.Context) GroupMemberLister {
+	fn, _ := requestContext.Value(groupMemberListerKey{}).(GroupMemberLister)
 	return fn
 }
 
@@ -67,47 +67,47 @@ type userWorkspaceKey struct{}
 
 // WithUserWorkspace returns a context carrying rootDir as the caller's isolated
 // file sandbox root.
-func WithUserWorkspace(ctx context.Context, rootDir string) context.Context {
-	return context.WithValue(ctx, userWorkspaceKey{}, rootDir)
+func WithUserWorkspace(requestContext context.Context, rootDir string) context.Context {
+	return context.WithValue(requestContext, userWorkspaceKey{}, rootDir)
 }
 
-// UserWorkspaceFromContext returns the file sandbox root carried by ctx, if any.
-func UserWorkspaceFromContext(ctx context.Context) string {
-	root, _ := ctx.Value(userWorkspaceKey{}).(string)
+// UserWorkspaceFromContext returns the file sandbox root carried by requestContext, if any.
+func UserWorkspaceFromContext(requestContext context.Context) string {
+	root, _ := requestContext.Value(userWorkspaceKey{}).(string)
 	return root
 }
 
 // FileSender sends a single file from the caller's sandbox to the user, with an
 // optional caption. absPath is a validated absolute path within the sandbox.
-type FileSender func(ctx context.Context, absPath, fileName, caption string) error
+type FileSender func(requestContext context.Context, absPath, fileName, caption string) error
 
 type fileSenderKey struct{}
 
 // WithFileSender returns a context carrying fn as the file sender.
-func WithFileSender(ctx context.Context, fn FileSender) context.Context {
-	return context.WithValue(ctx, fileSenderKey{}, fn)
+func WithFileSender(requestContext context.Context, fn FileSender) context.Context {
+	return context.WithValue(requestContext, fileSenderKey{}, fn)
 }
 
-// FileSenderFromContext returns the file sender carried by ctx, if any.
-func FileSenderFromContext(ctx context.Context) FileSender {
-	fn, _ := ctx.Value(fileSenderKey{}).(FileSender)
+// FileSenderFromContext returns the file sender carried by requestContext, if any.
+func FileSenderFromContext(requestContext context.Context) FileSender {
+	fn, _ := requestContext.Value(fileSenderKey{}).(FileSender)
 	return fn
 }
 
 // ReminderSetter schedules a one-time reminder due at dueAt with the given
 // message text in the current chat.
-type ReminderSetter func(ctx context.Context, dueAt time.Time, message string) error
+type ReminderSetter func(requestContext context.Context, dueAt time.Time, message string) error
 
 type reminderSetterKey struct{}
 
 // WithReminderSetter returns a context carrying fn as the reminder setter.
-func WithReminderSetter(ctx context.Context, fn ReminderSetter) context.Context {
-	return context.WithValue(ctx, reminderSetterKey{}, fn)
+func WithReminderSetter(requestContext context.Context, fn ReminderSetter) context.Context {
+	return context.WithValue(requestContext, reminderSetterKey{}, fn)
 }
 
-// ReminderSetterFromContext returns the reminder setter carried by ctx, if any.
-func ReminderSetterFromContext(ctx context.Context) ReminderSetter {
-	fn, _ := ctx.Value(reminderSetterKey{}).(ReminderSetter)
+// ReminderSetterFromContext returns the reminder setter carried by requestContext, if any.
+func ReminderSetterFromContext(requestContext context.Context) ReminderSetter {
+	fn, _ := requestContext.Value(reminderSetterKey{}).(ReminderSetter)
 	return fn
 }
 
@@ -120,36 +120,36 @@ type Reminder struct {
 }
 
 // ReminderLister lists the active reminders in the current chat.
-type ReminderLister func(ctx context.Context) ([]Reminder, error)
+type ReminderLister func(requestContext context.Context) ([]Reminder, error)
 
 type reminderListerKey struct{}
 
 // WithReminderLister returns a context carrying fn as the reminder lister.
-func WithReminderLister(ctx context.Context, fn ReminderLister) context.Context {
-	return context.WithValue(ctx, reminderListerKey{}, fn)
+func WithReminderLister(requestContext context.Context, fn ReminderLister) context.Context {
+	return context.WithValue(requestContext, reminderListerKey{}, fn)
 }
 
-// ReminderListerFromContext returns the reminder lister carried by ctx, if any.
-func ReminderListerFromContext(ctx context.Context) ReminderLister {
-	fn, _ := ctx.Value(reminderListerKey{}).(ReminderLister)
+// ReminderListerFromContext returns the reminder lister carried by requestContext, if any.
+func ReminderListerFromContext(requestContext context.Context) ReminderLister {
+	fn, _ := requestContext.Value(reminderListerKey{}).(ReminderLister)
 	return fn
 }
 
 // ReminderCanceller cancels one reminder by ID in the current chat. It
 // returns false (no error) when no active reminder has that ID.
-type ReminderCanceller func(ctx context.Context, id string) (bool, error)
+type ReminderCanceller func(requestContext context.Context, id string) (bool, error)
 
 type reminderCancellerKey struct{}
 
 // WithReminderCanceller returns a context carrying fn as the reminder canceller.
-func WithReminderCanceller(ctx context.Context, fn ReminderCanceller) context.Context {
-	return context.WithValue(ctx, reminderCancellerKey{}, fn)
+func WithReminderCanceller(requestContext context.Context, fn ReminderCanceller) context.Context {
+	return context.WithValue(requestContext, reminderCancellerKey{}, fn)
 }
 
-// ReminderCancellerFromContext returns the reminder canceller carried by ctx,
+// ReminderCancellerFromContext returns the reminder canceller carried by requestContext,
 // if any.
-func ReminderCancellerFromContext(ctx context.Context) ReminderCanceller {
-	fn, _ := ctx.Value(reminderCancellerKey{}).(ReminderCanceller)
+func ReminderCancellerFromContext(requestContext context.Context) ReminderCanceller {
+	fn, _ := requestContext.Value(reminderCancellerKey{}).(ReminderCanceller)
 	return fn
 }
 
@@ -170,14 +170,14 @@ type sandboxLimitsKey struct{}
 
 // WithSandboxLimits returns a context carrying limits as the sandbox limits.
 // Non-positive fields fall back to the defaults in SandboxLimitsFromContext.
-func WithSandboxLimits(ctx context.Context, limits SandboxLimits) context.Context {
-	return context.WithValue(ctx, sandboxLimitsKey{}, limits)
+func WithSandboxLimits(requestContext context.Context, limits SandboxLimits) context.Context {
+	return context.WithValue(requestContext, sandboxLimitsKey{}, limits)
 }
 
-// SandboxLimitsFromContext returns the sandbox limits carried by ctx, with
+// SandboxLimitsFromContext returns the sandbox limits carried by requestContext, with
 // any non-positive field replaced by its default (10 MB / 24h).
-func SandboxLimitsFromContext(ctx context.Context) SandboxLimits {
-	limits, _ := ctx.Value(sandboxLimitsKey{}).(SandboxLimits)
+func SandboxLimitsFromContext(requestContext context.Context) SandboxLimits {
+	limits, _ := requestContext.Value(sandboxLimitsKey{}).(SandboxLimits)
 	if limits.MaxMB <= 0 {
 		limits.MaxMB = DefaultSandboxMaxMB
 	}
@@ -191,18 +191,18 @@ func SandboxLimitsFromContext(ctx context.Context) SandboxLimits {
 // the WhatsApp layer under a short media ID) for the current user. It
 // returns the raw bytes plus the item's mime type, original file name (if
 // any), and kind ("image" | "sticker" | "document").
-type MediaDownloader func(ctx context.Context, mediaID string) (data []byte, mime, fileName, kind string, err error)
+type MediaDownloader func(requestContext context.Context, mediaID string) (data []byte, mime, fileName, kind string, err error)
 
 type mediaDownloaderKey struct{}
 
 // WithMediaDownloader returns a context carrying fn as the media downloader.
-func WithMediaDownloader(ctx context.Context, fn MediaDownloader) context.Context {
-	return context.WithValue(ctx, mediaDownloaderKey{}, fn)
+func WithMediaDownloader(requestContext context.Context, fn MediaDownloader) context.Context {
+	return context.WithValue(requestContext, mediaDownloaderKey{}, fn)
 }
 
-// MediaDownloaderFromContext returns the media downloader carried by ctx,
+// MediaDownloaderFromContext returns the media downloader carried by requestContext,
 // if any.
-func MediaDownloaderFromContext(ctx context.Context) MediaDownloader {
-	fn, _ := ctx.Value(mediaDownloaderKey{}).(MediaDownloader)
+func MediaDownloaderFromContext(requestContext context.Context) MediaDownloader {
+	fn, _ := requestContext.Value(mediaDownloaderKey{}).(MediaDownloader)
 	return fn
 }

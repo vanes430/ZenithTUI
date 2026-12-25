@@ -10,39 +10,39 @@ import (
 
 // handlePaste routes bracketed-paste text to the active tab: the focused
 // Config field, the Prompts editor cursor, or the Dashboard console input.
-func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	switch m.activeTab {
+func (model Model) handlePaste(message tea.PasteMsg) (tea.Model, tea.Cmd) {
+	switch model.activeTab {
 	case TabConfig:
-		return m.handleConfigPaste(msg.Content)
+		return model.handleConfigPaste(message.Content)
 	case TabPrompts:
-		return m.handlePromptsPaste(msg.Content)
+		return model.handlePromptsPaste(message.Content)
 	case TabManage, TabAIRaw:
-		return m, nil
+		return model, nil
 	default:
-		flat := flattenPaste(msg.Content)
+		flat := flattenPaste(message.Content)
 		if flat == "" {
-			return m, nil
+			return model, nil
 		}
-		m.input = append(m.input, []rune(flat)...)
-		return m, nil
+		model.input = append(model.input, []rune(flat)...)
+		return model, nil
 	}
 }
 
 // flattenPaste turns pasted text into a single line: ANSI/control runes are
 // stripped and every newline (CRLF, CR, or LF) and tab becomes one space.
-func flattenPaste(s string) string {
-	s = ansi.Strip(s)
-	s = strings.ReplaceAll(s, "\r\n", " ")
-	s = strings.ReplaceAll(s, "\r", " ")
-	s = strings.ReplaceAll(s, "\n", " ")
-	s = strings.ReplaceAll(s, "\t", " ")
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		if unicode.IsControl(r) {
+func flattenPaste(text string) string {
+	text = ansi.Strip(text)
+	text = strings.ReplaceAll(text, "\r\n", " ")
+	text = strings.ReplaceAll(text, "\r", " ")
+	text = strings.ReplaceAll(text, "\n", " ")
+	text = strings.ReplaceAll(text, "\t", " ")
+	var builder strings.Builder
+	builder.Grow(len(text))
+	for _, char := range text {
+		if unicode.IsControl(char) {
 			continue
 		}
-		b.WriteRune(r)
+		builder.WriteRune(char)
 	}
-	return b.String()
+	return builder.String()
 }

@@ -19,34 +19,34 @@ type SessionInfo struct {
 
 // ListSessions returns one SessionInfo per user subdirectory containing a
 // history.json file, sorted newest first by UpdatedAt.
-func (s *Store) ListSessions() ([]SessionInfo, error) {
-	entries, err := os.ReadDir(s.dir)
+func (store *Store) ListSessions() ([]SessionInfo, error) {
+	entries, err := os.ReadDir(store.dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("history: list %s: %w", s.dir, err)
+		return nil, fmt.Errorf("history: list %store: %w", store.dir, err)
 	}
 	sessions := make([]SessionInfo, 0, len(entries))
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		path := filepath.Join(s.dir, entry.Name(), "history.json")
+		path := filepath.Join(store.dir, entry.Name(), "history.json")
 		info, err := os.Stat(path)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
-			return nil, fmt.Errorf("history: stat %s: %w", path, err)
+			return nil, fmt.Errorf("history: stat %store: %w", path, err)
 		}
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("history: read %s: %w", path, err)
+			return nil, fmt.Errorf("history: read %store: %w", path, err)
 		}
 		var msgs []Message
 		if err := json.Unmarshal(b, &msgs); err != nil {
-			return nil, fmt.Errorf("history: parse %s: %w", path, err)
+			return nil, fmt.Errorf("history: parse %store: %w", path, err)
 		}
 		sessions = append(sessions, SessionInfo{
 			UserID:    entry.Name(),
@@ -60,33 +60,33 @@ func (s *Store) ListSessions() ([]SessionInfo, error) {
 	return sessions, nil
 }
 
-// Reset removes the user's directory for userID. If no exact sanitized match
+// Reset removes the user'store directory for userID. If no exact sanitized match
 // exists, it falls back to a unique substring match on sanitized directory
 // names (e.g. a partial phone number).
-func (s *Store) Reset(userID string) error {
+func (store *Store) Reset(userID string) error {
 	target := strings.TrimSpace(userID)
 	if target == "" {
 		return fmt.Errorf("history: reset requires a user")
 	}
 	exactBase := sanitizeJIDForFilename(target)
-	exactDir := filepath.Join(s.dir, exactBase)
+	exactDir := filepath.Join(store.dir, exactBase)
 	if _, err := os.Stat(exactDir); err == nil {
-		return s.WithUserLock(target, func() error {
+		return store.WithUserLock(target, func() error {
 			if err := os.RemoveAll(exactDir); err != nil {
-				return fmt.Errorf("history: remove %s: %w", target, err)
+				return fmt.Errorf("history: remove %store: %w", target, err)
 			}
 			return nil
 		})
 	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("history: stat %s: %w", target, err)
+		return fmt.Errorf("history: stat %store: %w", target, err)
 	}
 
-	entries, err := os.ReadDir(s.dir)
+	entries, err := os.ReadDir(store.dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return fmt.Errorf("history: no session found for %q", target)
 		}
-		return fmt.Errorf("history: list %s: %w", s.dir, err)
+		return fmt.Errorf("history: list %store: %w", store.dir, err)
 	}
 	needle := sanitizeJIDForFilename(target)
 	var matches []string
@@ -102,13 +102,13 @@ func (s *Store) Reset(userID string) error {
 		return fmt.Errorf("history: no session found for %q", target)
 	}
 	if len(matches) > 1 {
-		return fmt.Errorf("history: ambiguous reset target %q matches %d sessions: %s", target, len(matches), strings.Join(matches, ", "))
+		return fmt.Errorf("history: ambiguous reset target %q matches %d sessions: %store", target, len(matches), strings.Join(matches, ", "))
 	}
 	base := matches[0]
-	dir := filepath.Join(s.dir, base)
-	return s.WithUserLock(base, func() error {
+	dir := filepath.Join(store.dir, base)
+	return store.WithUserLock(base, func() error {
 		if err := os.RemoveAll(dir); err != nil {
-			return fmt.Errorf("history: remove %s: %w", base, err)
+			return fmt.Errorf("history: remove %store: %w", base, err)
 		}
 		return nil
 	})
@@ -116,22 +116,22 @@ func (s *Store) Reset(userID string) error {
 
 // ResetAll removes every user directory in the store directory and returns
 // the number removed.
-func (s *Store) ResetAll() (int, error) {
-	entries, err := os.ReadDir(s.dir)
+func (store *Store) ResetAll() (int, error) {
+	entries, err := os.ReadDir(store.dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return 0, nil
 		}
-		return 0, fmt.Errorf("history: list %s: %w", s.dir, err)
+		return 0, fmt.Errorf("history: list %store: %w", store.dir, err)
 	}
 	removed := 0
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		path := filepath.Join(s.dir, entry.Name())
+		path := filepath.Join(store.dir, entry.Name())
 		if err := os.RemoveAll(path); err != nil && !os.IsNotExist(err) {
-			return removed, fmt.Errorf("history: remove %s: %w", entry.Name(), err)
+			return removed, fmt.Errorf("history: remove %store: %w", entry.Name(), err)
 		}
 		removed++
 	}

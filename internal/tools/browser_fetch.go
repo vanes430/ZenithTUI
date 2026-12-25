@@ -13,7 +13,7 @@ import (
 
 // NewBrowserFetchTool returns a tool that fetches readable content from web
 // URLs via the TinyFish Fetch API.
-func NewBrowserFetchTool(apiKey string, cleaner func(ctx context.Context, query, raw string) (string, error)) Tool {
+func NewBrowserFetchTool(apiKey string, cleaner func(requestContext context.Context, query, raw string) (string, error)) Tool {
 	return Tool{
 		Name:        "browser_fetch",
 		Description: "Fetch and extract readable content from one or more web URLs.",
@@ -34,7 +34,7 @@ func NewBrowserFetchTool(apiKey string, cleaner func(ctx context.Context, query,
 			},
 			"required": []string{"urls"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				URLs []string `json:"urls"`
 				Goal string   `json:"goal"`
@@ -68,25 +68,25 @@ func NewBrowserFetchTool(apiKey string, cleaner func(ctx context.Context, query,
 			if err != nil {
 				return "", fmt.Errorf("encode browser_fetch request: %w", err)
 			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.fetch.tinyfish.ai", bytes.NewReader(payload))
+			request, err := http.NewRequestWithContext(requestContext, http.MethodPost, "https://api.fetch.tinyfish.ai", bytes.NewReader(payload))
 			if err != nil {
 				return "", fmt.Errorf("create browser_fetch request: %w", err)
 			}
-			req.Header.Set("X-API-Key", apiKey)
-			req.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-API-Key", apiKey)
+			request.Header.Set("Content-Type", "application/json")
 
 			client := &http.Client{Timeout: 50 * time.Second}
-			resp, err := client.Do(req)
+			response, err := client.Do(request)
 			if err != nil {
 				return "", fmt.Errorf("browser_fetch request: %w", err)
 			}
-			defer resp.Body.Close()
-			body, err := io.ReadAll(resp.Body)
+			defer response.Body.Close()
+			body, err := io.ReadAll(response.Body)
 			if err != nil {
 				return "", fmt.Errorf("read browser_fetch response: %w", err)
 			}
-			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				return "", fmt.Errorf("browser_fetch: status %s: %s", resp.Status, strings.TrimSpace(string(body)))
+			if response.StatusCode < 200 || response.StatusCode >= 300 {
+				return "", fmt.Errorf("browser_fetch: status %s: %s", response.Status, strings.TrimSpace(string(body)))
 			}
 
 			var out struct {
@@ -122,14 +122,14 @@ func NewBrowserFetchTool(apiKey string, cleaner func(ctx context.Context, query,
 				fmt.Fprintf(&b, "Title: %s\nURL: %s\nContent:\n%s", title, url, strings.TrimSpace(r.Text))
 			}
 			for _, e := range out.Errors {
-				msg := strings.TrimSpace(string(e))
-				if msg == "" || msg == "null" {
+				message := strings.TrimSpace(string(e))
+				if message == "" || message == "null" {
 					continue
 				}
 				if b.Len() > 0 {
 					b.WriteString("\n\n")
 				}
-				fmt.Fprintf(&b, "Error: %s", msg)
+				fmt.Fprintf(&b, "Error: %s", message)
 			}
 
 			raw := b.String()
@@ -149,7 +149,7 @@ func NewBrowserFetchTool(apiKey string, cleaner func(ctx context.Context, query,
 					if query == "" {
 						query = urls[0]
 					}
-					clean, err := cleaner(ctx, query, raw)
+					clean, err := cleaner(requestContext, query, raw)
 					if err == nil && strings.TrimSpace(clean) != "" {
 						return truncateToMaxCharacters(clean, 12000), nil
 					}

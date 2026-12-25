@@ -231,56 +231,56 @@ func NewModel(events EventChannel, maxLogs int) Model {
 
 // SetReconnectHandler registers the callback invoked by the reconnect
 // console command and the reconnect action button.
-func (m *Model) SetReconnectHandler(fn func()) {
-	m.onReconnect = fn
+func (model *Model) SetReconnectHandler(handler func()) {
+	model.onReconnect = handler
 }
 
 // SetDisconnectHandler registers the callback invoked by the disconnect
 // console command and the disconnect action button.
-func (m *Model) SetDisconnectHandler(fn func()) {
-	m.onDisconnect = fn
+func (model *Model) SetDisconnectHandler(handler func()) {
+	model.onDisconnect = handler
 }
 
 // SetSessionsHandler registers the callback invoked by the sessions console
 // command.
-func (m *Model) SetSessionsHandler(fn func() (string, error)) {
-	m.onSessions = fn
+func (model *Model) SetSessionsHandler(handler func() (string, error)) {
+	model.onSessions = handler
 }
 
 // SetResetHandler registers the callback invoked by the reset console command.
-func (m *Model) SetResetHandler(fn func(target string) (string, error)) {
-	m.onReset = fn
+func (model *Model) SetResetHandler(handler func(target string) (string, error)) {
+	model.onReset = handler
 }
 
 // SetCompactHandler registers the callback invoked by the compact console command.
-func (m *Model) SetCompactHandler(fn func(target string) (string, error)) {
-	m.onCompact = fn
+func (model *Model) SetCompactHandler(handler func(target string) (string, error)) {
+	model.onCompact = handler
 }
 
 // SetResetMetricsHandler registers the callback invoked by the reset metrics
 // console command.
-func (m *Model) SetResetMetricsHandler(fn func() error) {
-	m.onResetMetrics = fn
+func (model *Model) SetResetMetricsHandler(handler func() error) {
+	model.onResetMetrics = handler
 }
 
 // SetConfigPath sets the HOCON file displayed in the Config tab.
-func (m *Model) SetConfigPath(path string) {
-	m.configPath = path
+func (model *Model) SetConfigPath(path string) {
+	model.configPath = path
 }
 
 // SetQRSize sets the image size (WxH) requested from the QR link service.
 // Empty falls back to the default.
-func (m *Model) SetQRSize(size string) {
+func (model *Model) SetQRSize(size string) {
 	if size == "" {
-		m.qrSize = defaultQRSize
+		model.qrSize = defaultQRSize
 		return
 	}
-	m.qrSize = size
+	model.qrSize = size
 }
 
 // qrURL builds the clickable QR image link for a WhatsApp pairing payload.
-func (m Model) qrURL(code string) string {
-	size := m.qrSize
+func (model Model) qrURL(code string) string {
+	size := model.qrSize
 	if size == "" {
 		size = defaultQRSize
 	}

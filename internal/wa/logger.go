@@ -36,11 +36,11 @@ func (l *sinkLogger) Infof(format string, args ...any) { l.logFormatted("info", 
 
 // Debugf logs a humanized debug-level message, dropping pure noise.
 func (l *sinkLogger) Debugf(format string, args ...any) {
-	msg, ok := humanizeDebug(fmt.Sprintf(format, args...))
+	message, ok := humanizeDebug(fmt.Sprintf(format, args...))
 	if !ok {
 		return
 	}
-	l.logFormatted("debug", "%s", msg)
+	l.logFormatted("debug", "%s", message)
 }
 
 // collectionNameRe captures the collection name attribute in app-state sync XML.
@@ -66,18 +66,18 @@ var suppressedDebugPrefixes = []string{
 
 // humanizeDebug condenses noisy raw WhatsApp XML debug stanzas into short,
 // single-line summaries. Pure noise returns "", false.
-func humanizeDebug(msg string) (string, bool) {
+func humanizeDebug(message string) (string, bool) {
 	for _, prefix := range suppressedDebugPrefixes {
-		if strings.HasPrefix(msg, prefix) {
+		if strings.HasPrefix(message, prefix) {
 			return "", false
 		}
 	}
-	s := strings.TrimSpace(msg)
+	s := strings.TrimSpace(message)
 	if m := retryNumRe.FindStringSubmatch(s); len(m) > 1 {
 		return "wa: retry " + m[1], true
 	}
 	if !strings.HasPrefix(s, "<") {
-		return msg, true
+		return message, true
 	}
 	switch {
 	case strings.HasPrefix(s, "<success "):

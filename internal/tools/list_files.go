@@ -25,7 +25,7 @@ func NewListFilesTool() Tool {
 				},
 			},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Path string `json:"path"`
 			}
@@ -33,7 +33,7 @@ func NewListFilesTool() Tool {
 				return "", fmt.Errorf("parse list_files args: %w", err)
 			}
 
-			root := UserWorkspaceFromContext(ctx)
+			root := UserWorkspaceFromContext(requestContext)
 			wanted := strings.TrimSpace(in.Path)
 
 			if wanted == "" || wanted == "." {
@@ -46,11 +46,11 @@ func NewListFilesTool() Tool {
 				}
 				if _, err := os.Stat(absRoot); err != nil {
 					if os.IsNotExist(err) {
-						return "no files in sandbox (" + sandboxSummaryText(ctx, absRoot) + ")", nil
+						return "no files in sandbox (" + sandboxSummaryText(requestContext, absRoot) + ")", nil
 					}
 					return "", fmt.Errorf("stat workspace root: %w", err)
 				}
-				return listSandboxDirectory(ctx, absRoot, absRoot)
+				return listSandboxDirectory(requestContext, absRoot, absRoot)
 			}
 
 			target, err := resolveSandboxPath(root, wanted)
@@ -68,7 +68,7 @@ func NewListFilesTool() Tool {
 			if !info.IsDir() {
 				return "", fmt.Errorf("path is not a directory: %s", filepath.Clean(wanted))
 			}
-			return listSandboxDirectory(ctx, target, absRoot)
+			return listSandboxDirectory(requestContext, target, absRoot)
 		},
 	}
 }
@@ -76,7 +76,7 @@ func NewListFilesTool() Tool {
 // listSandboxDirectory walks dir recursively, returning one sorted line per entry.
 // File lines are "<relpath> (<size> bytes)"; directory lines end with "/".
 // Output is capped at 200 entries and ends with a one-line sandbox summary.
-func listSandboxDirectory(ctx context.Context, dir, root string) (string, error) {
+func listSandboxDirectory(requestContext context.Context, dir, root string) (string, error) {
 	type entry struct {
 		rel  string
 		line string
@@ -119,7 +119,7 @@ func listSandboxDirectory(ctx context.Context, dir, root string) (string, error)
 		return "", fmt.Errorf("list files: %w", err)
 	}
 	if len(entries) == 0 {
-		return "no files in sandbox (" + sandboxSummaryText(ctx, root) + ")", nil
+		return "no files in sandbox (" + sandboxSummaryText(requestContext, root) + ")", nil
 	}
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].rel < entries[j].rel })
@@ -134,15 +134,15 @@ func listSandboxDirectory(ctx context.Context, dir, root string) (string, error)
 	if total > 200 {
 		b.WriteString("\n... (truncated at 200 entries)")
 	}
-	b.WriteString("\n" + sandboxSummaryText(ctx, root))
+	b.WriteString("\n" + sandboxSummaryText(requestContext, root))
 	return b.String(), nil
 }
 
 // sandboxSummaryText renders the one-line sandbox quota summary appended to
 // list_files output, e.g. "sandbox: 1.4 MB / 10 MB (14%) · files >24h
 // auto-cleaned when over 10 MB". Sizes are formatted with formatSize.
-func sandboxSummaryText(ctx context.Context, root string) string {
-	limits := SandboxLimitsFromContext(ctx)
+func sandboxSummaryText(requestContext context.Context, root string) string {
+	limits := SandboxLimitsFromContext(requestContext)
 	var used int64
 	root = strings.TrimSpace(root)
 	if root != "" {

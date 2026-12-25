@@ -8,18 +8,18 @@ import (
 // guardBusyAction reports whether a disruptive action may proceed now.
 // While workers are busy it defers the first attempt, logging a warning and
 // allowing the same action to force through when triggered again within 5s.
-func (m *Model) guardBusyAction(action string) bool {
-	if m.workerBusy == 0 && m.workerQueued == 0 {
-		m.pendingConfirmAction = ""
+func (model *Model) guardBusyAction(action string) bool {
+	if model.workerBusy == 0 && model.workerQueued == 0 {
+		model.pendingConfirmAction = ""
 		return true
 	}
-	if m.pendingConfirmAction == action && time.Now().Before(m.pendingConfirmUntil) {
-		m.pendingConfirmAction = ""
+	if model.pendingConfirmAction == action && time.Now().Before(model.pendingConfirmUntil) {
+		model.pendingConfirmAction = ""
 		return true
 	}
-	m.pendingConfirmAction = action
-	m.pendingConfirmUntil = time.Now().Add(5 * time.Second)
-	m.addLog("warn", fmt.Sprintf("⚠ %d worker(s) busy (%d queued) — trigger %s again within 5s to force", m.workerBusy, m.workerQueued, action))
+	model.pendingConfirmAction = action
+	model.pendingConfirmUntil = time.Now().Add(5 * time.Second)
+	model.addLog("warn", fmt.Sprintf("⚠ %d worker(s) busy (%d queued) — trigger %s again within 5s to force", model.workerBusy, model.workerQueued, action))
 	return false
 }
 
@@ -28,24 +28,24 @@ func (m *Model) guardBusyAction(action string) bool {
 // defers the first attempt with a warning status on that tab, allowing the
 // same action to force through when triggered again within 5s (mirroring
 // guardBusyAction).
-func (m *Model) guardDiscardUnsaved(action string) bool {
-	dirty := (m.activeTab == TabConfig && m.configDirty) ||
-		(m.activeTab == TabPrompts && m.promptsDirty)
+func (model *Model) guardDiscardUnsaved(action string) bool {
+	dirty := (model.activeTab == TabConfig && model.configDirty) ||
+		(model.activeTab == TabPrompts && model.promptsDirty)
 	if !dirty {
 		return true
 	}
-	if m.pendingConfirmAction == action && time.Now().Before(m.pendingConfirmUntil) {
-		m.pendingConfirmAction = ""
+	if model.pendingConfirmAction == action && time.Now().Before(model.pendingConfirmUntil) {
+		model.pendingConfirmAction = ""
 		return true
 	}
-	m.pendingConfirmAction = action
-	m.pendingConfirmUntil = time.Now().Add(5 * time.Second)
-	if m.activeTab == TabConfig {
-		m.configStatus = "⚠ Unsaved changes — repeat within 5s to discard"
-		m.configStatusErr = true
+	model.pendingConfirmAction = action
+	model.pendingConfirmUntil = time.Now().Add(5 * time.Second)
+	if model.activeTab == TabConfig {
+		model.configStatus = "⚠ Unsaved changes — repeat within 5s to discard"
+		model.configStatusErr = true
 	} else {
-		m.promptsStatus = "⚠ Unsaved changes — repeat within 5s to discard"
-		m.promptsStatusErr = true
+		model.promptsStatus = "⚠ Unsaved changes — repeat within 5s to discard"
+		model.promptsStatusErr = true
 	}
 	return false
 }

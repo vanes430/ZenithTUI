@@ -12,200 +12,200 @@ import (
 // handleManageKey handles key presses while the Manage tab is active:
 // navigation between columns, row selection, and the footer shortcuts
 // (c compact, d delete, r refresh, Enter/Space lock/unlock).
-func (m Model) handleManageKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if m.manageSearching {
-		switch msg.String() {
+func (model Model) handleManageKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if model.manageSearching {
+		switch message.String() {
 		case "enter":
-			m.manageSearching = false
-			return m, nil
+			model.manageSearching = false
+			return model, nil
 		case "esc":
-			m.manageSearching = false
-			m.manageSearch = ""
-			m.resetManageSelection()
-			return m, nil
+			model.manageSearching = false
+			model.manageSearch = ""
+			model.resetManageSelection()
+			return model, nil
 		case "backspace":
-			if r := []rune(m.manageSearch); len(r) > 0 {
-				m.manageSearch = string(r[:len(r)-1])
-				m.resetManageSelection()
+			if runes := []rune(model.manageSearch); len(runes) > 0 {
+				model.manageSearch = string(runes[:len(runes)-1])
+				model.resetManageSelection()
 			}
-			return m, nil
+			return model, nil
 		}
-		if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && msg.Text != "" {
-			var b strings.Builder
-			for _, r := range msg.Text {
-				if !unicode.IsControl(r) {
-					b.WriteRune(r)
+		if message.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && message.Text != "" {
+			var builder strings.Builder
+			for _, char := range message.Text {
+				if !unicode.IsControl(char) {
+					builder.WriteRune(char)
 				}
 			}
-			if b.Len() > 0 {
-				m.manageSearch += b.String()
-				m.resetManageSelection()
+			if builder.Len() > 0 {
+				model.manageSearch += builder.String()
+				model.resetManageSelection()
 			}
 		}
-		return m, nil
+		return model, nil
 	}
-	l := m.manageLayout()
-	switch msg.String() {
+	layout := model.manageLayout()
+	switch message.String() {
 	case "/":
-		m.manageSearching = true
-		return m, nil
+		model.manageSearching = true
+		return model, nil
 	case "esc":
-		if m.manageSearch != "" {
-			m.manageSearch = ""
-			m.resetManageSelection()
+		if model.manageSearch != "" {
+			model.manageSearch = ""
+			model.resetManageSelection()
 		}
-		return m, nil
+		return model, nil
 	case "left":
-		m.manageCol = 0
+		model.manageCol = 0
 	case "right":
-		m.manageCol = 1
+		model.manageCol = 1
 	case "tab":
-		m.manageCol = 1 - m.manageCol
-		return m, nil
+		model.manageCol = 1 - model.manageCol
+		return model, nil
 	case "up":
-		m.moveManageFocus(-1)
-		return m, nil
+		model.moveManageFocus(-1)
+		return model, nil
 	case "down":
-		m.moveManageFocus(1)
-		return m, nil
+		model.moveManageFocus(1)
+		return model, nil
 	case "enter", "space":
-		if m.manageCol == 1 {
-			return m.activateManageButton("toggle")
+		if model.manageCol == 1 {
+			return model.activateManageButton("toggle")
 		}
 	case "c":
-		if m.manageCol == 0 {
-			return m.activateManageButton("compact")
+		if model.manageCol == 0 {
+			return model.activateManageButton("compact")
 		}
 	case "d":
-		if m.manageCol == 0 {
-			return m.activateManageButton("delete")
+		if model.manageCol == 0 {
+			return model.activateManageButton("delete")
 		}
 	case "r":
-		return m.activateManageButton("refresh")
+		return model.activateManageButton("refresh")
 	case "pgup":
-		if l.ok {
-			step := max(1, l.listH/2)
-			if m.manageCol == 0 {
-				m.manageUserScroll = clampInt(m.manageUserScroll-step, 0, max(0, len(m.filteredManageUsers())-l.listH))
+		if layout.ok {
+			step := max(1, layout.listHeight/2)
+			if model.manageCol == 0 {
+				model.manageUserScroll = clampInt(model.manageUserScroll-step, 0, max(0, len(model.filteredManageUsers())-layout.listHeight))
 			} else {
-				m.manageGroupScroll = clampInt(m.manageGroupScroll-step, 0, max(0, len(m.filteredManageGroups())-l.listH))
+				model.manageGroupScroll = clampInt(model.manageGroupScroll-step, 0, max(0, len(model.filteredManageGroups())-layout.listHeight))
 			}
 		}
 	case "pgdown":
-		if l.ok {
-			step := max(1, l.listH/2)
-			if m.manageCol == 0 {
-				m.manageUserScroll = clampInt(m.manageUserScroll+step, 0, max(0, len(m.filteredManageUsers())-l.listH))
+		if layout.ok {
+			step := max(1, layout.listHeight/2)
+			if model.manageCol == 0 {
+				model.manageUserScroll = clampInt(model.manageUserScroll+step, 0, max(0, len(model.filteredManageUsers())-layout.listHeight))
 			} else {
-				m.manageGroupScroll = clampInt(m.manageGroupScroll+step, 0, max(0, len(m.filteredManageGroups())-l.listH))
+				model.manageGroupScroll = clampInt(model.manageGroupScroll+step, 0, max(0, len(model.filteredManageGroups())-layout.listHeight))
 			}
 		}
 	}
-	return m, nil
+	return model, nil
 }
 
 // moveManageFocus moves the active column's selection and keeps it visible.
-func (m *Model) moveManageFocus(delta int) {
-	l := m.manageLayout()
-	listH := 0
-	if l.ok {
-		listH = l.listH
+func (model *Model) moveManageFocus(delta int) {
+	layout := model.manageLayout()
+	listHeight := 0
+	if layout.ok {
+		listHeight = layout.listHeight
 	}
-	if m.manageCol == 0 {
-		n := len(m.filteredManageUsers())
-		if n == 0 {
+	if model.manageCol == 0 {
+		count := len(model.filteredManageUsers())
+		if count == 0 {
 			return
 		}
-		m.manageUserFocus = clampInt(m.manageUserFocus+delta, 0, n-1)
-		m.manageUserScroll = ensureManageVisible(m.manageUserFocus, m.manageUserScroll, listH, n)
+		model.manageUserFocus = clampInt(model.manageUserFocus+delta, 0, count-1)
+		model.manageUserScroll = ensureManageVisible(model.manageUserFocus, model.manageUserScroll, listHeight, count)
 		return
 	}
-	n := len(m.filteredManageGroups())
-	if n == 0 {
+	count := len(model.filteredManageGroups())
+	if count == 0 {
 		return
 	}
-	m.manageGroupFocus = clampInt(m.manageGroupFocus+delta, 0, n-1)
-	m.manageGroupScroll = ensureManageVisible(m.manageGroupFocus, m.manageGroupScroll, listH, n)
+	model.manageGroupFocus = clampInt(model.manageGroupFocus+delta, 0, count-1)
+	model.manageGroupScroll = ensureManageVisible(model.manageGroupFocus, model.manageGroupScroll, listHeight, count)
 }
 
 // ensureManageVisible adjusts scroll so focus stays inside a listH-row window.
-func ensureManageVisible(focus, scroll, listH, n int) int {
-	if listH <= 0 {
+func ensureManageVisible(focus, scroll, listHeight, count int) int {
+	if listHeight <= 0 {
 		return scroll
 	}
 	if focus < scroll {
 		scroll = focus
 	}
-	if focus >= scroll+listH {
-		scroll = focus - listH + 1
+	if focus >= scroll+listHeight {
+		scroll = focus - listHeight + 1
 	}
-	return clampInt(scroll, 0, max(0, n-listH))
+	return clampInt(scroll, 0, max(0, count-listHeight))
 }
 
 // handleManageMouse handles left clicks on rows and capsule buttons inside
 // the two cards. leftX/leftW and rightX/rightW are the inner content columns
 // (inside each card's borders, with the 1-column gap between the cards), so
 // clicks on a border or in the gap are ignored.
-func (m Model) handleManageMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
-	if msg.Button != tea.MouseLeft {
-		return m, nil
+func (model Model) handleManageMouse(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if message.Button != tea.MouseLeft {
+		return model, nil
 	}
-	l := m.manageLayout()
-	if !l.ok {
-		return m, nil
+	layout := model.manageLayout()
+	if !layout.ok {
+		return model, nil
 	}
-	for _, b := range m.manageButtons(l) {
-		if msg.Y == b.hit.y && msg.X >= b.hit.x && msg.X < b.hit.x+b.hit.w {
-			return m.activateManageButton(b.action)
+	for _, button := range model.manageButtons(layout) {
+		if message.Y == button.hit.y && message.X >= button.hit.x && message.X < button.hit.x+button.hit.width {
+			return model.activateManageButton(button.action)
 		}
 	}
-	if msg.Y < l.listY || msg.Y >= l.listY+l.listH {
-		return m, nil
+	if message.Y < layout.listY || message.Y >= layout.listY+layout.listHeight {
+		return model, nil
 	}
-	row := msg.Y - l.listY
-	if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
-		idx := m.manageUserScroll + row
-		if idx >= 0 && idx < len(m.filteredManageUsers()) {
-			m.manageUserFocus = idx
-			m.manageCol = 0
+	row := message.Y - layout.listY
+	if message.X >= layout.leftX && message.X < layout.leftX+layout.leftWidth {
+		index := model.manageUserScroll + row
+		if index >= 0 && index < len(model.filteredManageUsers()) {
+			model.manageUserFocus = index
+			model.manageCol = 0
 		} else {
-			m.manageCol = 0
+			model.manageCol = 0
 		}
-	} else if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
-		idx := m.manageGroupScroll + row
-		if idx >= 0 && idx < len(m.filteredManageGroups()) {
-			m.manageGroupFocus = idx
-			m.manageCol = 1
+	} else if message.X >= layout.rightX && message.X < layout.rightX+layout.rightWidth {
+		index := model.manageGroupScroll + row
+		if index >= 0 && index < len(model.filteredManageGroups()) {
+			model.manageGroupFocus = index
+			model.manageCol = 1
 		} else {
-			m.manageCol = 1
+			model.manageCol = 1
 		}
 	}
-	return m, nil
+	return model, nil
 }
 
 // handleManageWheel scrolls the hovered card with the mouse wheel. The
 // inner columns are inside each card's borders and separated by the
 // 1-column gap, so wheel events over a border or the gap do nothing.
-func (m Model) handleManageWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	l := m.manageLayout()
-	if !l.ok {
-		return m, nil
+func (model Model) handleManageWheel(message tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	layout := model.manageLayout()
+	if !layout.ok {
+		return model, nil
 	}
 	delta := 0
-	switch msg.Button {
+	switch message.Button {
 	case tea.MouseWheelUp:
 		delta = -3
 	case tea.MouseWheelDown:
 		delta = 3
 	default:
-		return m, nil
+		return model, nil
 	}
-	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW && msg.Y >= l.y && msg.Y < l.y+l.h {
-		m.manageGroupScroll = clampInt(m.manageGroupScroll+delta, 0, max(0, len(m.filteredManageGroups())-l.listH))
-	} else if msg.X >= l.leftX && msg.X < l.leftX+l.leftW && msg.Y >= l.y && msg.Y < l.y+l.h {
-		m.manageUserScroll = clampInt(m.manageUserScroll+delta, 0, max(0, len(m.filteredManageUsers())-l.listH))
+	if message.X >= layout.rightX && message.X < layout.rightX+layout.rightWidth && message.Y >= layout.y && message.Y < layout.y+layout.height {
+		model.manageGroupScroll = clampInt(model.manageGroupScroll+delta, 0, max(0, len(model.filteredManageGroups())-layout.listHeight))
+	} else if message.X >= layout.leftX && message.X < layout.leftX+layout.leftWidth && message.Y >= layout.y && message.Y < layout.y+layout.height {
+		model.manageUserScroll = clampInt(model.manageUserScroll+delta, 0, max(0, len(model.filteredManageUsers())-layout.listHeight))
 	}
-	return m, nil
+	return model, nil
 }
 
 // manageButton is one rendered Manage capsule button and its screen hit box.
@@ -217,41 +217,41 @@ type manageButton struct {
 
 // manageButtons returns the capsule buttons at the bottom of both columns,
 // using the same geometry as rendering and click hit-testing.
-func (m Model) manageButtons(l manageGeometry) []manageButton {
-	if !l.ok {
+func (model Model) manageButtons(layout manageGeometry) []manageButton {
+	if !layout.ok {
 		return nil
 	}
-	_, hasUser := m.selectedManageUser()
-	group, hasGroup := m.selectedManageGroup()
+	_, hasUser := model.selectedManageUser()
+	group, hasGroup := model.selectedManageGroup()
 
 	leftDefs := []struct {
-		action  string
-		label   string
-		fg      color.Color
-		enabled bool
+		action     string
+		label      string
+		foreground color.Color
+		enabled    bool
 	}{
 		{"compact", "[c] Compact", cIndigo, hasUser},
 		{"delete", "[d] Delete", cRose, hasUser},
 		{"refresh", "[r] Refresh", cEmerald, true},
 	}
 	var buttons []manageButton
-	cursor := l.leftX
-	for _, d := range leftDefs {
-		bg, fg, bold := color.Color(cPillBg), d.fg, false
-		if !d.enabled {
-			fg = cDim
+	cursor := layout.leftX
+	for _, definition := range leftDefs {
+		background, foreground, bold := color.Color(cPillBg), definition.foreground, false
+		if !definition.enabled {
+			foreground = cDim
 		}
-		rendered := renderPill(bg, fg, bold, d.label)
-		pw := lipgloss.Width(rendered)
-		if pw > l.leftW || cursor+pw > l.leftX+l.leftW {
+		rendered := renderPill(background, foreground, bold, definition.label)
+		pillWidth := lipgloss.Width(rendered)
+		if pillWidth > layout.leftWidth || cursor+pillWidth > layout.leftX+layout.leftWidth {
 			break
 		}
 		buttons = append(buttons, manageButton{
-			action:   d.action,
+			action:   definition.action,
 			rendered: rendered,
-			hit:      buttonHit{x: cursor, y: l.btnY, w: pw},
+			hit:      buttonHit{x: cursor, y: layout.btnY, width: pillWidth},
 		})
-		cursor += pw + 1
+		cursor += pillWidth + 1
 	}
 
 	toggleLabel := "[Space] Unlock"
@@ -264,13 +264,13 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 		toggleFg = cDim
 	}
 	rendered := renderPill(cPillBg, toggleFg, false, toggleLabel)
-	pw := lipgloss.Width(rendered)
-	if pw <= l.rightW {
-		x := l.rightX + l.rightW - pw
+	pillWidth := lipgloss.Width(rendered)
+	if pillWidth <= layout.rightWidth {
+		x := layout.rightX + layout.rightWidth - pillWidth
 		buttons = append(buttons, manageButton{
 			action:   "toggle",
 			rendered: rendered,
-			hit:      buttonHit{x: x, y: l.btnY, w: pw},
+			hit:      buttonHit{x: x, y: layout.btnY, width: pillWidth},
 		})
 	}
 	return buttons

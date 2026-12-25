@@ -30,13 +30,13 @@ func normalizeMemberKey(key string) string {
 
 // setMemberLabel records label for userKey in groupJID and persists the cache
 // atomically to data/member_labels.json.
-func (c *Client) setMemberLabel(groupJID, userKey, label string) {
-	c.setMemberLabelsBatch(map[string]map[string]string{groupJID: {userKey: label}})
+func (client *Client) setMemberLabel(groupJID, userKey, label string) {
+	client.setMemberLabelsBatch(map[string]map[string]string{groupJID: {userKey: label}})
 }
 
 // setMemberLabelsBatch applies group -> user -> label updates and persists the
 // cache atomically once. Callers must not hold memberLabelsMu.
-func (c *Client) setMemberLabelsBatch(updates map[string]map[string]string) {
+func (client *Client) setMemberLabelsBatch(updates map[string]map[string]string) {
 	if len(updates) == 0 {
 		return
 	}
@@ -47,10 +47,10 @@ func (c *Client) setMemberLabelsBatch(updates map[string]map[string]string) {
 		exists bool
 	}
 	var changed []previous
-	c.memberLabelsMu.Lock()
-	defer c.memberLabelsMu.Unlock()
-	if c.memberLabels == nil {
-		c.memberLabels = make(map[string]map[string]string)
+	client.memberLabelsMu.Lock()
+	defer client.memberLabelsMu.Unlock()
+	if client.memberLabels == nil {
+		client.memberLabels = make(map[string]map[string]string)
 	}
 	for groupJID, users := range updates {
 		g := normalizeMemberKey(groupJID)
@@ -63,7 +63,7 @@ func (c *Client) setMemberLabelsBatch(updates map[string]map[string]string) {
 			if u == "" || label == "" {
 				continue
 			}
-			byUser := c.memberLabels[g]
+			byUser := client.memberLabels[g]
 			old, exists := "", false
 			if byUser != nil {
 				old, exists = byUser[u]
@@ -73,7 +73,7 @@ func (c *Client) setMemberLabelsBatch(updates map[string]map[string]string) {
 			}
 			if byUser == nil {
 				byUser = make(map[string]string)
-				c.memberLabels[g] = byUser
+				client.memberLabels[g] = byUser
 			}
 			changed = append(changed, previous{g, u, old, exists})
 			byUser[u] = label
@@ -82,34 +82,34 @@ func (c *Client) setMemberLabelsBatch(updates map[string]map[string]string) {
 	if len(changed) == 0 {
 		return
 	}
-	if err := c.saveMemberLabelsLocked(); err != nil {
+	if err := client.saveMemberLabelsLocked(); err != nil {
 		for i := len(changed) - 1; i >= 0; i-- {
-			p := changed[i]
-			if p.exists {
-				c.memberLabels[p.group][p.user] = p.label
+			prev := changed[i]
+			if prev.exists {
+				client.memberLabels[prev.group][prev.user] = prev.label
 			} else {
-				delete(c.memberLabels[p.group], p.user)
-				if len(c.memberLabels[p.group]) == 0 {
-					delete(c.memberLabels, p.group)
+				delete(client.memberLabels[prev.group], prev.user)
+				if len(client.memberLabels[prev.group]) == 0 {
+					delete(client.memberLabels, prev.group)
 				}
 			}
 		}
-		if c.sink != nil {
-			c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa: persist member labels: %v", err), At: time.Now()})
+		if client.sink != nil {
+			client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa: persist member labels: %v", err), At: time.Now()})
 		}
 	}
 }
 
 // getMemberLabel returns the first non-empty stored label for groupJID among
 // the given user keys (tried in order).
-func (c *Client) getMemberLabel(groupJID string, userKeys ...string) string {
+func (client *Client) getMemberLabel(groupJID string, userKeys ...string) string {
 	g := normalizeMemberKey(groupJID)
 	if g == "" {
 		return ""
 	}
-	c.memberLabelsMu.Lock()
-	defer c.memberLabelsMu.Unlock()
-	byUser := c.memberLabels[g]
+	client.memberLabelsMu.Lock()
+	defer client.memberLabelsMu.Unlock()
+	byUser := client.memberLabels[g]
 	for _, userKey := range userKeys {
 		if u := normalizeMemberKey(userKey); u != "" {
 			if label := byUser[u]; label != "" {
@@ -122,17 +122,17 @@ func (c *Client) getMemberLabel(groupJID string, userKeys ...string) string {
 
 // loadMemberLabels loads the persisted member labels from disk. A missing file
 // returns an os.ErrNotExist-wrapped error, which callers can ignore.
-func (c *Client) loadMemberLabels() error {
-	if c.memberLabelsPath == "" {
-		c.memberLabelsPath = filepath.Join("data", "member_labels.json")
+func (client *Client) loadMemberLabels() error {
+	if client.memberLabelsPath == "" {
+		client.memberLabelsPath = filepath.Join("data", "member_labels.json")
 	}
-	data, err := os.ReadFile(c.memberLabelsPath)
+	data, err := os.ReadFile(client.memberLabelsPath)
 	if err != nil {
-		return fmt.Errorf("wa: read member labels %s: %w", c.memberLabelsPath, err)
+		return fmt.Errorf("wa: read member labels %s: %w", client.memberLabelsPath, err)
 	}
 	var loaded memberLabelsFile
 	if err := json.Unmarshal(data, &loaded); err != nil {
-		return fmt.Errorf("wa: parse member labels %s: %w", c.memberLabelsPath, err)
+		return fmt.Errorf("wa: parse member labels %s: %w", client.memberLabelsPath, err)
 	}
 	labels := make(map[string]map[string]string, len(loaded))
 	for groupJID, users := range loaded {
@@ -155,21 +155,21 @@ func (c *Client) loadMemberLabels() error {
 			delete(labels, g)
 		}
 	}
-	c.memberLabelsMu.Lock()
-	c.memberLabels = labels
-	c.memberLabelsMu.Unlock()
+	client.memberLabelsMu.Lock()
+	client.memberLabels = labels
+	client.memberLabelsMu.Unlock()
 	return nil
 }
 
 // saveMemberLabelsLocked writes the current member label cache atomically.
 // The caller must hold memberLabelsMu.
-func (c *Client) saveMemberLabelsLocked() error {
-	path := c.memberLabelsPath
+func (client *Client) saveMemberLabelsLocked() error {
+	path := client.memberLabelsPath
 	if path == "" {
 		path = filepath.Join("data", "member_labels.json")
-		c.memberLabelsPath = path
+		client.memberLabelsPath = path
 	}
-	data, err := json.MarshalIndent(c.memberLabels, "", "  ")
+	data, err := json.MarshalIndent(client.memberLabels, "", "  ")
 	if err != nil {
 		return fmt.Errorf("wa: marshal member labels: %w", err)
 	}

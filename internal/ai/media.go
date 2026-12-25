@@ -42,22 +42,22 @@ func NewMediaClient(apiKey, baseURL, model, systemPrompt string) *MediaClient {
 
 // SetSystemPromptGetter installs a live media system-prompt getter. When set,
 // it is consulted on every request so prompt file edits apply immediately.
-func (c *MediaClient) SetSystemPromptGetter(fn func() string) {
-	c.systemPromptGetter = fn
+func (mediaClient *MediaClient) SetSystemPromptGetter(fn func() string) {
+	mediaClient.systemPromptGetter = fn
 }
 
-func (c *MediaClient) systemPromptValue() string {
-	if c.systemPromptGetter != nil {
-		if s := c.systemPromptGetter(); s != "" {
+func (mediaClient *MediaClient) systemPromptValue() string {
+	if mediaClient.systemPromptGetter != nil {
+		if s := mediaClient.systemPromptGetter(); s != "" {
 			return s
 		}
 	}
-	return c.systemPrompt
+	return mediaClient.systemPrompt
 }
 
 // AnalyzeImage sends an image plus its optional caption to the media model
 // and returns the analysis text.
-func (c *MediaClient) AnalyzeImage(ctx context.Context, data []byte, mimeType, caption string) (string, error) {
+func (mediaClient *MediaClient) AnalyzeImage(requestContext context.Context, data []byte, mimeType, caption string) (string, error) {
 	if mimeType == "" {
 		mimeType = "image/jpeg"
 	}
@@ -80,17 +80,17 @@ func (c *MediaClient) AnalyzeImage(ctx context.Context, data []byte, mimeType, c
 		Role    string         `json:"role"`
 		Content []contentBlock `json:"content"`
 	}
-	reqBody := struct {
+	requestBody := struct {
 		Model     string            `json:"model"`
 		MaxTokens int               `json:"max_tokens"`
 		Thinking  map[string]string `json:"thinking,omitempty"`
 		System    string            `json:"system,omitempty"`
 		Messages  []message         `json:"messages"`
 	}{
-		Model:     c.model,
+		Model:     mediaClient.model,
 		MaxTokens: 1024,
 		Thinking:  map[string]string{"type": "disabled"},
-		System:    c.systemPromptValue(),
+		System:    mediaClient.systemPromptValue(),
 		Messages: []message{{
 			Role: "user",
 			Content: []contentBlock{
@@ -104,32 +104,32 @@ func (c *MediaClient) AnalyzeImage(ctx context.Context, data []byte, mimeType, c
 		}},
 	}
 
-	body, err := json.Marshal(reqBody)
+	body, err := json.Marshal(requestBody)
 	if err != nil {
 		return "", fmt.Errorf("ai: marshal media request: %w", err)
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/messages", bytes.NewReader(body))
+	httpRequest, err := http.NewRequestWithContext(requestContext, http.MethodPost, mediaClient.baseURL+"/messages", bytes.NewReader(body))
 	if err != nil {
 		return "", fmt.Errorf("ai: build media request: %w", err)
 	}
-	httpReq.Header.Set("x-api-key", c.apiKey)
-	httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
-	httpReq.Header.Set("anthropic-version", "2023-06-01")
-	httpReq.Header.Set("Content-Type", "application/json")
+	httpRequest.Header.Set("x-api-key", mediaClient.apiKey)
+	httpRequest.Header.Set("Authorization", "Bearer "+mediaClient.apiKey)
+	httpRequest.Header.Set("anthropic-version", "2023-06-01")
+	httpRequest.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.http.Do(httpReq)
+	response, err := mediaClient.http.Do(httpRequest)
 	if err != nil {
 		return "", fmt.Errorf("ai: media request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer response.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	responseBody, err := io.ReadAll(response.Body)
 	if err != nil {
 		return "", fmt.Errorf("ai: read media response: %w", err)
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("ai: media status %s: %s", resp.Status, strings.TrimSpace(string(respBody)))
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", fmt.Errorf("ai: media status %s: %s", response.Status, strings.TrimSpace(string(responseBody)))
 	}
 
 	var out struct {
@@ -138,7 +138,7 @@ func (c *MediaClient) AnalyzeImage(ctx context.Context, data []byte, mimeType, c
 			Text string `json:"text"`
 		} `json:"content"`
 	}
-	if err := json.Unmarshal(respBody, &out); err != nil {
+	if err := json.Unmarshal(responseBody, &out); err != nil {
 		return "", fmt.Errorf("ai: parse media response: %w", err)
 	}
 	var parts []string

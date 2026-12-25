@@ -57,19 +57,19 @@ func isDeepSeekPeakTime(t time.Time) bool {
 }
 
 // selectCommandCodeModel picks the model for the current peak/off-peak
-// window, falling back to cfg.Model when the window-specific model is unset.
-func selectCommandCodeModel(cfg config.CommandCode, now time.Time) (model, reasoningEffort, window string) {
+// window, falling back to appConfig.Model when the window-specific model is unset.
+func selectCommandCodeModel(appConfig config.CommandCode, now time.Time) (model, reasoningEffort, window string) {
 	if isDeepSeekPeakTime(now) {
-		model = cfg.ModelPeakTime
+		model = appConfig.ModelPeakTime
 		window = "peak"
 	} else {
-		model = cfg.ModelOffPeak
+		model = appConfig.ModelOffPeak
 		window = "off-peak"
 	}
 	if model == "" {
-		model = cfg.Model
+		model = appConfig.Model
 	}
-	reasoningEffort = cfg.ReasoningEffort
+	reasoningEffort = appConfig.ReasoningEffort
 	if reasoningEffort == "off" && strings.Contains(strings.ToLower(model), "muse-ember") {
 		// meta/muse-ember-1.1 rejects reasoning_effort "off" with HTTP 400.
 		reasoningEffort = "low"
@@ -78,31 +78,31 @@ func selectCommandCodeModel(cfg config.CommandCode, now time.Time) (model, reaso
 }
 
 func run(configPath string) error {
-	cfg, err := config.Load(configPath)
+	appConfig, err := config.Load(configPath)
 	if err != nil {
 		return err
 	}
 
-	systemPrompt, err := prompt.LoadSystem(cfg.Prompt.SystemFile)
+	systemPrompt, err := prompt.LoadSystem(appConfig.Prompt.SystemFile)
 	if err != nil {
 		return err
 	}
 
-	hist := history.NewStore(cfg.History.Dir, cfg.History.MaxMessages)
+	historyStore := history.NewStore(appConfig.History.Dir, appConfig.History.MaxMessages)
 
-	apiKey := cfg.OpenAI.APIKey
-	baseURL := cfg.OpenAI.BaseURL
-	modelName := cfg.OpenAI.Model
-	reasoningEffort := cfg.OpenAI.ReasoningEffort
+	apiKey := appConfig.OpenAI.APIKey
+	baseURL := appConfig.OpenAI.BaseURL
+	modelName := appConfig.OpenAI.Model
+	reasoningEffort := appConfig.OpenAI.ReasoningEffort
 	var commandCodeWindow string
-	if cfg.CommandCode.Enabled {
-		apiKey = cfg.CommandCode.APIKey
-		baseURL = cfg.CommandCode.BaseURL
-		modelName, reasoningEffort, commandCodeWindow = selectCommandCodeModel(cfg.CommandCode, time.Now())
+	if appConfig.CommandCode.Enabled {
+		apiKey = appConfig.CommandCode.APIKey
+		baseURL = appConfig.CommandCode.BaseURL
+		modelName, reasoningEffort, commandCodeWindow = selectCommandCodeModel(appConfig.CommandCode, time.Now())
 	}
 
 	events := tui.NewEventChannel(256)
-	if cfg.CommandCode.Enabled {
+	if appConfig.CommandCode.Enabled {
 		events.Emit(tui.LogEvent{
 			Level:   "info",
 			Message: fmt.Sprintf("command_code: %s mode -> model=%s effort=%s", commandCodeWindow, modelName, reasoningEffort),
@@ -114,11 +114,11 @@ func run(configPath string) error {
 		baseURL,
 		modelName,
 		systemPrompt,
-		cfg.OpenAI.PromptCacheKeyPrefix,
-		cfg.OpenAI.MaxTokens,
+		appConfig.OpenAI.PromptCacheKeyPrefix,
+		appConfig.OpenAI.MaxTokens,
 		reasoningEffort,
 	)
-	promptsDir := filepath.Dir(cfg.Prompt.SystemFile)
+	promptsDir := filepath.Dir(appConfig.Prompt.SystemFile)
 	compactPrompt, err := loadOptionalPrompt(filepath.Join(promptsDir, "compact.md"))
 	if err != nil {
 		return err
@@ -131,24 +131,24 @@ func run(configPath string) error {
 	if err != nil {
 		return err
 	}
-	hotSystem := prompt.NewHotPrompt(cfg.Prompt.SystemFile, systemPrompt)
+	hotSystem := prompt.NewHotPrompt(appConfig.Prompt.SystemFile, systemPrompt)
 	hotCompact := prompt.NewHotPrompt(filepath.Join(promptsDir, "compact.md"), compactPrompt)
 	hotSearchCleaner := prompt.NewHotPrompt(filepath.Join(promptsDir, "search_cleaner.md"), searchCleanerPrompt)
 	hotFetchCleaner := prompt.NewHotPrompt(filepath.Join(promptsDir, "fetch_cleaner.md"), fetchCleanerPrompt)
 	aiClient.SetSystemPromptGetter(hotSystem.Get)
 	aiClient.SetMiniPrompts(compactPrompt, searchCleanerPrompt, fetchCleanerPrompt)
 	aiClient.SetMiniPromptGetters(hotCompact.Get, hotSearchCleaner.Get, hotFetchCleaner.Get)
-	if cfg.Search.URL != "" {
-		aiClient.RegisterTool(tools.NewBrowserSearchTool(cfg.Search.URL, cfg.Search.APIKey, cfg.Search.Model, aiClient.SummarizeSearch))
+	if appConfig.Search.URL != "" {
+		aiClient.RegisterTool(tools.NewBrowserSearchTool(appConfig.Search.URL, appConfig.Search.APIKey, appConfig.Search.Model, aiClient.SummarizeSearch))
 	}
-	if cfg.Tinyfish.APIKey != "" {
-		aiClient.RegisterTool(tools.NewBrowserFetchTool(cfg.Tinyfish.APIKey, aiClient.SummarizeFetch))
+	if appConfig.Tinyfish.APIKey != "" {
+		aiClient.RegisterTool(tools.NewBrowserFetchTool(appConfig.Tinyfish.APIKey, aiClient.SummarizeFetch))
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	requestContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	waClient, err := wa.NewClient(ctx, cfg.WhatsApp.DBPath, cfg.WhatsApp.DebounceMS, aiClient, hist, events)
+	waClient, err := wa.NewClient(requestContext, appConfig.WhatsApp.DBPath, appConfig.WhatsApp.DebounceMS, aiClient, historyStore, events)
 	if err != nil {
 		return err
 	}
@@ -160,14 +160,14 @@ func run(configPath string) error {
 	if err := waClient.SetWhitelistPath("data/whitelist.json"); err != nil {
 		return err
 	}
-	waClient.SetCompaction(cfg.History.CompactThresholdTokens, cfg.History.CompactKeepTokens)
-	waClient.SetSandboxLimits(cfg.Sandbox.MaxMB, cfg.Sandbox.TempTTLHours)
-	if cfg.Media.BaseURL != "" && cfg.Media.Model != "" {
+	waClient.SetCompaction(appConfig.History.CompactThresholdTokens, appConfig.History.CompactKeepTokens)
+	waClient.SetSandboxLimits(appConfig.Sandbox.MaxMB, appConfig.Sandbox.TempTTLHours)
+	if appConfig.Media.BaseURL != "" && appConfig.Media.Model != "" {
 		mediaPrompt, err := loadOptionalPrompt(filepath.Join(promptsDir, "media_analyzer.md"))
 		if err != nil {
 			return err
 		}
-		mediaClient := ai.NewMediaClient(cfg.Media.APIKey, cfg.Media.BaseURL, cfg.Media.Model, mediaPrompt)
+		mediaClient := ai.NewMediaClient(appConfig.Media.APIKey, appConfig.Media.BaseURL, appConfig.Media.Model, mediaPrompt)
 		hotMedia := prompt.NewHotPrompt(filepath.Join(promptsDir, "media_analyzer.md"), mediaPrompt)
 		mediaClient.SetSystemPromptGetter(hotMedia.Get)
 		waClient.SetMediaClient(mediaClient)
@@ -191,16 +191,16 @@ func run(configPath string) error {
 
 	// WhatsApp client runs in the background; the TUI owns the terminal.
 	waErr := make(chan error, 1)
-	go func() { waErr <- waClient.Run(ctx) }()
+	go func() { waErr <- waClient.Run(requestContext) }()
 
-	model := tui.NewModel(events, cfg.TUI.MaxLogs)
+	model := tui.NewModel(events, appConfig.TUI.MaxLogs)
 	model.SetConfigPath(configPath)
 	model.SetPromptsDir(promptsDir)
-	model.SetQRSize(cfg.WhatsApp.QRSize)
+	model.SetQRSize(appConfig.WhatsApp.QRSize)
 	model.SetReconnectHandler(waClient.Reconnect)
 	model.SetDisconnectHandler(waClient.Disconnect)
 	model.SetSessionsHandler(func() (string, error) {
-		sessions, err := hist.ListSessions()
+		sessions, err := historyStore.ListSessions()
 		if err != nil {
 			return "", err
 		}
@@ -216,38 +216,38 @@ func run(configPath string) error {
 	})
 	model.SetResetHandler(func(target string) (string, error) {
 		if strings.EqualFold(strings.TrimSpace(target), "all") {
-			n, err := hist.ResetAll()
+			n, err := historyStore.ResetAll()
 			if err != nil {
 				return "", err
 			}
 			return fmt.Sprintf("reset all: removed %d session(s)", n), nil
 		}
-		if err := hist.Reset(target); err != nil {
+		if err := historyStore.Reset(target); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("reset %s: history cleared", target), nil
 	})
 	model.SetCompactHandler(func(target string) (string, error) {
-		return waClient.CompactUser(ctx, target)
+		return waClient.CompactUser(requestContext, target)
 	})
 	model.SetResetMetricsHandler(waClient.ResetMetrics)
 	model.SetManageDataHandler(func() ([]tui.ManageUserItem, []tui.ManageGroupItem, error) {
-		sessions, err := hist.ListSessions()
+		sessions, err := historyStore.ListSessions()
 		if err != nil {
 			return nil, nil, err
 		}
 		users := make([]tui.ManageUserItem, 0, len(sessions))
 		for _, s := range sessions {
-			memory, err := hist.LoadMemory(s.UserID)
+			memory, err := historyStore.LoadMemory(s.UserID)
 			if err != nil {
 				return nil, nil, err
 			}
-			histMsgs, err := hist.Load(s.UserID)
+			historyMessages, err := historyStore.Load(s.UserID)
 			if err != nil {
 				return nil, nil, err
 			}
 			userMsgs, botMsgs := 0, 0
-			for _, m := range histMsgs {
+			for _, m := range historyMessages {
 				switch m.Role {
 				case "user":
 					userMsgs++
@@ -256,17 +256,17 @@ func run(configPath string) error {
 				}
 			}
 			users = append(users, tui.ManageUserItem{
-				UserID:      s.UserID,
-				Name:        waClient.UserName(s.UserID),
-				Messages:    s.Messages,
-				EstTokens:   aiClient.EstimateContextTokens(memory, histMsgs),
-				HasMemory:   strings.TrimSpace(memory) != "",
-				UpdatedAt:   s.UpdatedAt.Format("2006-01-02 15:04:05"),
-				UserMsgs:    userMsgs,
-				BotMsgs:     botMsgs,
+				UserID:    s.UserID,
+				Name:      waClient.UserName(s.UserID),
+				Messages:  s.Messages,
+				EstTokens: aiClient.EstimateContextTokens(memory, historyMessages),
+				HasMemory: strings.TrimSpace(memory) != "",
+				UpdatedAt: s.UpdatedAt.Format("2006-01-02 15:04:05"),
+				UserMsgs:  userMsgs,
+				BotMsgs:   botMsgs,
 			})
 		}
-		groups, err := waClient.ListGroups(ctx)
+		groups, err := waClient.ListGroups(requestContext)
 		if err != nil {
 			return nil, nil, err
 		}

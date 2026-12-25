@@ -23,22 +23,22 @@ func NewSendProgressTool() Tool {
 			},
 			"required": []string{"message"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Message string `json:"message"`
 			}
 			if err := json.Unmarshal(args, &in); err != nil {
 				return "", fmt.Errorf("parse send_progress args: %w", err)
 			}
-			msg := strings.TrimSpace(in.Message)
-			if msg == "" {
+			message := strings.TrimSpace(in.Message)
+			if message == "" {
 				return "", fmt.Errorf("message is required")
 			}
-			send := ProgressSenderFromContext(ctx)
+			send := ProgressSenderFromContext(requestContext)
 			if send == nil {
 				return "", fmt.Errorf("progress sender unavailable")
 			}
-			if err := send(ctx, msg); err != nil {
+			if err := send(requestContext, message); err != nil {
 				return "", err
 			}
 			return "progress message sent", nil

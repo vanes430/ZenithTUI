@@ -11,144 +11,144 @@ import (
 // handlePromptsKey handles key presses while the Prompts tab is active:
 // ctrl+s saves, arrows/typing edit the focused prompt file, and tab cycles
 // through the sorted file list.
-func (m Model) handlePromptsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if isCopyKey(msg) {
-		return m.copyPrompt()
+func (model Model) handlePromptsKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	if isCopyKey(message) {
+		return model.copyPrompt()
 	}
-	switch msg.String() {
+	switch message.String() {
 	case "ctrl+s":
-		return m, m.startPromptSave()
+		return model, model.startPromptSave()
 	case "tab":
-		if len(m.promptsFiles) > 0 && (m.promptsFocus+1)%len(m.promptsFiles) != m.promptsFocus {
-			if m.guardDiscardUnsaved("switch-file") {
-				return m, m.startPromptFileLoad((m.promptsFocus + 1) % len(m.promptsFiles))
+		if len(model.promptsFiles) > 0 && (model.promptsFocus+1)%len(model.promptsFiles) != model.promptsFocus {
+			if model.guardDiscardUnsaved("switch-file") {
+				return model, model.startPromptFileLoad((model.promptsFocus + 1) % len(model.promptsFiles))
 			}
 		}
-		return m, nil
+		return model, nil
 	case "shift+tab":
-		if len(m.promptsFiles) > 0 && (m.promptsFocus-1+len(m.promptsFiles))%len(m.promptsFiles) != m.promptsFocus {
-			if m.guardDiscardUnsaved("switch-file") {
-				return m, m.startPromptFileLoad((m.promptsFocus - 1 + len(m.promptsFiles)) % len(m.promptsFiles))
+		if len(model.promptsFiles) > 0 && (model.promptsFocus-1+len(model.promptsFiles))%len(model.promptsFiles) != model.promptsFocus {
+			if model.guardDiscardUnsaved("switch-file") {
+				return model, model.startPromptFileLoad((model.promptsFocus - 1 + len(model.promptsFiles)) % len(model.promptsFiles))
 			}
 		}
-		return m, nil
+		return model, nil
 	case "up":
-		m.movePromptsCursor(-1, 0)
-		m.ensurePromptsCursorVisible()
-		return m, nil
+		model.movePromptsCursor(-1, 0)
+		model.ensurePromptsCursorVisible()
+		return model, nil
 	case "down":
-		m.movePromptsCursor(1, 0)
-		m.ensurePromptsCursorVisible()
-		return m, nil
+		model.movePromptsCursor(1, 0)
+		model.ensurePromptsCursorVisible()
+		return model, nil
 	case "left":
-		m.movePromptsCursor(0, -1)
-		m.ensurePromptsCursorVisible()
-		return m, nil
+		model.movePromptsCursor(0, -1)
+		model.ensurePromptsCursorVisible()
+		return model, nil
 	case "right":
-		m.movePromptsCursor(0, 1)
-		m.ensurePromptsCursorVisible()
-		return m, nil
+		model.movePromptsCursor(0, 1)
+		model.ensurePromptsCursorVisible()
+		return model, nil
 	case "home":
-		m.promptsCursorCol = 0
-		m.ensurePromptsCursorVisible()
-		return m, nil
+		model.promptsCursorCol = 0
+		model.ensurePromptsCursorVisible()
+		return model, nil
 	case "end":
-		if len(m.promptsLines) > 0 {
-			row := clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
-			m.promptsCursorCol = len([]rune(m.promptsLines[row]))
+		if len(model.promptsLines) > 0 {
+			row := clampInt(model.promptsCursorRow, 0, len(model.promptsLines)-1)
+			model.promptsCursorCol = len([]rune(model.promptsLines[row]))
 		}
-		m.ensurePromptsCursorVisible()
-		return m, nil
+		model.ensurePromptsCursorVisible()
+		return model, nil
 	case "ctrl+home":
-		if len(m.promptsLines) > 0 {
-			m.promptsCursorRow = 0
-			m.promptsCursorCol = 0
-			m.ensurePromptsCursorVisible()
+		if len(model.promptsLines) > 0 {
+			model.promptsCursorRow = 0
+			model.promptsCursorCol = 0
+			model.ensurePromptsCursorVisible()
 		}
-		return m, nil
+		return model, nil
 	case "ctrl+end":
-		if len(m.promptsLines) > 0 {
-			m.promptsCursorRow = len(m.promptsLines) - 1
-			m.promptsCursorCol = len([]rune(m.promptsLines[m.promptsCursorRow]))
-			m.ensurePromptsCursorVisible()
+		if len(model.promptsLines) > 0 {
+			model.promptsCursorRow = len(model.promptsLines) - 1
+			model.promptsCursorCol = len([]rune(model.promptsLines[model.promptsCursorRow]))
+			model.ensurePromptsCursorVisible()
 		}
-		return m, nil
+		return model, nil
 	case "enter":
-		m.insertPromptNewline()
-		m.ensurePromptsCursorVisible()
-		return m, nil
+		model.insertPromptNewline()
+		model.ensurePromptsCursorVisible()
+		return model, nil
 	case "backspace":
-		m.deletePromptBackward()
-		m.ensurePromptsCursorVisible()
-		return m, nil
+		model.deletePromptBackward()
+		model.ensurePromptsCursorVisible()
+		return model, nil
 	case "delete":
-		m.deletePromptForward()
-		m.ensurePromptsCursorVisible()
-		return m, nil
+		model.deletePromptForward()
+		model.ensurePromptsCursorVisible()
+		return model, nil
 	case "pgup", "pgdown":
-		l := m.promptsLayout()
-		if l.ok && l.bodyH > 0 {
-			step := max(1, l.bodyH)
+		layout := model.promptsLayout()
+		if layout.ok && layout.bodyHeight > 0 {
+			step := max(1, layout.bodyHeight)
 			delta := -step
-			if msg.String() == "pgdown" {
+			if message.String() == "pgdown" {
 				delta = step
 			}
-			rows := m.promptVisualRows(m.promptsEditorTextWidth())
-			m.promptsScroll = clampInt(m.promptsScroll+delta, 0, max(0, len(rows)-l.bodyH))
+			rows := model.promptVisualRows(model.promptsEditorTextWidth())
+			model.promptsScroll = clampInt(model.promptsScroll+delta, 0, max(0, len(rows)-layout.bodyHeight))
 		}
-		return m, nil
+		return model, nil
 	}
 
-	if m.promptsCurrent == "" || len(m.promptsLines) == 0 {
-		return m, nil
+	if model.promptsCurrent == "" || len(model.promptsLines) == 0 {
+		return model, nil
 	}
-	if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && msg.Text != "" {
-		for _, r := range msg.Text {
-			if r == '\r' {
+	if message.Mod&(tea.ModCtrl|tea.ModAlt) == 0 && message.Text != "" {
+		for _, char := range message.Text {
+			if char == '\r' {
 				continue
 			}
-			if r == '\n' {
-				m.insertPromptNewline()
+			if char == '\n' {
+				model.insertPromptNewline()
 				continue
 			}
-			if unicode.IsControl(r) {
+			if unicode.IsControl(char) {
 				continue
 			}
-			m.insertPromptRune(r)
+			model.insertPromptRune(char)
 		}
-		m.ensurePromptsCursorVisible()
+		model.ensurePromptsCursorVisible()
 	}
-	return m, nil
+	return model, nil
 }
 
 // handlePromptsPaste inserts pasted text at the editor cursor, preserving
 // line breaks, and scrolls so the cursor stays visible.
-func (m Model) handlePromptsPaste(content string) (tea.Model, tea.Cmd) {
-	if m.promptsCurrent == "" || len(m.promptsLines) == 0 {
-		return m, nil
+func (model Model) handlePromptsPaste(content string) (tea.Model, tea.Cmd) {
+	if model.promptsCurrent == "" || len(model.promptsLines) == 0 {
+		return model, nil
 	}
-	m.insertPromptsText(content)
-	m.ensurePromptsCursorVisible()
-	return m, nil
+	model.insertPromptsText(content)
+	model.ensurePromptsCursorVisible()
+	return model, nil
 }
 
 // insertPromptsText splices pasted text into promptsLines at the cursor.
 // CRLF/CR normalize to LF, ANSI sequences and control runes (except tab)
 // are stripped, and the cursor lands right after the inserted text.
-func (m *Model) insertPromptsText(content string) {
+func (model *Model) insertPromptsText(content string) {
 	content = ansi.Strip(content)
 	content = strings.ReplaceAll(content, "\r\n", "\n")
 	content = strings.ReplaceAll(content, "\r", "\n")
 	parts := strings.Split(content, "\n")
 	for i, part := range parts {
-		var b strings.Builder
-		b.Grow(len(part))
-		for _, r := range part {
-			if r == '\t' || !unicode.IsControl(r) {
-				b.WriteRune(r)
+		var builder strings.Builder
+		builder.Grow(len(part))
+		for _, char := range part {
+			if char == '\t' || !unicode.IsControl(char) {
+				builder.WriteRune(char)
 			}
 		}
-		parts[i] = b.String()
+		parts[i] = builder.String()
 	}
 	changed := len(parts) > 1
 	if !changed {
@@ -160,44 +160,44 @@ func (m *Model) insertPromptsText(content string) {
 		}
 	}
 	if changed {
-		m.promptsDirty = true
+		model.promptsDirty = true
 	}
-	if len(m.promptsLines) == 0 {
-		m.promptsLines = []string{""}
-		m.promptsCursorRow = 0
-		m.promptsCursorCol = 0
+	if len(model.promptsLines) == 0 {
+		model.promptsLines = []string{""}
+		model.promptsCursorRow = 0
+		model.promptsCursorCol = 0
 	}
-	row := clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
-	rs := []rune(m.promptsLines[row])
-	col := clampInt(m.promptsCursorCol, 0, len(rs))
-	prefix, suffix := string(rs[:col]), string(rs[col:])
+	row := clampInt(model.promptsCursorRow, 0, len(model.promptsLines)-1)
+	runes := []rune(model.promptsLines[row])
+	col := clampInt(model.promptsCursorCol, 0, len(runes))
+	prefix, suffix := string(runes[:col]), string(runes[col:])
 	if len(parts) == 1 {
-		m.promptsLines[row] = prefix + parts[0] + suffix
-		m.promptsCursorRow = row
-		m.promptsCursorCol = col + len([]rune(parts[0]))
+		model.promptsLines[row] = prefix + parts[0] + suffix
+		model.promptsCursorRow = row
+		model.promptsCursorCol = col + len([]rune(parts[0]))
 		return
 	}
 	inserted := make([]string, 0, len(parts))
 	inserted = append(inserted, prefix+parts[0])
 	inserted = append(inserted, parts[1:len(parts)-1]...)
 	inserted = append(inserted, parts[len(parts)-1]+suffix)
-	lines := make([]string, 0, len(m.promptsLines)+len(inserted)-1)
-	lines = append(lines, m.promptsLines[:row]...)
+	lines := make([]string, 0, len(model.promptsLines)+len(inserted)-1)
+	lines = append(lines, model.promptsLines[:row]...)
 	lines = append(lines, inserted...)
-	lines = append(lines, m.promptsLines[row+1:]...)
-	m.promptsLines = lines
-	m.promptsCursorRow = row + len(parts) - 1
-	m.promptsCursorCol = len([]rune(parts[len(parts)-1]))
+	lines = append(lines, model.promptsLines[row+1:]...)
+	model.promptsLines = lines
+	model.promptsCursorRow = row + len(parts) - 1
+	model.promptsCursorCol = len([]rune(parts[len(parts)-1]))
 }
 
 // copyPrompt copies the current prompt file content to the clipboard.
-func (m Model) copyPrompt() (tea.Model, tea.Cmd) {
-	if m.promptsCurrent == "" {
-		m.promptsStatus = "✗ no prompt file selected"
-		m.promptsStatusErr = true
-		return m, nil
+func (model Model) copyPrompt() (tea.Model, tea.Cmd) {
+	if model.promptsCurrent == "" {
+		model.promptsStatus = "✗ no prompt file selected"
+		model.promptsStatusErr = true
+		return model, nil
 	}
-	m.promptsStatus = "✓ Copied prompt"
-	m.promptsStatusErr = false
-	return m, tea.SetClipboard(strings.Join(m.promptsLines, "\n"))
+	model.promptsStatus = "✓ Copied prompt"
+	model.promptsStatusErr = false
+	return model, tea.SetClipboard(strings.Join(model.promptsLines, "\n"))
 }

@@ -8,162 +8,162 @@ import (
 )
 
 // ExitAction reports how the program should exit after Run() returns.
-func (m Model) ExitAction() ExitAction { return m.exitAction }
+func (model Model) ExitAction() ExitAction { return model.exitAction }
 
 // Init subscribes to the event channel and starts the 1s stats tick.
-func (m Model) Init() tea.Cmd {
-	return tea.Batch(WaitForEvent(m.events), tickEvery(time.Second))
+func (model Model) Init() tea.Cmd {
+	return tea.Batch(WaitForEvent(model.events), tickEvery(time.Second))
 }
 
 // Update applies events, key presses, window resizes, and ticks. It never
 // blocks on I/O.
-func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
+func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
+	switch message := message.(type) {
 	case Event:
-		m.apply(msg)
-		return m, WaitForEvent(m.events)
+		model.apply(message)
+		return model, WaitForEvent(model.events)
 	case tickMsg:
-		m.stats = sampleStats()
-		m.stats.startTime = m.startedAt
-		m.statsLoaded = true
-		return m, tickEvery(time.Second)
+		model.stats = sampleStats()
+		model.stats.startTime = model.startedAt
+		model.statsLoaded = true
+		return model, tickEvery(time.Second)
 	case compactResultMsg:
-		if msg.err != nil {
-			m.addLog("err", "compact: "+msg.err.Error())
+		if message.err != nil {
+			model.addLog("err", "compact: "+message.err.Error())
 		} else {
-			m.addLog("info", msg.out)
+			model.addLog("info", message.out)
 		}
-		if m.activeTab == TabManage {
-			return m, m.startManageRefresh()
+		if model.activeTab == TabManage {
+			return model, model.startManageRefresh()
 		}
-		return m, nil
+		return model, nil
 	case manageDataMsg:
-		return m.handleManageData(msg)
+		return model.handleManageData(message)
 	case manageToggleMsg:
-		return m.handleManageToggle(msg)
+		return model.handleManageToggle(message)
 	case manageActionResultMsg:
-		return m.handleManageAction(msg)
+		return model.handleManageAction(message)
 	case configLoadedMsg:
-		return m.handleConfigLoaded(msg)
+		return model.handleConfigLoaded(message)
 	case configSavedMsg:
-		return m.handleConfigSaved(msg)
+		return model.handleConfigSaved(message)
 	case promptsListMsg:
-		return m.handlePromptsList(msg)
+		return model.handlePromptsList(message)
 	case promptFileMsg:
-		return m.handlePromptFile(msg)
+		return model.handlePromptFile(message)
 	case promptSavedMsg:
-		return m.handlePromptSaved(msg)
+		return model.handlePromptSaved(message)
 	case aiRawExportedMsg:
-		return m.handleAIRawExported(msg)
+		return model.handleAIRawExported(message)
 	case tea.WindowSizeMsg:
-		if msg.Width > 0 {
-			m.width = msg.Width
+		if message.Width > 0 {
+			model.width = message.Width
 		}
-		if msg.Height > 0 {
-			m.height = msg.Height
+		if message.Height > 0 {
+			model.height = message.Height
 		}
-		return m, nil
+		return model, nil
 	case tea.PasteMsg:
-		return m.handlePaste(msg)
+		return model.handlePaste(message)
 	case tea.KeyPressMsg:
-		return m.handleKey(msg)
+		return model.handleKey(message)
 	case tea.MouseClickMsg:
-		return m.handleMouseClick(msg)
+		return model.handleMouseClick(message)
 	case tea.MouseMotionMsg:
-		return m.handleMouseMotion(msg)
+		return model.handleMouseMotion(message)
 	case tea.MouseReleaseMsg:
-		return m.handleMouse(msg)
+		return model.handleMouse(message)
 	case tea.MouseWheelMsg:
-		return m.handleWheel(msg)
+		return model.handleWheel(message)
 	}
-	return m, nil
+	return model, nil
 }
 
 // exitWith records the exit action and quits the Bubble Tea program.
-func (m Model) exitWith(action ExitAction) (tea.Model, tea.Cmd) {
-	m.exitAction = action
-	return m, tea.Quit
+func (model Model) exitWith(action ExitAction) (tea.Model, tea.Cmd) {
+	model.exitAction = action
+	return model, tea.Quit
 }
 
 // doReconnect logs and invokes the registered reconnect handler, if any.
-func (m *Model) doReconnect() {
-	m.addLog("info", "reconnect requested via TUI")
-	if m.onReconnect != nil {
-		m.onReconnect()
+func (model *Model) doReconnect() {
+	model.addLog("info", "reconnect requested via TUI")
+	if model.onReconnect != nil {
+		model.onReconnect()
 	}
 }
 
 // doDisconnect logs and invokes the registered disconnect handler when
 // connected.
-func (m *Model) doDisconnect() {
-	if m.status != StatusConnected {
+func (model *Model) doDisconnect() {
+	if model.status != StatusConnected {
 		return
 	}
-	m.addLog("info", "disconnect requested via TUI")
-	if m.onDisconnect != nil {
-		m.onDisconnect()
+	model.addLog("info", "disconnect requested via TUI")
+	if model.onDisconnect != nil {
+		model.onDisconnect()
 	}
 }
 
 // apply updates the model state from one incoming event.
-func (m *Model) apply(ev Event) {
-	switch e := ev.(type) {
+func (model *Model) apply(event Event) {
+	switch typedEvent := event.(type) {
 	case QRCodeEvent:
-		m.status = StatusPairing
-		m.qrLink = m.qrURL(e.Code)
-		m.addLogLink("info", "WhatsApp pairing QR received — Scan QR: [ Click Here ]", m.qrLink)
+		model.status = StatusPairing
+		model.qrLink = model.qrURL(typedEvent.Code)
+		model.addLogLink("info", "WhatsApp pairing QR received — Scan QR: [ Click Here ]", model.qrLink)
 	case StatusEvent:
-		m.status = e.Status
-		if e.Status == StatusConnected {
-			m.qrLink = ""
+		model.status = typedEvent.Status
+		if typedEvent.Status == StatusConnected {
+			model.qrLink = ""
 		}
-		if e.BotNumber != "" {
-			m.botNumber = sanitizeText(e.BotNumber)
+		if typedEvent.BotNumber != "" {
+			model.botNumber = sanitizeText(typedEvent.BotNumber)
 		}
-		if e.Status == StatusDisconnected && strings.EqualFold(e.Detail, "logged out") {
-			m.botNumber = ""
+		if typedEvent.Status == StatusDisconnected && strings.EqualFold(typedEvent.Detail, "logged out") {
+			model.botNumber = ""
 		}
-		if e.Detail != "" {
-			m.statusMsg = sanitizeText(e.Detail)
+		if typedEvent.Detail != "" {
+			model.statusMsg = sanitizeText(typedEvent.Detail)
 		}
-		m.addLog("info", "WhatsApp "+e.Status.String()+": "+e.Detail)
+		model.addLog("info", "WhatsApp "+typedEvent.Status.String()+": "+typedEvent.Detail)
 	case ChatEvent:
-		user := sanitizeUser(e.User)
-		role := sanitizeText(e.Role)
-		content := sanitizeText(e.Content)
-		m.sessions = append(m.sessions, ChatEvent{
+		user := sanitizeUser(typedEvent.User)
+		role := sanitizeText(typedEvent.Role)
+		content := sanitizeText(typedEvent.Content)
+		model.sessions = append(model.sessions, ChatEvent{
 			User: user, Role: role,
-			Content: content, Timestamp: e.Timestamp,
+			Content: content, Timestamp: typedEvent.Timestamp,
 		})
 		// Bound the sessions panel to the last 20 turns.
-		if len(m.sessions) > 20 {
-			m.sessions = m.sessions[len(m.sessions)-20:]
+		if len(model.sessions) > 20 {
+			model.sessions = model.sessions[len(model.sessions)-20:]
 		}
 		if strings.EqualFold(role, "user") {
-			m.addLog("in", user+": "+content)
+			model.addLog("in", user+": "+content)
 		} else if strings.EqualFold(role, "assistant") {
-			m.addLog("out", user+": "+content)
+			model.addLog("out", user+": "+content)
 		}
 	case CacheMetricsEvent:
-		m.requests = e.Requests
-		m.cachedTokens = e.CachedTokens
-		m.promptTokens = e.PromptTokens
-		m.completionTokens = e.CompletionTokens
-		m.avgTPS = e.AvgTPS
+		model.requests = typedEvent.Requests
+		model.cachedTokens = typedEvent.CachedTokens
+		model.promptTokens = typedEvent.PromptTokens
+		model.completionTokens = typedEvent.CompletionTokens
+		model.avgTPS = typedEvent.AvgTPS
 	case LogEvent:
-		m.appendLog(e)
+		model.appendLog(typedEvent)
 	case WorkerStatusEvent:
-		m.workerBusy = e.Busy
-		m.workerQueued = e.Queued
+		model.workerBusy = typedEvent.Busy
+		model.workerQueued = typedEvent.Queued
 	case AIRawEvent:
-		m.appendAIRawEvent(e)
+		model.appendAIRawEvent(typedEvent)
 	}
 }
 
 // CacheHitRate returns cumulative cached/prompt tokens as a percentage.
-func (m Model) CacheHitRate() float64 {
-	if m.promptTokens <= 0 {
+func (model Model) CacheHitRate() float64 {
+	if model.promptTokens <= 0 {
 		return 0
 	}
-	return 100 * float64(m.cachedTokens) / float64(m.promptTokens)
+	return 100 * float64(model.cachedTokens) / float64(model.promptTokens)
 }

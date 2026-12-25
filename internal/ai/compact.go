@@ -31,7 +31,7 @@ const compactionSystemPrompt = `<role>You are the memory compaction agent for a 
 // conversation turns into a concise Markdown memory document using the
 // configured compact mini-agent model, with no tools exposed. It returns the
 // trimmed memory.
-func (c *Client) Compact(ctx context.Context, existingMemory string, older []history.Message) (string, error) {
+func (client *Client) Compact(requestContext context.Context, existingMemory string, older []history.Message) (string, error) {
 	var b strings.Builder
 	b.WriteString("<existing_memory>\n")
 	if trimmed := strings.TrimSpace(existingMemory); trimmed != "" {
@@ -48,22 +48,22 @@ func (c *Client) Compact(ctx context.Context, existingMemory string, older []his
 	}
 	b.WriteString("</older_conversation>\n\nProduce the updated Markdown memory document now.")
 
-	model := c.compactModel
+	model := client.compactModel
 	if model == "" {
-		model = c.model
+		model = client.model
 	}
 	params := openai.ChatCompletionNewParams{
 		Model: model,
 		Messages: []openai.ChatCompletionMessageParamUnion{
-			openai.SystemMessage(c.effectiveCompactSystemPrompt()),
+			openai.SystemMessage(client.effectiveCompactSystemPrompt()),
 			openai.UserMessage(b.String()),
 		},
 	}
-	if c.reasoningEffort != "" {
-		params.ReasoningEffort = shared.ReasoningEffort(c.reasoningEffort)
+	if client.reasoningEffort != "" {
+		params.ReasoningEffort = shared.ReasoningEffort(client.reasoningEffort)
 	}
 
-	completion, err := c.inner.Chat.Completions.New(ctx, params)
+	completion, err := client.inner.Chat.Completions.New(requestContext, params)
 	if err != nil {
 		return "", fmt.Errorf("ai: compact completion: %w", err)
 	}

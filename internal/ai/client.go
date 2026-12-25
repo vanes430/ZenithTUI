@@ -59,95 +59,95 @@ func NewClient(apiKey, baseURL, model, systemPrompt, cacheKeyPrefix string, maxT
 }
 
 // RegisterTool adds or replaces a tool exposed to the model.
-func (c *Client) RegisterTool(t tools.Tool) {
-	c.tools.Register(t)
+func (client *Client) RegisterTool(t tools.Tool) {
+	client.tools.Register(t)
 }
 
 // ToolNames returns the registered tool names sorted alphabetically.
-func (c *Client) ToolNames() []string {
-	return c.tools.Names()
+func (client *Client) ToolNames() []string {
+	return client.tools.Names()
 }
 
 // SetMiniModels configures the models used by the tools-free mini-agents. An
 // empty value falls back to the client's main model.
-func (c *Client) SetMiniModels(compactModel, searchCleanerModel, fetchCleanerModel string) {
+func (client *Client) SetMiniModels(compactModel, searchCleanerModel, fetchCleanerModel string) {
 	if compactModel == "" {
-		compactModel = c.model
+		compactModel = client.model
 	}
 	if searchCleanerModel == "" {
-		searchCleanerModel = c.model
+		searchCleanerModel = client.model
 	}
 	if fetchCleanerModel == "" {
-		fetchCleanerModel = c.model
+		fetchCleanerModel = client.model
 	}
-	c.compactModel = compactModel
-	c.searchCleanerModel = searchCleanerModel
-	c.fetchCleanerModel = fetchCleanerModel
+	client.compactModel = compactModel
+	client.searchCleanerModel = searchCleanerModel
+	client.fetchCleanerModel = fetchCleanerModel
 }
 
 // SetMiniPrompts configures the system prompts used by the tools-free
 // mini-agents. An empty value falls back to the built-in default prompt.
-func (c *Client) SetMiniPrompts(compactPrompt, searchCleanerPrompt, fetchCleanerPrompt string) {
-	c.compactPrompt = compactPrompt
-	c.searchCleanerPrompt = searchCleanerPrompt
-	c.fetchCleanerPrompt = fetchCleanerPrompt
+func (client *Client) SetMiniPrompts(compactPrompt, searchCleanerPrompt, fetchCleanerPrompt string) {
+	client.compactPrompt = compactPrompt
+	client.searchCleanerPrompt = searchCleanerPrompt
+	client.fetchCleanerPrompt = fetchCleanerPrompt
 }
 
 // SetSystemPromptGetter installs a live system-prompt getter. When set, it is
 // consulted on every request so edits to the prompt file apply immediately.
-func (c *Client) SetSystemPromptGetter(fn func() string) {
-	c.systemPromptGetter = fn
+func (client *Client) SetSystemPromptGetter(fn func() string) {
+	client.systemPromptGetter = fn
 }
 
 // SetMiniPromptGetters installs live prompt getters for the tools-free
 // mini-agents (compact.md, search_cleaner.md, fetch_cleaner.md).
-func (c *Client) SetMiniPromptGetters(compact, searchCleaner, fetchCleaner func() string) {
-	c.compactPromptGetter = compact
-	c.searchCleanerPromptGetter = searchCleaner
-	c.fetchCleanerPromptGetter = fetchCleaner
+func (client *Client) SetMiniPromptGetters(compact, searchCleaner, fetchCleaner func() string) {
+	client.compactPromptGetter = compact
+	client.searchCleanerPromptGetter = searchCleaner
+	client.fetchCleanerPromptGetter = fetchCleaner
 }
 
-func (c *Client) effectiveSystemPrompt() string {
-	if c.systemPromptGetter != nil {
-		if s := c.systemPromptGetter(); s != "" {
+func (client *Client) effectiveSystemPrompt() string {
+	if client.systemPromptGetter != nil {
+		if s := client.systemPromptGetter(); s != "" {
 			return s
 		}
 	}
-	return c.systemPrompt
+	return client.systemPrompt
 }
 
-func (c *Client) effectiveCompactSystemPrompt() string {
-	if c.compactPromptGetter != nil {
-		if s := c.compactPromptGetter(); s != "" {
+func (client *Client) effectiveCompactSystemPrompt() string {
+	if client.compactPromptGetter != nil {
+		if s := client.compactPromptGetter(); s != "" {
 			return s
 		}
 	}
-	if c.compactPrompt != "" {
-		return c.compactPrompt
+	if client.compactPrompt != "" {
+		return client.compactPrompt
 	}
 	return compactionSystemPrompt
 }
 
-func (c *Client) effectiveSearchCleanerSystemPrompt() string {
-	if c.searchCleanerPromptGetter != nil {
-		if s := c.searchCleanerPromptGetter(); s != "" {
+func (client *Client) effectiveSearchCleanerSystemPrompt() string {
+	if client.searchCleanerPromptGetter != nil {
+		if s := client.searchCleanerPromptGetter(); s != "" {
 			return s
 		}
 	}
-	if c.searchCleanerPrompt != "" {
-		return c.searchCleanerPrompt
+	if client.searchCleanerPrompt != "" {
+		return client.searchCleanerPrompt
 	}
 	return searchSummarySystemPrompt
 }
 
-func (c *Client) effectiveFetchCleanerSystemPrompt() string {
-	if c.fetchCleanerPromptGetter != nil {
-		if s := c.fetchCleanerPromptGetter(); s != "" {
+func (client *Client) effectiveFetchCleanerSystemPrompt() string {
+	if client.fetchCleanerPromptGetter != nil {
+		if s := client.fetchCleanerPromptGetter(); s != "" {
 			return s
 		}
 	}
-	if c.fetchCleanerPrompt != "" {
-		return c.fetchCleanerPrompt
+	if client.fetchCleanerPrompt != "" {
+		return client.fetchCleanerPrompt
 	}
 	return fetchSummarySystemPrompt
 }
@@ -162,11 +162,11 @@ type Result struct {
 
 // CacheHitRate returns CachedTokens / PromptTokens, or 0 when no prompt
 // tokens were reported.
-func (r *Result) CacheHitRate() float64 {
-	if r.PromptTokens <= 0 {
+func (result *Result) CacheHitRate() float64 {
+	if result.PromptTokens <= 0 {
 		return 0
 	}
-	return float64(r.CachedTokens) / float64(r.PromptTokens)
+	return float64(result.CachedTokens) / float64(result.PromptTokens)
 }
 
 var unsafeIdentifierPattern = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -179,20 +179,20 @@ func sanitizeIdentifier(id string) string {
 
 // CacheKey builds the stable per-user prompt cache key:
 // "<prefix>:<sanitizedUserID>". Stable across restarts for the same user.
-func (c *Client) CacheKey(userID string) string {
-	return c.cacheKeyPrefix + ":" + sanitizeIdentifier(userID)
+func (client *Client) CacheKey(userID string) string {
+	return client.cacheKeyPrefix + ":" + sanitizeIdentifier(userID)
 }
 
 // buildMessages assembles the request messages: immutable static system
 // prompt first, then the optional user memory block (when non-empty), then
-// the append-only history turns. Never mutates hist.
-func buildMessages(systemPrompt, memory string, hist []history.Message) []openai.ChatCompletionMessageParamUnion {
-	msgs := make([]openai.ChatCompletionMessageParamUnion, 0, len(hist)+2)
+// the append-only history turns. Never mutates historyMessages.
+func buildMessages(systemPrompt, memory string, historyMessages []history.Message) []openai.ChatCompletionMessageParamUnion {
+	msgs := make([]openai.ChatCompletionMessageParamUnion, 0, len(historyMessages)+2)
 	msgs = append(msgs, openai.SystemMessage(systemPrompt))
 	if strings.TrimSpace(memory) != "" {
 		msgs = append(msgs, openai.SystemMessage("<user_memory>\n"+strings.TrimSpace(memory)+"\n</user_memory>"))
 	}
-	for _, m := range hist {
+	for _, m := range historyMessages {
 		switch m.Role {
 		case "assistant":
 			msgs = append(msgs, openai.ChatCompletionMessageParamOfAssistant(m.Content))
@@ -206,15 +206,15 @@ func buildMessages(systemPrompt, memory string, hist []history.Message) []openai
 // EstimateContextTokens approximates the prompt token count for a request
 // built from the static system prompt, the user's memory, the registered tool
 // specs, and the provided history turns.
-func (c *Client) EstimateContextTokens(memory string, hist []history.Message) int {
-	tokens := len(c.effectiveSystemPrompt()) / 4
+func (client *Client) EstimateContextTokens(memory string, historyMessages []history.Message) int {
+	tokens := len(client.effectiveSystemPrompt()) / 4
 	tokens += len(memory) / 4
-	if c.tools != nil {
-		if b, err := json.Marshal(c.tools.Specs()); err == nil {
+	if client.tools != nil {
+		if b, err := json.Marshal(client.tools.Specs()); err == nil {
 			tokens += len(b) / 4
 		}
 	}
-	for _, m := range hist {
+	for _, m := range historyMessages {
 		t := len(m.Content) / 4
 		if t < 1 {
 			t = 1
@@ -233,13 +233,13 @@ type RawObserver func(direction, model, summary, payload string)
 type rawObserverKey struct{}
 
 // WithRawObserver returns a context carrying fn as the raw AI observer.
-func WithRawObserver(ctx context.Context, fn RawObserver) context.Context {
-	return context.WithValue(ctx, rawObserverKey{}, fn)
+func WithRawObserver(requestContext context.Context, fn RawObserver) context.Context {
+	return context.WithValue(requestContext, rawObserverKey{}, fn)
 }
 
-// rawObserverFromContext returns the raw AI observer carried by ctx, if any.
-func rawObserverFromContext(ctx context.Context) RawObserver {
-	fn, _ := ctx.Value(rawObserverKey{}).(RawObserver)
+// rawObserverFromContext returns the raw AI observer carried by requestContext, if any.
+func rawObserverFromContext(requestContext context.Context) RawObserver {
+	fn, _ := requestContext.Value(rawObserverKey{}).(RawObserver)
 	return fn
 }
 
@@ -251,12 +251,12 @@ type steerDrainerKey struct{}
 
 // WithSteerDrainer returns a context carrying fn as the mid-turn steer
 // drainer consulted by Reply between tool rounds.
-func WithSteerDrainer(ctx context.Context, fn SteerDrainer) context.Context {
-	return context.WithValue(ctx, steerDrainerKey{}, fn)
+func WithSteerDrainer(requestContext context.Context, fn SteerDrainer) context.Context {
+	return context.WithValue(requestContext, steerDrainerKey{}, fn)
 }
 
-// steerDrainerFromContext returns the steer drainer carried by ctx, if any.
-func steerDrainerFromContext(ctx context.Context) SteerDrainer {
-	fn, _ := ctx.Value(steerDrainerKey{}).(SteerDrainer)
+// steerDrainerFromContext returns the steer drainer carried by requestContext, if any.
+func steerDrainerFromContext(requestContext context.Context) SteerDrainer {
+	fn, _ := requestContext.Value(steerDrainerKey{}).(SteerDrainer)
 	return fn
 }

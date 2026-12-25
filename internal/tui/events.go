@@ -16,8 +16,8 @@ const (
 )
 
 // String returns the human-readable status label.
-func (s Status) String() string {
-	switch s {
+func (status Status) String() string {
+	switch status {
 	case StatusPairing:
 		return "Pairing"
 	case StatusConnected:
@@ -52,9 +52,9 @@ func NewEventChannel(buffer int) EventChannel { return make(EventChannel, buffer
 
 // Emit is a non-blocking send; drops the event if the buffer is full rather
 // than stalling the producer.
-func (c EventChannel) Emit(ev Event) {
+func (channel EventChannel) Emit(event Event) {
 	select {
-	case c <- ev:
+	case channel <- event:
 	default:
 	}
 }
@@ -137,17 +137,17 @@ func (WorkerStatusEvent) isEvent() {}
 func (AIRawEvent) isEvent()        {}
 
 // tickEvery returns a tea.Cmd that ticks once after d and emits tickMsg.
-func tickEvery(d time.Duration) tea.Cmd {
-	return tea.Tick(d, func(t time.Time) tea.Msg { return tickMsg(t) })
+func tickEvery(duration time.Duration) tea.Cmd {
+	return tea.Tick(duration, func(now time.Time) tea.Msg { return tickMsg(now) })
 }
 
 // WaitForEvent blocks until an Event arrives on ch. Used as a tea.Cmd.
-func WaitForEvent(ch <-chan Event) tea.Cmd {
+func WaitForEvent(eventStream <-chan Event) tea.Cmd {
 	return func() tea.Msg {
-		ev, ok := <-ch
+		event, ok := <-eventStream
 		if !ok {
 			return nil
 		}
-		return ev
+		return event
 	}
 }

@@ -22,7 +22,7 @@ func promptTextStyle(line string) lipgloss.Style {
 }
 
 // renderPromptsFileRow renders one selectable file row in the left list.
-func (m Model) renderPromptsFileRow(name string, selected bool) string {
+func (model Model) renderPromptsFileRow(name string, selected bool) string {
 	if selected {
 		marker := lipgloss.NewStyle().Foreground(cDim).Render("· ")
 		nameStyle := lipgloss.NewStyle().Foreground(cBright)
@@ -64,12 +64,12 @@ func renderPromptEditorSegment(line string, start, end, cursorCol int, isCursor 
 	var cells []editorCell
 	col := 0
 	for i := start; i < end && i < len(runes); i++ {
-		r := runes[i]
+		char := runes[i]
 		sel := selStart >= 0 && i >= selStart && i < selEnd
 		switch {
-		case r == '\r':
+		case char == '\r':
 			continue
-		case r == '\t':
+		case char == '\t':
 			for k := 0; k < 4; k++ {
 				style := textStyle
 				cur := isCursor && i == cursorCol && k == 0
@@ -82,7 +82,7 @@ func renderPromptEditorSegment(line string, start, end, cursorCol int, isCursor 
 				col++
 				_ = col
 			}
-		case unicode.IsControl(r):
+		case unicode.IsControl(char):
 			continue
 		default:
 			style := textStyle
@@ -92,7 +92,7 @@ func renderPromptEditorSegment(line string, start, end, cursorCol int, isCursor 
 			} else if cur {
 				style = cursorStyle
 			}
-			cells = append(cells, editorCell{text: string(r), style: style, cursor: cur})
+			cells = append(cells, editorCell{text: string(char), style: style, cursor: cur})
 		}
 	}
 	// Trailing block cell: the cursor is at the very end of the logical
@@ -104,9 +104,9 @@ func renderPromptEditorSegment(line string, start, end, cursorCol int, isCursor 
 		}
 		cells = append(cells, editorCell{text: " ", style: tstyle, cursor: true})
 	}
-	var b strings.Builder
+	var builder strings.Builder
 	for _, cell := range cells {
-		b.WriteString(cell.style.Render(cell.text))
+		builder.WriteString(cell.style.Render(cell.text))
 	}
-	return fitStyled(b.String(), width)
+	return fitStyled(builder.String(), width)
 }

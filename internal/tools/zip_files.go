@@ -49,7 +49,7 @@ func NewZipFilesTool() Tool {
 			},
 			"required": []string{},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Action    string   `json:"action"`
 				Output    string   `json:"output"`
@@ -67,7 +67,7 @@ func NewZipFilesTool() Tool {
 			}
 			switch action {
 			case "extract":
-				return runZipExtract(ctx, in.Path, in.Dest, in.Overwrite)
+				return runZipExtract(requestContext, in.Path, in.Dest, in.Overwrite)
 			case "archive":
 				// fall through to existing archive behavior below
 			default:
@@ -79,7 +79,7 @@ func NewZipFilesTool() Tool {
 			if strings.TrimSpace(in.Output) == "" {
 				return "", fmt.Errorf("output is required for archive action")
 			}
-			return runZipArchive(ctx, in.Output, in.Paths, in.Overwrite)
+			return runZipArchive(requestContext, in.Output, in.Paths, in.Overwrite)
 		},
 	}
 }

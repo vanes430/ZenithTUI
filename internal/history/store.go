@@ -42,7 +42,7 @@ func NewStore(dir string, maxMessages int) *Store {
 
 var unsafeFilenamePattern = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// sanitizeJIDForFilename maps a WhatsApp JID (e.g. "12345@s.whatsapp.net") to
+// sanitizeJIDForFilename maps a WhatsApp JID (e.g. "12345@store.whatsapp.net") to
 // a safe filename component. Everything outside [A-Za-z0-9._-] becomes "_".
 func sanitizeJIDForFilename(jid string) string {
 	name := unsafeFilenamePattern.ReplaceAllString(jid, "_")
@@ -52,33 +52,33 @@ func sanitizeJIDForFilename(jid string) string {
 	return name
 }
 
-func (s *Store) userDirectory(jid string) string {
-	return filepath.Join(s.dir, sanitizeJIDForFilename(jid))
+func (store *Store) userDirectory(jid string) string {
+	return filepath.Join(store.dir, sanitizeJIDForFilename(jid))
 }
 
-func (s *Store) historyPathFor(jid string) string {
-	return filepath.Join(s.userDirectory(jid), "history.json")
+func (store *Store) historyPathFor(jid string) string {
+	return filepath.Join(store.userDirectory(jid), "history.json")
 }
 
-func (s *Store) memoryFilePathFor(jid string) string {
-	return filepath.Join(s.userDirectory(jid), "memory.json")
+func (store *Store) memoryFilePathFor(jid string) string {
+	return filepath.Join(store.userDirectory(jid), "memory.json")
 }
 
 // userMutexFor returns the per-user mutex, creating it on first use.
-func (s *Store) userMutexFor(jid string) *sync.Mutex {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	m, ok := s.locks[jid]
+func (store *Store) userMutexFor(jid string) *sync.Mutex {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	m, ok := store.locks[jid]
 	if !ok {
 		m = &sync.Mutex{}
-		s.locks[jid] = m
+		store.locks[jid] = m
 	}
 	return m
 }
 
 // WithUserLock serializes fn for the given user JID.
-func (s *Store) WithUserLock(jid string, fn func() error) error {
-	m := s.userMutexFor(jid)
+func (store *Store) WithUserLock(jid string, fn func() error) error {
+	m := store.userMutexFor(jid)
 	m.Lock()
 	defer m.Unlock()
 	return fn()
@@ -86,46 +86,46 @@ func (s *Store) WithUserLock(jid string, fn func() error) error {
 
 // Load returns the stored messages for jid (empty slice if none).
 // Callers should hold WithUserLock when reading for mutation decisions.
-func (s *Store) Load(jid string) ([]Message, error) {
-	b, err := os.ReadFile(s.historyPathFor(jid))
+func (store *Store) Load(jid string) ([]Message, error) {
+	b, err := os.ReadFile(store.historyPathFor(jid))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("history: read %s: %w", jid, err)
+		return nil, fmt.Errorf("history: read %store: %w", jid, err)
 	}
 	var msgs []Message
 	if err := json.Unmarshal(b, &msgs); err != nil {
-		return nil, fmt.Errorf("history: parse %s: %w", jid, err)
+		return nil, fmt.Errorf("history: parse %store: %w", jid, err)
 	}
 	return msgs, nil
 }
 
-// Append adds msg to jid's history and persists it atomically. When the
+// Append adds message to jid'store history and persists it atomically. When the
 // history exceeds maxMessages, the oldest entries are dropped (front-trim).
-func (s *Store) Append(jid string, msg Message) error {
-	m := s.userMutexFor(jid)
+func (store *Store) Append(jid string, message Message) error {
+	m := store.userMutexFor(jid)
 	m.Lock()
 	defer m.Unlock()
-	return s.appendMessageLocked(jid, msg)
+	return store.appendMessageLocked(jid, message)
 }
 
-func (s *Store) appendMessageLocked(jid string, msg Message) error {
-	msgs, err := s.Load(jid)
+func (store *Store) appendMessageLocked(jid string, message Message) error {
+	msgs, err := store.Load(jid)
 	if err != nil {
 		return err
 	}
-	msgs = append(msgs, msg)
-	if s.maxMessages > 0 && len(msgs) > s.maxMessages {
-		msgs = msgs[len(msgs)-s.maxMessages:]
+	msgs = append(msgs, message)
+	if store.maxMessages > 0 && len(msgs) > store.maxMessages {
+		msgs = msgs[len(msgs)-store.maxMessages:]
 	}
-	return s.saveHistory(jid, msgs)
+	return store.saveHistory(jid, msgs)
 }
 
 // AppendTurn is a convenience for appending a role/content pair with the
 // current timestamp.
-func (s *Store) AppendTurn(jid, role, content string) error {
-	return s.Append(jid, Message{
+func (store *Store) AppendTurn(jid, role, content string) error {
+	return store.Append(jid, Message{
 		Role:      role,
 		Content:   content,
 		Timestamp: time.Now().UTC(),
@@ -134,8 +134,8 @@ func (s *Store) AppendTurn(jid, role, content string) error {
 
 // AppendTurnLocked appends a role/content pair assuming the caller already
 // holds WithUserLock(jid).
-func (s *Store) AppendTurnLocked(jid, role, content string) error {
-	return s.appendMessageLocked(jid, Message{
+func (store *Store) AppendTurnLocked(jid, role, content string) error {
+	return store.appendMessageLocked(jid, Message{
 		Role:      role,
 		Content:   content,
 		Timestamp: time.Now().UTC(),
@@ -145,8 +145,8 @@ func (s *Store) AppendTurnLocked(jid, role, content string) error {
 // AppendPairLocked appends the user and assistant turns together and persists
 // both in a single atomic write, assuming the caller already holds
 // WithUserLock(jid).
-func (s *Store) AppendPairLocked(jid, userContent, assistantContent string) error {
-	msgs, err := s.Load(jid)
+func (store *Store) AppendPairLocked(jid, userContent, assistantContent string) error {
+	msgs, err := store.Load(jid)
 	if err != nil {
 		return err
 	}
@@ -155,30 +155,30 @@ func (s *Store) AppendPairLocked(jid, userContent, assistantContent string) erro
 		Message{Role: "user", Content: userContent, Timestamp: now},
 		Message{Role: "assistant", Content: assistantContent, Timestamp: now},
 	)
-	if s.maxMessages > 0 && len(msgs) > s.maxMessages {
-		msgs = msgs[len(msgs)-s.maxMessages:]
+	if store.maxMessages > 0 && len(msgs) > store.maxMessages {
+		msgs = msgs[len(msgs)-store.maxMessages:]
 	}
-	return s.saveHistory(jid, msgs)
+	return store.saveHistory(jid, msgs)
 }
 
-// ReplaceLocked atomically replaces the user's history with msgs, assuming the
+// ReplaceLocked atomically replaces the user'store history with msgs, assuming the
 // caller already holds WithUserLock(jid).
-func (s *Store) ReplaceLocked(jid string, msgs []Message) error {
-	return s.saveHistory(jid, msgs)
+func (store *Store) ReplaceLocked(jid string, msgs []Message) error {
+	return store.saveHistory(jid, msgs)
 }
 
 // saveHistory writes msgs atomically: temp file in the same directory, fsync
 // via Close, then rename over the target.
-func (s *Store) saveHistory(jid string, msgs []Message) error {
-	userDir := s.userDirectory(jid)
+func (store *Store) saveHistory(jid string, msgs []Message) error {
+	userDir := store.userDirectory(jid)
 	if err := os.MkdirAll(userDir, 0o755); err != nil {
-		return fmt.Errorf("history: mkdir %s: %w", userDir, err)
+		return fmt.Errorf("history: mkdir %store: %w", userDir, err)
 	}
-	path := s.historyPathFor(jid)
+	path := store.historyPathFor(jid)
 
 	b, err := json.MarshalIndent(msgs, "", "  ")
 	if err != nil {
-		return fmt.Errorf("history: marshal %s: %w", jid, err)
+		return fmt.Errorf("history: marshal %store: %w", jid, err)
 	}
 
 	tmp, err := os.CreateTemp(userDir, ".history-*.tmp")
@@ -190,17 +190,17 @@ func (s *Store) saveHistory(jid string, msgs []Message) error {
 
 	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
-		return fmt.Errorf("history: write %s: %w", jid, err)
+		return fmt.Errorf("history: write %store: %w", jid, err)
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return fmt.Errorf("history: sync %s: %w", jid, err)
+		return fmt.Errorf("history: sync %store: %w", jid, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("history: close %s: %w", jid, err)
+		return fmt.Errorf("history: close %store: %w", jid, err)
 	}
 	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("history: rename %s: %w", jid, err)
+		return fmt.Errorf("history: rename %store: %w", jid, err)
 	}
 	return nil
 }

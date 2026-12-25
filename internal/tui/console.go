@@ -10,19 +10,19 @@ import (
 
 // runCommand executes plain (no-slash) text typed in the console input box.
 // Commands are case-insensitive; anything else is logged as a console line.
-func (m Model) runCommand() (tea.Model, tea.Cmd) {
-	line := strings.TrimSpace(string(m.input))
-	m.input = nil
+func (model Model) runCommand() (tea.Model, tea.Cmd) {
+	line := strings.TrimSpace(string(model.input))
+	model.input = nil
 	if line == "" {
-		return m, nil
+		return model, nil
 	}
-	if n := len(m.cmdHistory); n == 0 || m.cmdHistory[n-1] != line {
-		m.cmdHistory = append(m.cmdHistory, line)
-		if len(m.cmdHistory) > 50 {
-			m.cmdHistory = m.cmdHistory[len(m.cmdHistory)-50:]
+	if count := len(model.cmdHistory); count == 0 || model.cmdHistory[count-1] != line {
+		model.cmdHistory = append(model.cmdHistory, line)
+		if len(model.cmdHistory) > 50 {
+			model.cmdHistory = model.cmdHistory[len(model.cmdHistory)-50:]
 		}
 	}
-	m.cmdHistIdx = -1
+	model.cmdHistIdx = -1
 	lower := strings.ToLower(line)
 	// Disruptive actions may bypass the busy-worker guard with --force/-f.
 	action := ""
@@ -36,121 +36,121 @@ func (m Model) runCommand() (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case lower == "help":
-		m.addLog("info", "commands: clear sessions reset <user> reset metrics compact <nomor> reconnect disconnect restart quit  |  click the action buttons to restart/reconnect/disconnect/quit")
+		model.addLog("info", "commands: clear sessions reset <user> reset metrics compact <nomor> reconnect disconnect restart quit  |  click the action buttons to restart/reconnect/disconnect/quit")
 	case lower == "sessions":
-		if m.onSessions == nil {
-			m.addLog("err", "sessions: handler not configured")
+		if model.onSessions == nil {
+			model.addLog("err", "sessions: handler not configured")
 			break
 		}
-		out, err := m.onSessions()
+		out, err := model.onSessions()
 		if err != nil {
-			m.addLog("err", "sessions: "+err.Error())
+			model.addLog("err", "sessions: "+err.Error())
 			break
 		}
-		for _, ln := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
-			if ln != "" {
-				m.addLog("info", ln)
+		for _, lineText := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+			if lineText != "" {
+				model.addLog("info", lineText)
 			}
 		}
 	case lower == "reset metrics":
-		if m.onResetMetrics == nil {
-			m.addLog("err", "reset metrics: handler not configured")
+		if model.onResetMetrics == nil {
+			model.addLog("err", "reset metrics: handler not configured")
 			break
 		}
-		if err := m.onResetMetrics(); err != nil {
-			m.addLog("err", "reset metrics: "+err.Error())
+		if err := model.onResetMetrics(); err != nil {
+			model.addLog("err", "reset metrics: "+err.Error())
 			break
 		}
-		m.addLog("info", "metrics reset to 0")
+		model.addLog("info", "metrics reset to 0")
 	case lower == "reset" || strings.HasPrefix(lower, "reset "):
 		target := strings.TrimSpace(line[len("reset"):])
 		if target == "" {
-			m.addLog("err", "usage: reset <user|all>")
+			model.addLog("err", "usage: reset <user|all>")
 			break
 		}
-		if m.onReset == nil {
-			m.addLog("err", "reset: handler not configured")
+		if model.onReset == nil {
+			model.addLog("err", "reset: handler not configured")
 			break
 		}
-		out, err := m.onReset(target)
+		out, err := model.onReset(target)
 		if err != nil {
-			m.addLog("err", "reset: "+err.Error())
+			model.addLog("err", "reset: "+err.Error())
 			break
 		}
-		m.addLog("info", out)
+		model.addLog("info", out)
 	case lower == "compact" || strings.HasPrefix(lower, "compact "):
 		target := strings.TrimSpace(line[len("compact"):])
 		if target == "" {
-			m.addLog("err", "usage: compact <nomor>")
+			model.addLog("err", "usage: compact <nomor>")
 			break
 		}
-		if m.onCompact == nil {
-			m.addLog("err", "compact: handler not configured")
+		if model.onCompact == nil {
+			model.addLog("err", "compact: handler not configured")
 			break
 		}
-		fn := m.onCompact
-		return m, func() tea.Msg {
-			out, err := fn(target)
+		handler := model.onCompact
+		return model, func() tea.Msg {
+			out, err := handler(target)
 			return compactResultMsg{target: target, out: out, err: err}
 		}
 	case lower == "copy":
-		for i := len(m.logs) - 1; i >= 0; i-- {
-			if isMetaLog(m.logs[i]) {
+		for i := len(model.logs) - 1; i >= 0; i-- {
+			if isMetaLog(model.logs[i]) {
 				continue
 			}
-			text := m.logs[i].Message
-			m.copyNoticeUntil = time.Now().Add(2 * time.Second)
-			return m, tea.SetClipboard(text)
+			text := model.logs[i].Message
+			model.copyNoticeUntil = time.Now().Add(2 * time.Second)
+			return model, tea.SetClipboard(text)
 		}
 	case lower == "clear":
-		m.logs = nil
-		m.logScroll = 0
-		m.logPaused = false
-		for id := range m.expandedLogs {
-			delete(m.expandedLogs, id)
+		model.logs = nil
+		model.logScroll = 0
+		model.logPaused = false
+		for id := range model.expandedLogs {
+			delete(model.expandedLogs, id)
 		}
 	case action == "reconnect":
-		if force || m.guardBusyAction("reconnect") {
-			m.doReconnect()
+		if force || model.guardBusyAction("reconnect") {
+			model.doReconnect()
 		}
 	case action == "disconnect":
-		if force || m.guardBusyAction("disconnect") {
-			m.doDisconnect()
+		if force || model.guardBusyAction("disconnect") {
+			model.doDisconnect()
 		}
 	case action == "restart":
-		if force || m.guardBusyAction("restart") {
-			return m.exitWith(ExitRestart)
+		if force || model.guardBusyAction("restart") {
+			return model.exitWith(ExitRestart)
 		}
 	case action == "quit":
-		if force || m.guardBusyAction("quit") {
-			return m.exitWith(ExitQuit)
+		if force || model.guardBusyAction("quit") {
+			return model.exitWith(ExitQuit)
 		}
 	default:
-		m.addLog("console", "[console] "+line)
+		model.addLog("console", "[console] "+line)
 	}
-	return m, nil
+	return model, nil
 }
 
 // renderInput draws the bottom-left Console panel with the current input
 // or a command hint.
-func (m Model) renderInput(g *grid, x, y, w, h int) {
-	if h <= 0 {
+func (model Model) renderInput(canvas *grid, x, y, width, height int) {
+	if height <= 0 {
 		return
 	}
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Console", cPillBg, cMuted, false)
-	if iw <= 0 || ih <= 0 {
+	innerX, innerY, innerWidth, innerHeight := canvas.panelPill(x, y, width, height, "Console", cPillBg, cMuted, false)
+	if innerWidth <= 0 || innerHeight <= 0 {
 		return
 	}
 	prompt := promptStyle.Render("❯ ")
 	var inputLine string
-	if len(m.input) == 0 {
+	if len(model.input) == 0 {
 		inputLine = prompt + dimHint.Render("help · clear")
 	} else {
-		inputLine = prompt + inputText.Render(string(m.input)) +
+		inputLine = prompt + inputText.Render(string(model.input)) +
 			lipgloss.NewStyle().Foreground(cIndigo).Render("█")
 	}
-	g.put(ix, iy, fitStyled(inputLine, iw))
-	if ih > 1 {
-		g.put(ix, iy+1, fitStyled(dimHint.Render("sessions · compact <user> · reset <user|all>"), iw))
+	canvas.put(innerX, innerY, fitStyled(inputLine, innerWidth))
+	if innerHeight > 1 {
+		canvas.put(innerX, innerY+1, fitStyled(dimHint.Render("sessions · compact <user> · reset <user|all>"), innerWidth))
 	}
 }

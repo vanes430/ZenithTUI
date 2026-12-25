@@ -33,7 +33,7 @@ func NewCreateFileTool() Tool {
 			},
 			"required": []string{"path", "content"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Path      string  `json:"path"`
 				Content   *string `json:"content"`
@@ -45,7 +45,7 @@ func NewCreateFileTool() Tool {
 			if in.Content == nil {
 				return "", fmt.Errorf("content is required")
 			}
-			target, err := resolveSandboxPath(UserWorkspaceFromContext(ctx), in.Path)
+			target, err := resolveSandboxPath(UserWorkspaceFromContext(requestContext), in.Path)
 			if err != nil {
 				return "", err
 			}

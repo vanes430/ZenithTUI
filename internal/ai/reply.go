@@ -33,42 +33,42 @@ func prettyPrintJSON(raw string) string {
 // (excluding the newest user message, which must already be appended by the
 // caller) and the user's persisted memory. The history slice must be stable
 // for the duration of the call.
-func (c *Client) Reply(ctx context.Context, userID, memory string, hist []history.Message) (*Result, error) {
-	messages := buildMessages(c.effectiveSystemPrompt(), memory, hist)
-	toolSpecs := c.tools.Specs()
+func (client *Client) Reply(requestContext context.Context, userID, memory string, historyMessages []history.Message) (*Result, error) {
+	messages := buildMessages(client.effectiveSystemPrompt(), memory, historyMessages)
+	toolSpecs := client.tools.Specs()
 
 	var promptTokens, cachedTokens, completionTokens int64
 
 	for {
-		if err := ctx.Err(); err != nil {
+		if err := requestContext.Err(); err != nil {
 			return nil, fmt.Errorf("ai: chat completion: %w", err)
 		}
 		params := openai.ChatCompletionNewParams{
-			Model:          c.model,
+			Model:          client.model,
 			Messages:       messages,
-			PromptCacheKey: openai.String(c.CacheKey(userID)),
+			PromptCacheKey: openai.String(client.CacheKey(userID)),
 		}
-		if c.maxTokens > 0 {
-			params.MaxCompletionTokens = openai.Int(c.maxTokens)
+		if client.maxTokens > 0 {
+			params.MaxCompletionTokens = openai.Int(client.maxTokens)
 		}
-		if c.reasoningEffort != "" {
-			params.ReasoningEffort = shared.ReasoningEffort(c.reasoningEffort)
+		if client.reasoningEffort != "" {
+			params.ReasoningEffort = shared.ReasoningEffort(client.reasoningEffort)
 		}
 		if len(toolSpecs) > 0 {
 			params.Tools = toolSpecs
 		}
 
-		if obs := rawObserverFromContext(ctx); obs != nil {
-			reqJSON := ""
+		if obs := rawObserverFromContext(requestContext); obs != nil {
+			requestJSON := ""
 			if b, merr := json.MarshalIndent(params, "", "  "); merr == nil {
-				reqJSON = string(b)
+				requestJSON = string(b)
 			} else {
-				reqJSON = fmt.Sprintf("marshal params: %v", merr)
+				requestJSON = fmt.Sprintf("marshal params: %v", merr)
 			}
-			obs("REQ", c.model, fmt.Sprintf("%d msgs", len(messages)), reqJSON)
+			obs("REQ", client.model, fmt.Sprintf("%d msgs", len(messages)), requestJSON)
 		}
 		started := time.Now()
-		completion, err := c.inner.Chat.Completions.New(ctx, params)
+		completion, err := client.inner.Chat.Completions.New(requestContext, params)
 		if err != nil {
 			return nil, fmt.Errorf("ai: chat completion: %w", err)
 		}
@@ -76,8 +76,8 @@ func (c *Client) Reply(ctx context.Context, userID, memory string, hist []histor
 			return nil, fmt.Errorf("ai: empty chat completion")
 		}
 
-		if obs := rawObserverFromContext(ctx); obs != nil {
-			obs("RES", c.model, fmt.Sprintf("%dms · %d in / %d out", time.Since(started).Milliseconds(), completion.Usage.PromptTokens, completion.Usage.CompletionTokens), prettyPrintJSON(completion.RawJSON()))
+		if obs := rawObserverFromContext(requestContext); obs != nil {
+			obs("RES", client.model, fmt.Sprintf("%dms · %d in / %d out", time.Since(started).Milliseconds(), completion.Usage.PromptTokens, completion.Usage.CompletionTokens), prettyPrintJSON(completion.RawJSON()))
 		}
 
 		u := completion.Usage
@@ -101,8 +101,8 @@ func (c *Client) Reply(ctx context.Context, userID, memory string, hist []histor
 
 		messages = append(messages, choice.Message.ToParam())
 		for _, tc := range choice.Message.ToolCalls {
-			result := c.tools.Execute(ctx, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
-			if obs := tools.ToolObserverFromContext(ctx); obs != nil {
+			result := client.tools.Execute(requestContext, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
+			if obs := tools.ToolObserverFromContext(requestContext); obs != nil {
 				obs(tc.Function.Name, tc.Function.Arguments, result)
 			}
 			messages = append(messages, openai.ToolMessage(result, tc.ID))
@@ -110,12 +110,12 @@ func (c *Client) Reply(ctx context.Context, userID, memory string, hist []histor
 		// Private-chat mid-turn steering: surface any user messages that
 		// arrived while this turn was running tools so the model adapts
 		// immediately on the next round.
-		if drain := steerDrainerFromContext(ctx); drain != nil {
-			for _, msg := range drain() {
-				if strings.TrimSpace(msg) == "" {
+		if drain := steerDrainerFromContext(requestContext); drain != nil {
+			for _, message := range drain() {
+				if strings.TrimSpace(message) == "" {
 					continue
 				}
-				messages = append(messages, openai.UserMessage(msg))
+				messages = append(messages, openai.UserMessage(message))
 			}
 		}
 	}

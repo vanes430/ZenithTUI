@@ -14,7 +14,7 @@ import (
 // image from the caller's user sandbox (e.g. saved via download_media),
 // falling back to data/temp/ for backward compatibility, detects its MIME
 // type, and delegates the analysis to analyze.
-func NewImageVisionTool(analyze func(ctx context.Context, data []byte, mime, prompt string) (string, error)) Tool {
+func NewImageVisionTool(analyze func(requestContext context.Context, data []byte, mime, prompt string) (string, error)) Tool {
 	return Tool{
 		Name:        "image_vision",
 		Description: "Inspect and analyze an image inside your user sandbox (e.g. downloaded via download_media from an incoming <media> tag). Legacy paths inside data/temp/ are also accepted.",
@@ -32,7 +32,7 @@ func NewImageVisionTool(analyze func(ctx context.Context, data []byte, mime, pro
 			},
 			"required": []string{"path"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			if analyze == nil {
 				return "", fmt.Errorf("media vision client not configured")
 			}
@@ -47,7 +47,7 @@ func NewImageVisionTool(analyze func(ctx context.Context, data []byte, mime, pro
 			if clean == "." || clean == "" {
 				return "", fmt.Errorf("path is required")
 			}
-			absPath, resolved, err := resolveImagePath(ctx, clean)
+			absPath, resolved, err := resolveImagePath(requestContext, clean)
 			if err != nil {
 				return "", err
 			}
@@ -60,7 +60,7 @@ func NewImageVisionTool(analyze func(ctx context.Context, data []byte, mime, pro
 			if !ok {
 				return "", fmt.Errorf("unsupported media type: %s is not an image", absPath)
 			}
-			return analyze(ctx, data, mime, in.Prompt)
+			return analyze(requestContext, data, mime, in.Prompt)
 		},
 	}
 }
@@ -68,8 +68,8 @@ func NewImageVisionTool(analyze func(ctx context.Context, data []byte, mime, pro
 // resolveImagePath resolves clean first inside the caller's user sandbox
 // (via resolveSandboxPath) and falls back to a path strictly inside
 // data/temp/ for backward compatibility.
-func resolveImagePath(ctx context.Context, clean string) (string, bool, error) {
-	if root := UserWorkspaceFromContext(ctx); root != "" {
+func resolveImagePath(requestContext context.Context, clean string) (string, bool, error) {
+	if root := UserWorkspaceFromContext(requestContext); root != "" {
 		if abs, err := resolveSandboxPath(root, clean); err == nil {
 			return abs, true, nil
 		}

@@ -26,8 +26,8 @@ var connectCompactButtonTexts = []string{"↻ Rst", "⏻ Quit", "⚡ Con", "⏻ 
 
 // pillColor describes the colors and weight of a capsule pill.
 type pillColor struct {
-	bg, fg color.Color
-	bold   bool
+	background, foreground color.Color
+	bold                   bool
 }
 
 // buttonColors returns the capsule palette entries for each action.
@@ -35,14 +35,14 @@ type pillColor struct {
 // text: Restart amber, Quit rose, Reconnect indigo, and Disconnect rose
 // when connected or dim when disconnected.
 func buttonColors(connected bool) []pillColor {
-	disconnect := pillColor{bg: cPillBg, fg: cDim, bold: false}
+	disconnect := pillColor{background: cPillBg, foreground: cDim, bold: false}
 	if connected {
-		disconnect = pillColor{bg: cPillBg, fg: cRose, bold: false}
+		disconnect = pillColor{background: cPillBg, foreground: cRose, bold: false}
 	}
 	return []pillColor{
-		{bg: cPillBg, fg: cAmber, bold: false},
-		{bg: cPillBg, fg: cRose, bold: false},
-		{bg: cPillBg, fg: cIndigo, bold: false},
+		{background: cPillBg, foreground: cAmber, bold: false},
+		{background: cPillBg, foreground: cRose, bold: false},
+		{background: cPillBg, foreground: cIndigo, bold: false},
 		disconnect,
 	}
 }
@@ -51,18 +51,18 @@ func buttonColors(connected bool) []pillColor {
 // mouse clicks can hit-test the exact same cells renderButtons draws.
 // Widths are measured with lipgloss.Width so ANSI escape sequences never
 // skew the hit boxes.
-func (m Model) buttonHits() []buttonHit {
-	_, _, leftW, rightW, bottomH, mainH := m.layoutDims()
-	if rightW == 0 || bottomH == 0 {
+func (model Model) buttonHits() []buttonHit {
+	_, _, leftWidth, rightWidth, bottomHeight, mainHeight := model.layoutDims()
+	if rightWidth == 0 || bottomHeight == 0 {
 		return nil
 	}
 	// Panel border + two button rows.
-	iw := rightW - 2
-	if iw <= 2 {
+	innerWidth := rightWidth - 2
+	if innerWidth <= 2 {
 		return nil
 	}
-	y := tabHeight + mainH + 1 // tab bar + mainH + first inner row of Actions panel
-	return layoutButtons(leftW+1, y, iw, m.status == StatusConnected).hits
+	y := tabHeight + mainHeight + 1 // tab bar + mainH + first inner row of Actions panel
+	return layoutButtons(leftWidth+1, y, innerWidth, model.status == StatusConnected).hits
 }
 
 // buttonLayout is the rendered 2x2 action grid and the hit box of each label.
@@ -80,13 +80,13 @@ type buttonLayout struct {
 // borders. It prefers the full labels, falls back to compact labels, and
 // finally truncates labels when even those do not fit. All widths are
 // measured with lipgloss.Width so hit boxes match the rendered cells exactly.
-func layoutButtons(x, y, iw int, connected bool) buttonLayout {
+func layoutButtons(x, y, innerWidth int, connected bool) buttonLayout {
 	// Leave a 1-cell inner margin on both sides so the grid occupies
 	// [x+1, x+iw-2] — strictly inside the panel's vertical borders.
 	const margin = 1
 	contentX := x + margin
-	contentW := iw - 2*margin
-	if contentW <= 2 {
+	contentWidth := innerWidth - 2*margin
+	if contentWidth <= 2 {
 		return buttonLayout{}
 	}
 	colors := buttonColors(connected)
@@ -97,24 +97,24 @@ func layoutButtons(x, y, iw int, connected bool) buttonLayout {
 		compactLabels = connectCompactButtonTexts
 	}
 	gap := 2
-	if contentW%2 != 0 {
+	if contentWidth%2 != 0 {
 		gap = 1
 	}
-	colW := (contentW - gap) / 2
-	if colW <= 2 {
+	colWidth := (contentWidth - gap) / 2
+	if colWidth <= 2 {
 		return buttonLayout{}
 	}
 	labels := fullLabels
-	if !labelsFit(labels, colW) {
-		if labelsFit(compactLabels, colW) {
+	if !labelsFit(labels, colWidth) {
+		if labelsFit(compactLabels, colWidth) {
 			labels = compactLabels
 		} else {
 			// Narrow fallback: truncate the full labels to the capsule body
 			// width (colW minus the two cap cells).
-			truncW := colW - 2
+			truncWidth := colWidth - 2
 			labels = make([]string, len(fullLabels))
 			for i, label := range fullLabels {
-				labels[i] = ansi.Truncate(label, truncW, "")
+				labels[i] = ansi.Truncate(label, truncWidth, "")
 			}
 		}
 	}
@@ -129,16 +129,16 @@ func layoutButtons(x, y, iw int, connected bool) buttonLayout {
 				colX += gap
 			}
 			i := row*2 + col
-			c := colors[i]
-			rendered := renderPillWidth(c.bg, c.fg, c.bold, labels[i], colW)
+			color := colors[i]
+			rendered := renderPillWidth(color.background, color.foreground, color.bold, labels[i], colWidth)
 			// Never allow a rendered pill to exceed its column width.
-			if lipgloss.Width(rendered) > colW {
-				rendered = truncateStyled(rendered, colW)
+			if lipgloss.Width(rendered) > colWidth {
+				rendered = truncateStyled(rendered, colWidth)
 			}
-			pw := lipgloss.Width(rendered)
+			pillWidth := lipgloss.Width(rendered)
 			sb.WriteString(rendered)
-			hits = append(hits, buttonHit{x: colX, y: y + row, w: pw})
-			colX += colW
+			hits = append(hits, buttonHit{x: colX, y: y + row, width: pillWidth})
+			colX += colWidth
 		}
 		lines = append(lines, sb.String())
 	}
@@ -147,13 +147,13 @@ func layoutButtons(x, y, iw int, connected bool) buttonLayout {
 
 // labelsFit reports whether every label fits inside the capsule body width
 // (colW minus the two cap cells).
-func labelsFit(labels []string, colW int) bool {
-	bodyW := colW - 2
-	if bodyW < 1 {
+func labelsFit(labels []string, colWidth int) bool {
+	bodyWidth := colWidth - 2
+	if bodyWidth < 1 {
 		return false
 	}
 	for _, label := range labels {
-		if lipgloss.Width(label) > bodyW {
+		if lipgloss.Width(label) > bodyWidth {
 			return false
 		}
 	}
@@ -162,58 +162,58 @@ func labelsFit(labels []string, colW int) bool {
 
 // activateButton runs an action button (1=restart, 2=quit, 3=reconnect,
 // 4=disconnect). Disconnect is a no-op unless WhatsApp is connected.
-func (m Model) activateButton(i int) (tea.Model, tea.Cmd) {
+func (model Model) activateButton(i int) (tea.Model, tea.Cmd) {
 	switch i {
 	case 1:
-		if !m.guardBusyAction("restart") {
-			return m, nil
+		if !model.guardBusyAction("restart") {
+			return model, nil
 		}
-		return m.exitWith(ExitRestart)
+		return model.exitWith(ExitRestart)
 	case 2:
-		if !m.guardBusyAction("quit") {
-			return m, nil
+		if !model.guardBusyAction("quit") {
+			return model, nil
 		}
-		return m.exitWith(ExitQuit)
+		return model.exitWith(ExitQuit)
 	case 3:
-		if !m.guardBusyAction("reconnect") {
-			return m, nil
+		if !model.guardBusyAction("reconnect") {
+			return model, nil
 		}
-		m.doReconnect()
-		return m, nil
+		model.doReconnect()
+		return model, nil
 	case 4:
-		if m.status == StatusConnected {
-			if !m.guardBusyAction("disconnect") {
-				return m, nil
+		if model.status == StatusConnected {
+			if !model.guardBusyAction("disconnect") {
+				return model, nil
 			}
-			m.doDisconnect()
+			model.doDisconnect()
 		}
-		return m, nil
+		return model, nil
 	}
-	return m, nil
+	return model, nil
 }
 
 // renderButtons draws the bottom-right 2x2 Actions button grid.
-func (m Model) renderButtons(g *grid, x, y, w, h int) {
-	if h <= 0 {
+func (model Model) renderButtons(canvas *grid, x, y, width, height int) {
+	if height <= 0 {
 		return
 	}
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Actions", cPillBg, cMuted, false)
-	if iw <= 2 || ih <= 0 {
+	innerX, innerY, innerWidth, innerHeight := canvas.panelPill(x, y, width, height, "Actions", cPillBg, cMuted, false)
+	if innerWidth <= 2 || innerHeight <= 0 {
 		return
 	}
 
 	// Render the 2x2 pill grid with the same layout buttonHits() uses for
 	// hit-testing. Buttons occupy [x+2, x+w-3] (1-cell inner padding), so
 	// the Actions box borders at x and x+w-1 are never overwritten.
-	layout := layoutButtons(ix, iy, iw, m.status == StatusConnected)
-	startX := ix + 1
-	maxW := iw - 2
+	layout := layoutButtons(innerX, innerY, innerWidth, model.status == StatusConnected)
+	startX := innerX + 1
+	maxWidth := innerWidth - 2
 	for i, line := range layout.lines {
-		if i >= ih {
+		if i >= innerHeight {
 			break
 		}
 		if line != "" {
-			g.put(startX, iy+i, truncateStyled(line, maxW))
+			canvas.put(startX, innerY+i, truncateStyled(line, maxWidth))
 		}
 	}
 }

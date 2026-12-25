@@ -32,10 +32,10 @@ var configFieldDefinitions = buildConfigFieldDefinitions()
 // section, and its exported string, int, and bool fields are the editable
 // keys. Go CamelCase names become snake_case HOCON names.
 func buildConfigFieldDefinitions() []configFieldDefinition {
-	t := reflect.TypeOf(config.Config{})
-	defs := make([]configFieldDefinition, 0, 32)
-	for i := range t.NumField() {
-		section := t.Field(i)
+	configType := reflect.TypeOf(config.Config{})
+	definitions := make([]configFieldDefinition, 0, 32)
+	for i := range configType.NumField() {
+		section := configType.Field(i)
 		if !section.IsExported() || section.Type.Kind() != reflect.Struct {
 			continue
 		}
@@ -45,85 +45,85 @@ func buildConfigFieldDefinitions() []configFieldDefinition {
 			if !key.IsExported() {
 				continue
 			}
-			def := configFieldDefinition{section: sectionName, key: camelToSnake(key.Name)}
+			definition := configFieldDefinition{section: sectionName, key: camelToSnake(key.Name)}
 			switch key.Type.Kind() {
 			case reflect.String:
 			case reflect.Int:
-				def.isInt = true
+				definition.isInt = true
 			case reflect.Bool:
-				def.isBool = true
+				definition.isBool = true
 			default:
 				continue
 			}
-			defs = append(defs, def)
+			definitions = append(definitions, definition)
 		}
 	}
-	return defs
+	return definitions
 }
 
 // camelToSnake converts a Go CamelCase identifier to snake_case, treating a
 // run of uppercase letters as one acronym (APIKey -> api_key, BaseURL ->
 // base_url, DebounceMS -> debounce_ms, QRSize -> qr_size,
 // CompactThresholdTokens -> compact_threshold_tokens).
-func camelToSnake(s string) string {
-	rs := []rune(s)
-	var b strings.Builder
-	b.Grow(len(s) + 4)
-	for i, r := range rs {
-		if unicode.IsUpper(r) {
+func camelToSnake(value string) string {
+	runes := []rune(value)
+	var builder strings.Builder
+	builder.Grow(len(value) + 4)
+	for i, char := range runes {
+		if unicode.IsUpper(char) {
 			if i > 0 {
-				prev := rs[i-1]
-				nextLower := i+1 < len(rs) && unicode.IsLower(rs[i+1])
+				prev := runes[i-1]
+				nextLower := i+1 < len(runes) && unicode.IsLower(runes[i+1])
 				if unicode.IsLower(prev) || unicode.IsDigit(prev) ||
 					(unicode.IsUpper(prev) && nextLower) {
-					b.WriteByte('_')
+					builder.WriteByte('_')
 				}
 			}
-			b.WriteRune(unicode.ToLower(r))
+			builder.WriteRune(unicode.ToLower(char))
 			continue
 		}
-		b.WriteRune(r)
+		builder.WriteRune(char)
 	}
-	return b.String()
+	return builder.String()
 }
 
 // fieldsFromConfig converts a loaded Config into editable form fields by
 // walking the struct values with reflection.
-func fieldsFromConfig(c *config.Config) []configField {
+func fieldsFromConfig(configuration *config.Config) []configField {
 	fields := make([]configField, 0, len(configFieldDefinitions))
-	if c == nil {
+	if configuration == nil {
 		return fields
 	}
-	rv := reflect.ValueOf(c).Elem()
-	rt := rv.Type()
-	for i := range rt.NumField() {
-		section := rt.Field(i)
+	reflectValue := reflect.ValueOf(configuration).Elem()
+	reflectType := reflectValue.Type()
+	for i := range reflectType.NumField() {
+		section := reflectType.Field(i)
 		if !section.IsExported() || section.Type.Kind() != reflect.Struct {
 			continue
 		}
-		sv := rv.Field(i)
+		structValue := reflectValue.Field(i)
 		sectionName := camelToSnake(section.Name)
 		for j := range section.Type.NumField() {
 			key := section.Type.Field(j)
 			if !key.IsExported() {
 				continue
 			}
-			def := configFieldDefinition{section: sectionName, key: camelToSnake(key.Name)}
-			fv := sv.Field(j)
+			definition := configFieldDefinition{section: sectionName, key: camelToSnake(key.Name)}
+			fieldValue := structValue.Field(j)
 			var value string
 			switch key.Type.Kind() {
 			case reflect.String:
-				value = fv.String()
+				value = fieldValue.String()
 			case reflect.Int:
-				def.isInt = true
-				value = strconv.Itoa(int(fv.Int()))
+				definition.isInt = true
+				value = strconv.Itoa(int(fieldValue.Int()))
 			case reflect.Bool:
-				def.isBool = true
-				value = strconv.FormatBool(fv.Bool())
+				definition.isBool = true
+				value = strconv.FormatBool(fieldValue.Bool())
 			default:
 				continue
 			}
-			fields = append(fields, configField{configFieldDefinition: def, value: value})
+			fields = append(fields, configField{configFieldDefinition: definition, value: value})
 		}
 	}
 	return fields
@@ -133,57 +133,57 @@ func fieldsFromConfig(c *config.Config) []configField {
 // Integer and boolean fields are parsed here; validation happens in
 // config.Save.
 func configFromFields(fields []configField) (*config.Config, error) {
-	c := &config.Config{}
-	rv := reflect.ValueOf(c).Elem()
-	for _, f := range fields {
-		v := strings.TrimSpace(f.value)
-		full := f.section + "." + f.key
-		field, ok := configFieldByHOCON(rv, f.section, f.key)
+	configuration := &config.Config{}
+	reflectValue := reflect.ValueOf(configuration).Elem()
+	for _, formField := range fields {
+		rawValue := strings.TrimSpace(formField.value)
+		full := formField.section + "." + formField.key
+		field, ok := configFieldByHOCON(reflectValue, formField.section, formField.key)
 		if !ok {
 			continue
 		}
 		switch field.Kind() {
 		case reflect.String:
-			field.SetString(v)
+			field.SetString(rawValue)
 		case reflect.Int:
-			n, err := strconv.Atoi(v)
+			number, err := strconv.Atoi(rawValue)
 			if err != nil {
-				return nil, fmt.Errorf("%s: invalid integer %q", full, f.value)
+				return nil, fmt.Errorf("%s: invalid integer %q", full, formField.value)
 			}
-			field.SetInt(int64(n))
+			field.SetInt(int64(number))
 		case reflect.Bool:
-			b, err := strconv.ParseBool(v)
+			enabled, err := strconv.ParseBool(rawValue)
 			if err != nil {
-				return nil, fmt.Errorf("%s: invalid boolean %q", full, f.value)
+				return nil, fmt.Errorf("%s: invalid boolean %q", full, formField.value)
 			}
-			field.SetBool(b)
+			field.SetBool(enabled)
 		}
 	}
-	return c, nil
+	return configuration, nil
 }
 
 // configFieldByHOCON resolves the settable field addressed by a snake_case
 // section and key pair, reporting false when no matching field exists.
-func configFieldByHOCON(rv reflect.Value, section, key string) (reflect.Value, bool) {
-	rt := rv.Type()
-	for i := range rt.NumField() {
-		sf := rt.Field(i)
-		if !sf.IsExported() || sf.Type.Kind() != reflect.Struct {
+func configFieldByHOCON(reflectValue reflect.Value, section, key string) (reflect.Value, bool) {
+	reflectType := reflectValue.Type()
+	for i := range reflectType.NumField() {
+		structField := reflectType.Field(i)
+		if !structField.IsExported() || structField.Type.Kind() != reflect.Struct {
 			continue
 		}
-		if camelToSnake(sf.Name) != section {
+		if camelToSnake(structField.Name) != section {
 			continue
 		}
-		sv := rv.Field(i)
-		st := sv.Type()
-		for j := range st.NumField() {
-			kf := st.Field(j)
-			if !kf.IsExported() || camelToSnake(kf.Name) != key {
+		structValue := reflectValue.Field(i)
+		structType := structValue.Type()
+		for j := range structType.NumField() {
+			keyField := structType.Field(j)
+			if !keyField.IsExported() || camelToSnake(keyField.Name) != key {
 				continue
 			}
-			switch kf.Type.Kind() {
+			switch keyField.Type.Kind() {
 			case reflect.String, reflect.Int, reflect.Bool:
-				return sv.Field(j), true
+				return structValue.Field(j), true
 			}
 		}
 	}

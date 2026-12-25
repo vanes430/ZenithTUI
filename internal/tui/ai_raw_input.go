@@ -14,180 +14,180 @@ import (
 // Ctrl+Y copies the selected payload, e exports the selected payload
 // snapshot, c clears the capture ring, f cycles the direction filter
 // (all -> req -> res -> all), and / enters live search input mode.
-func (m Model) handleAIRawKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (model Model) handleAIRawKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// isCopyKey must be checked before the plain "c" clear below: String()
 	// hides the Alt modifier on Alt+C presses (see isCopyKey in model.go).
-	if isCopyKey(msg) {
-		return m.copySelectedAIRawPayload()
+	if isCopyKey(message) {
+		return model.copySelectedAIRawPayload()
 	}
 	// While searching, printable chars edit the query; Enter keeps the
 	// filter active, Esc clears it (see below when not searching).
-	if m.aiRawSearching {
-		switch msg.String() {
+	if model.aiRawSearching {
+		switch message.String() {
 		case "enter":
-			m.aiRawSearching = false
-			return m, nil
+			model.aiRawSearching = false
+			return model, nil
 		case "esc":
-			m.aiRawSearch = ""
-			m.aiRawSearching = false
-			m.resetAIRawSelection()
-			return m, nil
+			model.aiRawSearch = ""
+			model.aiRawSearching = false
+			model.resetAIRawSelection()
+			return model, nil
 		case "backspace":
-			if r := []rune(m.aiRawSearch); len(r) > 0 {
-				m.aiRawSearch = string(r[:len(r)-1])
-				m.resetAIRawSelection()
+			if runes := []rune(model.aiRawSearch); len(runes) > 0 {
+				model.aiRawSearch = string(runes[:len(runes)-1])
+				model.resetAIRawSelection()
 			}
-			return m, nil
+			return model, nil
 		}
-		if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
-			text := msg.Text
+		if message.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+			text := message.Text
 			if text == "" {
 				// Fall back to String() for messages carrying only Code.
-				if msg.String() == "space" {
+				if message.String() == "space" {
 					text = " "
-				} else if rs := []rune(msg.String()); len(rs) == 1 {
-					text = msg.String()
+				} else if runes := []rune(message.String()); len(runes) == 1 {
+					text = message.String()
 				}
 			}
-			var b strings.Builder
-			for _, r := range text {
-				if !unicode.IsControl(r) {
-					b.WriteRune(r)
+			var builder strings.Builder
+			for _, char := range text {
+				if !unicode.IsControl(char) {
+					builder.WriteRune(char)
 				}
 			}
-			if b.Len() > 0 {
-				m.aiRawSearch += b.String()
-				m.resetAIRawSelection()
+			if builder.Len() > 0 {
+				model.aiRawSearch += builder.String()
+				model.resetAIRawSelection()
 			}
 		}
-		return m, nil
+		return model, nil
 	}
-	l := m.aiRawLayout()
-	switch msg.String() {
+	layout := model.aiRawLayout()
+	switch message.String() {
 	case "f":
-		switch strings.ToLower(strings.TrimSpace(m.aiRawFilter)) {
+		switch strings.ToLower(strings.TrimSpace(model.aiRawFilter)) {
 		case "all", "":
-			m.aiRawFilter = "req"
+			model.aiRawFilter = "req"
 		case "req":
-			m.aiRawFilter = "res"
+			model.aiRawFilter = "res"
 		default:
-			m.aiRawFilter = "all"
+			model.aiRawFilter = "all"
 		}
-		m.resetAIRawSelection()
+		model.resetAIRawSelection()
 	case "/":
-		m.aiRawSearching = true
-		return m, nil
+		model.aiRawSearching = true
+		return model, nil
 	case "e":
-		return m, m.startAIRawExport()
+		return model, model.startAIRawExport()
 	case "esc":
-		if m.aiRawSearch != "" {
-			m.aiRawSearch = ""
-			m.resetAIRawSelection()
+		if model.aiRawSearch != "" {
+			model.aiRawSearch = ""
+			model.resetAIRawSelection()
 		}
 	case "up":
 		// Newest at top: Up selects the newer entry (storage +1).
-		m.moveAIRawFocus(1)
+		model.moveAIRawFocus(1)
 	case "down":
 		// Down selects the older entry (storage -1).
-		m.moveAIRawFocus(-1)
+		model.moveAIRawFocus(-1)
 	case "k":
-		m.scrollAIRawDetail(-1)
+		model.scrollAIRawDetail(-1)
 	case "j":
-		m.scrollAIRawDetail(1)
+		model.scrollAIRawDetail(1)
 	case "pgup":
 		step := 1
-		if l.ok && l.detailH > 0 {
-			step = l.detailH
+		if layout.ok && layout.detailHeight > 0 {
+			step = layout.detailHeight
 		}
-		m.scrollAIRawDetail(-step)
+		model.scrollAIRawDetail(-step)
 	case "pgdown":
 		step := 1
-		if l.ok && l.detailH > 0 {
-			step = l.detailH
+		if layout.ok && layout.detailHeight > 0 {
+			step = layout.detailHeight
 		}
-		m.scrollAIRawDetail(step)
+		model.scrollAIRawDetail(step)
 	case "c":
-		n := len(m.aiRawEvents)
-		m.aiRawEvents = nil
-		m.aiRawFocus = 0
-		m.aiRawScroll = 0
-		m.aiRawDetailScroll = 0
-		m.aiRawCopyNoticeUntil = time.Time{}
-		if n > 0 {
-			m.setAIRawStatus(fmt.Sprintf("✓ Cleared %d captured event(s)", n), false)
+		count := len(model.aiRawEvents)
+		model.aiRawEvents = nil
+		model.aiRawFocus = 0
+		model.aiRawScroll = 0
+		model.aiRawDetailScroll = 0
+		model.aiRawCopyNoticeUntil = time.Time{}
+		if count > 0 {
+			model.setAIRawStatus(fmt.Sprintf("✓ Cleared %d captured event(s)", count), false)
 		} else {
-			m.setAIRawStatus("✓ Nothing to clear", false)
+			model.setAIRawStatus("✓ Nothing to clear", false)
 		}
-		return m, nil
+		return model, nil
 	}
-	return m, nil
+	return model, nil
 }
 
 // handleAIRawMouse handles left clicks on the captured-events list.
-func (m Model) handleAIRawMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
-	if msg.Button != tea.MouseLeft {
-		return m, nil
+func (model Model) handleAIRawMouse(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if message.Button != tea.MouseLeft {
+		return model, nil
 	}
-	l := m.aiRawLayout()
-	if !l.ok {
-		return m, nil
+	layout := model.aiRawLayout()
+	if !layout.ok {
+		return model, nil
 	}
-	if msg.Y < l.listY || msg.Y >= l.listY+l.listH {
-		return m, nil
+	if message.Y < layout.listY || message.Y >= layout.listY+layout.listHeight {
+		return model, nil
 	}
-	if msg.X < l.leftX || msg.X >= l.leftX+l.leftW {
-		return m, nil
+	if message.X < layout.leftX || message.X >= layout.leftX+layout.leftWidth {
+		return model, nil
 	}
-	filtered := m.filteredAIRawEvents()
-	n := len(filtered)
-	if n == 0 {
-		return m, nil
+	filtered := model.filteredAIRawEvents()
+	count := len(filtered)
+	if count == 0 {
+		return model, nil
 	}
-	scroll := clampInt(m.aiRawScroll, 0, max(0, n-l.listH))
-	displayIdx := scroll + (msg.Y - l.listY)
-	if displayIdx < 0 || displayIdx >= n {
-		return m, nil
+	scroll := clampInt(model.aiRawScroll, 0, max(0, count-layout.listHeight))
+	displayIdx := scroll + (message.Y - layout.listY)
+	if displayIdx < 0 || displayIdx >= count {
+		return model, nil
 	}
-	storageIdx := n - 1 - displayIdx
-	if storageIdx != m.aiRawFocus {
-		m.aiRawDetailScroll = 0
+	storageIdx := count - 1 - displayIdx
+	if storageIdx != model.aiRawFocus {
+		model.aiRawDetailScroll = 0
 	}
-	m.aiRawFocus = storageIdx
-	return m, nil
+	model.aiRawFocus = storageIdx
+	return model, nil
 }
 
 // handleAIRawRightClick copies the selected payload when right-clicking
 // anywhere inside the AI Raw panel (mirrors the Logs right-click copy).
-func (m Model) handleAIRawRightClick(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
-	if msg.Button != tea.MouseRight {
-		return m, nil
+func (model Model) handleAIRawRightClick(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if message.Button != tea.MouseRight {
+		return model, nil
 	}
-	x, y, w, h := m.aiRawPanelBounds()
-	if msg.X < x || msg.X >= x+w || msg.Y < y || msg.Y >= y+h {
-		return m, nil
+	x, y, width, height := model.aiRawPanelBounds()
+	if message.X < x || message.X >= x+width || message.Y < y || message.Y >= y+height {
+		return model, nil
 	}
-	return m.copySelectedAIRawPayload()
+	return model.copySelectedAIRawPayload()
 }
 
 // handleAIRawWheel scrolls the hovered pane: the left list or the detail.
-func (m Model) handleAIRawWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	l := m.aiRawLayout()
-	if !l.ok {
-		return m, nil
+func (model Model) handleAIRawWheel(message tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	layout := model.aiRawLayout()
+	if !layout.ok {
+		return model, nil
 	}
 	delta := 0
-	switch msg.Button {
+	switch message.Button {
 	case tea.MouseWheelUp:
 		delta = -3
 	case tea.MouseWheelDown:
 		delta = 3
 	default:
-		return m, nil
+		return model, nil
 	}
-	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
-		m.scrollAIRawDetail(delta)
-	} else if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
-		m.aiRawScroll = clampInt(m.aiRawScroll+delta, 0, max(0, len(m.filteredAIRawEvents())-l.listH))
+	if message.X >= layout.rightX && message.X < layout.rightX+layout.rightWidth {
+		model.scrollAIRawDetail(delta)
+	} else if message.X >= layout.leftX && message.X < layout.leftX+layout.leftWidth {
+		model.aiRawScroll = clampInt(model.aiRawScroll+delta, 0, max(0, len(model.filteredAIRawEvents())-layout.listHeight))
 	}
-	return m, nil
+	return model, nil
 }

@@ -60,7 +60,7 @@ func NewReminderTool() Tool {
 				},
 			},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Action  string `json:"action"`
 				At      string `json:"at"`
@@ -76,8 +76,8 @@ func NewReminderTool() Tool {
 			}
 			switch action {
 			case "set":
-				msg := strings.TrimSpace(in.Message)
-				if msg == "" {
+				message := strings.TrimSpace(in.Message)
+				if message == "" {
 					return "", fmt.Errorf("message is required")
 				}
 				due, err := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(in.At), wibLocation())
@@ -87,20 +87,20 @@ func NewReminderTool() Tool {
 				if !due.After(time.Now().Truncate(time.Minute)) {
 					return "", fmt.Errorf("at %q is in the past", due.Format("2006-01-02 15:04"))
 				}
-				set := ReminderSetterFromContext(ctx)
+				set := ReminderSetterFromContext(requestContext)
 				if set == nil {
 					return "", fmt.Errorf("reminder setter unavailable")
 				}
-				if err := set(ctx, due, msg); err != nil {
+				if err := set(requestContext, due, message); err != nil {
 					return "", err
 				}
-				return fmt.Sprintf("reminder set for %s: %s", due.Format("2006-01-02 15:04"), msg), nil
+				return fmt.Sprintf("reminder set for %s: %s", due.Format("2006-01-02 15:04"), message), nil
 			case "list":
-				list := ReminderListerFromContext(ctx)
+				list := ReminderListerFromContext(requestContext)
 				if list == nil {
 					return "", fmt.Errorf("reminder lister unavailable")
 				}
-				items, err := list(ctx)
+				items, err := list(requestContext)
 				if err != nil {
 					return "", err
 				}
@@ -124,11 +124,11 @@ func NewReminderTool() Tool {
 				if id == "" {
 					return "", fmt.Errorf("id is required")
 				}
-				cancel := ReminderCancellerFromContext(ctx)
+				cancel := ReminderCancellerFromContext(requestContext)
 				if cancel == nil {
 					return "", fmt.Errorf("reminder canceller unavailable")
 				}
-				ok, err := cancel(ctx, id)
+				ok, err := cancel(requestContext, id)
 				if err != nil {
 					return "", err
 				}

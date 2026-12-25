@@ -15,7 +15,7 @@ import (
 
 // handleWhitelistCommand executes /whitelist on|off|add|del for whitelisted
 // senders. On/off are private-DM only; add/del work in DMs and groups.
-func (c *Client) handleWhitelistCommand(ctx context.Context, info types.MessageInfo, evt *events.Message, text string) {
+func (client *Client) handleWhitelistCommand(requestContext context.Context, info types.MessageInfo, event *events.Message, text string) {
 	fields := strings.Fields(text)
 	sub := ""
 	if len(fields) >= 2 {
@@ -31,85 +31,85 @@ func (c *Client) handleWhitelistCommand(ctx context.Context, info types.MessageI
 			return
 		}
 		enabled := sub == "on"
-		if err := c.setWhitelistEnabled(enabled); err != nil {
-			c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("whitelist persist: %v", err), At: time.Now()})
+		if err := client.setWhitelistEnabled(enabled); err != nil {
+			client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("whitelist persist: %v", err), At: time.Now()})
 		}
-		c.reactToMessage(ctx, info, "✅")
+		client.reactToMessage(requestContext, info, "✅")
 		state := "disabled"
 		if enabled {
 			state = "enabled"
 		}
-		c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("whitelist %s", state), At: time.Now()})
+		client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("whitelist %s", state), At: time.Now()})
 	case "add", "del":
 		allowed := sub == "add"
-		phone := c.resolveWhitelistTarget(ctx, arg, evt)
+		phone := client.resolveWhitelistTarget(requestContext, arg, event)
 		if phone == "" {
-			c.reactToMessage(ctx, info, "❌")
-			c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("whitelist %s: unresolved target %q", sub, arg), At: time.Now()})
+			client.reactToMessage(requestContext, info, "❌")
+			client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("whitelist %s: unresolved target %q", sub, arg), At: time.Now()})
 			return
 		}
-		if err := c.setNumberAllowed(phone, allowed); err != nil {
-			c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("whitelist persist: %v", err), At: time.Now()})
+		if err := client.setNumberAllowed(phone, allowed); err != nil {
+			client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("whitelist persist: %v", err), At: time.Now()})
 		}
-		c.reactToMessage(ctx, info, "✅")
+		client.reactToMessage(requestContext, info, "✅")
 		if allowed {
-			c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("whitelist add: %s", phone), At: time.Now()})
+			client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("whitelist add: %s", phone), At: time.Now()})
 		} else {
-			c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("whitelist del: %s", phone), At: time.Now()})
+			client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("whitelist del: %s", phone), At: time.Now()})
 		}
 	default:
-		c.reactToMessage(ctx, info, "❌")
+		client.reactToMessage(requestContext, info, "❌")
 	}
 }
 
 // handleGroupWhitelistCommand handles /unlock and /lock from whitelisted senders
 // in groups. It reports whether the message was consumed as an admin command.
-func (c *Client) handleGroupWhitelistCommand(ctx context.Context, info types.MessageInfo, evt *events.Message) bool {
-	if !info.IsGroup || !c.isWhitelisted(ctx, info) || evt.Message == nil {
+func (client *Client) handleGroupWhitelistCommand(requestContext context.Context, info types.MessageInfo, event *events.Message) bool {
+	if !info.IsGroup || !client.isWhitelisted(requestContext, info) || event.Message == nil {
 		return false
 	}
 	chat := info.Chat
-	cmd := strings.TrimSpace(strings.ToLower(extractText(evt.Message)))
+	cmd := strings.TrimSpace(strings.ToLower(extractText(event.Message)))
 	if cmd != "/unlock" && cmd != "/lock" {
 		return false
 	}
 	unlock := cmd == "/unlock"
-	if err := c.setGroupAllowed(chat.String(), unlock); err != nil {
-		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("group whitelist persist %s: %v", chat.String(), err), At: time.Now()})
+	if err := client.setGroupAllowed(chat.String(), unlock); err != nil {
+		client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("group whitelist persist %s: %v", chat.String(), err), At: time.Now()})
 	}
-	if c.cli != nil {
-		if _, err := c.cli.SendMessage(ctx, info.Chat, c.cli.BuildReaction(info.Chat, info.Sender, info.ID, "✅")); err != nil {
-			c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("group whitelist react %s: %v", chat.String(), err), At: time.Now()})
+	if client.cli != nil {
+		if _, err := client.cli.SendMessage(requestContext, info.Chat, client.cli.BuildReaction(info.Chat, info.Sender, info.ID, "✅")); err != nil {
+			client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("group whitelist react %s: %v", chat.String(), err), At: time.Now()})
 		}
 	}
 	if unlock {
-		c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("group unlocked: %s", chat.String()), At: time.Now()})
+		client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("group unlocked: %s", chat.String()), At: time.Now()})
 	} else {
-		c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("group locked: %s", chat.String()), At: time.Now()})
+		client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("group locked: %s", chat.String()), At: time.Now()})
 	}
 	return true
 }
 
 // reactToMessage reacts to an incoming message with emoji.
-func (c *Client) reactToMessage(ctx context.Context, info types.MessageInfo, emoji string) {
-	if c.cli == nil {
+func (client *Client) reactToMessage(requestContext context.Context, info types.MessageInfo, emoji string) {
+	if client.cli == nil {
 		return
 	}
-	if _, err := c.cli.SendMessage(ctx, info.Chat, c.cli.BuildReaction(info.Chat, info.Sender, info.ID, emoji)); err != nil {
-		c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("whitelist react: %v", err), At: time.Now()})
+	if _, err := client.cli.SendMessage(requestContext, info.Chat, client.cli.BuildReaction(info.Chat, info.Sender, info.ID, emoji)); err != nil {
+		client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("whitelist react: %v", err), At: time.Now()})
 	}
 }
 
 // resolveWhitelistTarget resolves /whitelist add|del's argument to a
 // digits-only phone number, falling back to ContextInfo mentioned JIDs.
-func (c *Client) resolveWhitelistTarget(ctx context.Context, arg string, evt *events.Message) string {
-	if p := c.resolveWhitelistPhoneArgument(ctx, arg); p != "" {
-		return p
+func (client *Client) resolveWhitelistTarget(requestContext context.Context, arg string, event *events.Message) string {
+	if phone := client.resolveWhitelistPhoneArgument(requestContext, arg); phone != "" {
+		return phone
 	}
-	if evt == nil || evt.Message == nil {
+	if event == nil || event.Message == nil {
 		return ""
 	}
-	ctxInfo := evt.Message.GetExtendedTextMessage().GetContextInfo()
+	ctxInfo := event.Message.GetExtendedTextMessage().GetContextInfo()
 	if ctxInfo == nil {
 		return ""
 	}
@@ -119,12 +119,12 @@ func (c *Client) resolveWhitelistTarget(ctx context.Context, arg string, evt *ev
 			continue
 		}
 		if j.Server == types.HiddenUserServer {
-			if p := c.resolveLIDToPhoneNumber(ctx, j.User); p != "" {
-				return p
+			if phone := client.resolveLIDToPhoneNumber(requestContext, j.User); phone != "" {
+				return phone
 			}
 		}
-		if p := digitsOnly(j.User); p != "" {
-			return p
+		if phone := digitsOnly(j.User); phone != "" {
+			return phone
 		}
 	}
 	return ""
@@ -132,7 +132,7 @@ func (c *Client) resolveWhitelistTarget(ctx context.Context, arg string, evt *ev
 
 // resolveWhitelistPhoneArgument parses a whitelist command argument (phone number,
 // @mention or JID) into a digits-only phone number.
-func (c *Client) resolveWhitelistPhoneArgument(ctx context.Context, arg string) string {
+func (client *Client) resolveWhitelistPhoneArgument(requestContext context.Context, arg string) string {
 	s := strings.TrimSpace(arg)
 	if s == "" {
 		return ""
@@ -144,22 +144,22 @@ func (c *Client) resolveWhitelistPhoneArgument(ctx context.Context, arg string) 
 	if strings.Contains(s, "@") {
 		if j, err := types.ParseJID(s); err == nil && !j.IsEmpty() {
 			if j.Server == types.HiddenUserServer {
-				if p := c.resolveLIDToPhoneNumber(ctx, j.User); p != "" {
-					return p
+				if phone := client.resolveLIDToPhoneNumber(requestContext, j.User); phone != "" {
+					return phone
 				}
 			}
-			if p := digitsOnly(j.User); p != "" {
-				return p
+			if phone := digitsOnly(j.User); phone != "" {
+				return phone
 			}
 		}
 		return digitsOnly(s)
 	}
-	if p := c.resolveLIDToPhoneNumber(ctx, s); p != "" {
-		return p
+	if phone := client.resolveLIDToPhoneNumber(requestContext, s); phone != "" {
+		return phone
 	}
 	if num, err := phonenumbers.Parse("+"+s, ""); err == nil && phonenumbers.IsValidNumber(num) {
-		if p := digitsOnly(s); p != "" {
-			return p
+		if phone := digitsOnly(s); phone != "" {
+			return phone
 		}
 	}
 	return digitsOnly(s)
@@ -167,13 +167,13 @@ func (c *Client) resolveWhitelistPhoneArgument(ctx context.Context, arg string) 
 
 // resolveLIDToPhoneNumber resolves a LID user part to its digits-only phone number via the
 // whatsmeow LID store, returning "" when unresolvable.
-func (c *Client) resolveLIDToPhoneNumber(ctx context.Context, user string) string {
+func (client *Client) resolveLIDToPhoneNumber(requestContext context.Context, user string) string {
 	d := digitsOnly(user)
 	if d == "" {
 		return ""
 	}
-	if c.cli != nil && c.cli.Store != nil && c.cli.Store.LIDs != nil {
-		if pn, err := c.cli.Store.LIDs.GetPNForLID(ctx, types.NewJID(d, types.HiddenUserServer)); err == nil && !pn.IsEmpty() {
+	if client.cli != nil && client.cli.Store != nil && client.cli.Store.LIDs != nil {
+		if pn, err := client.cli.Store.LIDs.GetPNForLID(requestContext, types.NewJID(d, types.HiddenUserServer)); err == nil && !pn.IsEmpty() {
 			return digitsOnly(pn.User)
 		}
 	}

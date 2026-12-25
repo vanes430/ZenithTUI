@@ -9,34 +9,34 @@ import (
 
 // CompactUser manually compacts a user's history into memory.json, keeping
 // the most recent compactKeep tokens of turns.
-func (c *Client) CompactUser(ctx context.Context, target string) (string, error) {
+func (client *Client) CompactUser(requestContext context.Context, target string) (string, error) {
 	var summary string
-	err := c.hist.WithUserLock(target, func() error {
-		memory, err := c.hist.LoadMemory(target)
+	err := client.historyStore.WithUserLock(target, func() error {
+		memory, err := client.historyStore.LoadMemory(target)
 		if err != nil {
 			return err
 		}
-		hist, err := c.hist.Load(target)
+		historyMessages, err := client.historyStore.Load(target)
 		if err != nil {
 			return err
 		}
-		if len(hist) < 2 {
+		if len(historyMessages) < 2 {
 			summary = "not enough messages to compact"
 			return nil
 		}
-		older, keep := history.SplitForCompaction(hist, c.compactKeep)
+		older, keep := history.SplitForCompaction(historyMessages, client.compactKeep)
 		if len(older) == 0 {
-			mid := len(hist) / 2
-			older, keep = hist[:mid], hist[mid:]
+			mid := len(historyMessages) / 2
+			older, keep = historyMessages[:mid], historyMessages[mid:]
 		}
-		newMem, err := c.ai.Compact(ctx, memory, older)
+		newMem, err := client.ai.Compact(requestContext, memory, older)
 		if err != nil {
 			return err
 		}
-		if err := c.hist.SaveMemoryLocked(target, newMem); err != nil {
+		if err := client.historyStore.SaveMemoryLocked(target, newMem); err != nil {
 			return err
 		}
-		if err := c.hist.ReplaceLocked(target, keep); err != nil {
+		if err := client.historyStore.ReplaceLocked(target, keep); err != nil {
 			return err
 		}
 		summary = fmt.Sprintf("compacted %s: %d turns -> memory.json, kept %d turns", target, len(older), len(keep))

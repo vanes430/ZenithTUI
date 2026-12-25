@@ -17,22 +17,22 @@ var mentionPattern = regexp.MustCompile(`@(\d+)`)
 // becomes the bot number, known LIDs are resolved to their phone number, valid
 // international phone numbers are kept as-is, and anything else is annotated
 // as plain text.
-func (c *Client) resolveMentions(ctx context.Context, text string) string {
+func (client *Client) resolveMentions(requestContext context.Context, text string) string {
 	if text == "" || !strings.Contains(text, "@") {
 		return text
 	}
 	return mentionPattern.ReplaceAllStringFunc(text, func(match string) string {
 		digits := match[1:]
 		// Step 1: the bot's own LID/PN.
-		if c.cli != nil && c.cli.Store != nil {
-			store := c.cli.Store
+		if client.cli != nil && client.cli.Store != nil {
+			store := client.cli.Store
 			if (store.LID.User != "" && digits == store.LID.User) ||
 				(store.ID != nil && digits == store.ID.User) {
-				return "@" + c.botNumber() + " (Zenith)"
+				return "@" + client.botNumber() + " (Zenith)"
 			}
 			// Step 2: resolve a LID to its real phone number.
 			if store.LIDs != nil {
-				pn, err := store.LIDs.GetPNForLID(ctx, types.NewJID(digits, types.HiddenUserServer))
+				pn, err := store.LIDs.GetPNForLID(requestContext, types.NewJID(digits, types.HiddenUserServer))
 				if err == nil && !pn.IsEmpty() && pn.User != "" {
 					return "@" + pn.User
 				}
@@ -50,15 +50,15 @@ func (c *Client) resolveMentions(ctx context.Context, text string) string {
 // detectGroupTrigger reports how a group message addresses the bot: "tag"
 // when mentioned, "reply" when it replies to the bot, "reply+tag" for both,
 // or "" when the bot is not addressed.
-func (c *Client) detectGroupTrigger(evt *events.Message) string {
-	if evt == nil || evt.Message == nil {
+func (client *Client) detectGroupTrigger(event *events.Message) string {
+	if event == nil || event.Message == nil {
 		return ""
 	}
-	if c.cli == nil || c.cli.Store == nil || c.cli.Store.ID == nil {
+	if client.cli == nil || client.cli.Store == nil || client.cli.Store.ID == nil {
 		return ""
 	}
-	botJID := c.cli.Store.ID.ToNonAD()
-	lidJID := c.cli.Store.LID.ToNonAD()
+	botJID := client.cli.Store.ID.ToNonAD()
+	lidJID := client.cli.Store.LID.ToNonAD()
 	matches := func(j types.JID) bool {
 		n := j.ToNonAD()
 		if botJID.User != "" && n.User == botJID.User {
@@ -69,7 +69,7 @@ func (c *Client) detectGroupTrigger(evt *events.Message) string {
 		}
 		return false
 	}
-	ctxInfo := messageContextInfo(evt.Message)
+	ctxInfo := messageContextInfo(event.Message)
 	if ctxInfo == nil {
 		return ""
 	}
@@ -100,8 +100,8 @@ func (c *Client) detectGroupTrigger(evt *events.Message) string {
 
 // isBotJID reports whether rawJID, parsed and normalized with ToNonAD, has a
 // User part matching the bot's own ID or LID.
-func (c *Client) isBotJID(rawJID string) bool {
-	if rawJID == "" || c.cli == nil || c.cli.Store == nil || c.cli.Store.ID == nil {
+func (client *Client) isBotJID(rawJID string) bool {
+	if rawJID == "" || client.cli == nil || client.cli.Store == nil || client.cli.Store.ID == nil {
 		return false
 	}
 	j, err := types.ParseJID(rawJID)
@@ -112,10 +112,10 @@ func (c *Client) isBotJID(rawJID string) bool {
 	if u == "" {
 		return false
 	}
-	if id := c.cli.Store.ID.ToNonAD(); id.User != "" && u == id.User {
+	if id := client.cli.Store.ID.ToNonAD(); id.User != "" && u == id.User {
 		return true
 	}
-	if lid := c.cli.Store.LID.ToNonAD(); lid.User != "" && u == lid.User {
+	if lid := client.cli.Store.LID.ToNonAD(); lid.User != "" && u == lid.User {
 		return true
 	}
 	return false

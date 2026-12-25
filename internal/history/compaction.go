@@ -12,35 +12,35 @@ type memoryFile struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// LoadMemory returns the user's memory content ("" if none exists).
-func (s *Store) LoadMemory(jid string) (string, error) {
-	b, err := os.ReadFile(s.memoryFilePathFor(jid))
+// LoadMemory returns the user'store memory content ("" if none exists).
+func (store *Store) LoadMemory(jid string) (string, error) {
+	b, err := os.ReadFile(store.memoryFilePathFor(jid))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", nil
 		}
-		return "", fmt.Errorf("history: read memory %s: %w", jid, err)
+		return "", fmt.Errorf("history: read memory %store: %w", jid, err)
 	}
 	var mem memoryFile
 	if err := json.Unmarshal(b, &mem); err != nil {
-		return "", fmt.Errorf("history: parse memory %s: %w", jid, err)
+		return "", fmt.Errorf("history: parse memory %store: %w", jid, err)
 	}
 	return mem.Content, nil
 }
 
-// SaveMemoryLocked atomically writes content to the user's memory.json,
+// SaveMemoryLocked atomically writes content to the user'store memory.json,
 // assuming the caller already holds WithUserLock(jid).
-func (s *Store) SaveMemoryLocked(jid, content string) error {
-	userDir := s.userDirectory(jid)
+func (store *Store) SaveMemoryLocked(jid, content string) error {
+	userDir := store.userDirectory(jid)
 	if err := os.MkdirAll(userDir, 0o755); err != nil {
-		return fmt.Errorf("history: mkdir %s: %w", userDir, err)
+		return fmt.Errorf("history: mkdir %store: %w", userDir, err)
 	}
 	b, err := json.MarshalIndent(memoryFile{
 		Content:   content,
 		UpdatedAt: time.Now().UTC(),
 	}, "", "  ")
 	if err != nil {
-		return fmt.Errorf("history: marshal memory %s: %w", jid, err)
+		return fmt.Errorf("history: marshal memory %store: %w", jid, err)
 	}
 	tmp, err := os.CreateTemp(userDir, ".memory-*.tmp")
 	if err != nil {
@@ -50,17 +50,17 @@ func (s *Store) SaveMemoryLocked(jid, content string) error {
 	defer os.Remove(tmpName) // no-op after successful rename
 	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
-		return fmt.Errorf("history: write memory %s: %w", jid, err)
+		return fmt.Errorf("history: write memory %store: %w", jid, err)
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return fmt.Errorf("history: sync memory %s: %w", jid, err)
+		return fmt.Errorf("history: sync memory %store: %w", jid, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("history: close memory %s: %w", jid, err)
+		return fmt.Errorf("history: close memory %store: %w", jid, err)
 	}
-	if err := os.Rename(tmpName, s.memoryFilePathFor(jid)); err != nil {
-		return fmt.Errorf("history: rename memory %s: %w", jid, err)
+	if err := os.Rename(tmpName, store.memoryFilePathFor(jid)); err != nil {
+		return fmt.Errorf("history: rename memory %store: %w", jid, err)
 	}
 	return nil
 }

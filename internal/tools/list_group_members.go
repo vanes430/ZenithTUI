@@ -28,7 +28,7 @@ func NewListGroupMembersTool() Tool {
 			},
 			"required": []string{"regex"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Regex string `json:"regex"`
 				Limit *int   `json:"limit"`
@@ -54,11 +54,11 @@ func NewListGroupMembersTool() Tool {
 			if limit > 100 {
 				limit = 100
 			}
-			listFn := GroupMemberListerFromContext(ctx)
+			listFn := GroupMemberListerFromContext(requestContext)
 			if listFn == nil {
 				return "", fmt.Errorf("list_group_members unavailable in this chat")
 			}
-			members, err := listFn(ctx)
+			members, err := listFn(requestContext)
 			if err != nil {
 				return "", err
 			}

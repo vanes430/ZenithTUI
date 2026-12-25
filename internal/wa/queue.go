@@ -63,35 +63,35 @@ type steerJob struct {
 
 // enqueueDebounced accumulates rapid-fire messages per user and flushes them
 // as one combined turn after the debounce window.
-func (c *Client) enqueueDebounced(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
-	c.mu.Lock()
-	p, ok := c.pending[userID]
+func (client *Client) enqueueDebounced(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+	client.mu.Lock()
+	pending, ok := client.pending[userID]
 	if !ok {
-		p = &pendingUser{}
-		c.pending[userID] = p
+		pending = &pendingUser{}
+		client.pending[userID] = pending
 	}
-	p.parts = append(p.parts, text)
-	p.displayUser = displayUser
-	p.replyTo = replyTo
-	p.quotedID = quotedID
-	p.quotedSender = quotedSender
-	p.quotedMsg = quotedMsg
-	if p.timer != nil {
-		p.timer.Stop()
+	pending.parts = append(pending.parts, text)
+	pending.displayUser = displayUser
+	pending.replyTo = replyTo
+	pending.quotedID = quotedID
+	pending.quotedSender = quotedSender
+	pending.quotedMsg = quotedMsg
+	if pending.timer != nil {
+		pending.timer.Stop()
 	}
-	p.timer = time.AfterFunc(c.debounce, func() {
-		c.mu.Lock()
-		parts := p.parts
-		displayUser := p.displayUser
-		replyTo := p.replyTo
-		quotedID := p.quotedID
-		quotedSender := p.quotedSender
-		quotedMsg := p.quotedMsg
-		delete(c.pending, userID)
-		c.mu.Unlock()
-		c.enqueueUser(userID, displayUser, replyTo, strings.Join(parts, "\n"), quotedID, quotedSender, quotedMsg)
+	pending.timer = time.AfterFunc(client.debounce, func() {
+		client.mu.Lock()
+		parts := pending.parts
+		displayUser := pending.displayUser
+		replyTo := pending.replyTo
+		quotedID := pending.quotedID
+		quotedSender := pending.quotedSender
+		quotedMsg := pending.quotedMsg
+		delete(client.pending, userID)
+		client.mu.Unlock()
+		client.enqueueUser(userID, displayUser, replyTo, strings.Join(parts, "\n"), quotedID, quotedSender, quotedMsg)
 	})
-	c.mu.Unlock()
+	client.mu.Unlock()
 }
 
 // enqueueUser appends a job to the user's strict FIFO queue, starting one
@@ -99,88 +99,88 @@ func (c *Client) enqueueDebounced(userID, displayUser string, replyTo types.JID,
 // turn is actively running, the message is instead buffered as a mid-turn
 // steer (see processUser) so the model sees it immediately on the next tool
 // round; group chats always use strict FIFO.
-func (c *Client) enqueueUser(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
-	c.queueMu.Lock()
-	q, ok := c.userQueues[userID]
+func (client *Client) enqueueUser(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+	client.queueMu.Lock()
+	queue, ok := client.userQueues[userID]
 	if !ok {
-		q = &userQueue{}
-		c.userQueues[userID] = q
+		queue = &userQueue{}
+		client.userQueues[userID] = queue
 	}
-	if replyTo.Server != types.GroupServer && q.running && q.turnActive {
-		q.steerSeq++
-		q.steer = append(q.steer, steerJob{text: text, displayUser: displayUser, replyTo: replyTo, historyKey: userID, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
-		q.steerSeen = q.steerSeq
-		c.queueMu.Unlock()
-		c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("wa: steered private message for %s into running turn", userID), At: time.Now()})
-		c.emitWorkerStatus()
+	if replyTo.Server != types.GroupServer && queue.running && queue.turnActive {
+		queue.steerSeq++
+		queue.steer = append(queue.steer, steerJob{text: text, displayUser: displayUser, replyTo: replyTo, historyKey: userID, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
+		queue.steerSeen = queue.steerSeq
+		client.queueMu.Unlock()
+		client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("wa: steered private message for %s into running turn", userID), At: time.Now()})
+		client.emitWorkerStatus()
 		return
 	}
-	q.jobs = append(q.jobs, userJob{historyKey: userID, displayUser: displayUser, replyTo: replyTo, text: text, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
-	if !q.running {
-		q.running = true
-		go c.drainUserQueue(userID, q)
+	queue.jobs = append(queue.jobs, userJob{historyKey: userID, displayUser: displayUser, replyTo: replyTo, text: text, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
+	if !queue.running {
+		queue.running = true
+		go client.drainUserQueue(userID, queue)
 	}
-	c.queueMu.Unlock()
-	c.emitWorkerStatus()
+	client.queueMu.Unlock()
+	client.emitWorkerStatus()
 }
 
 // emitWorkerStatus emits the current active worker count and total FIFO queue
 // depth to the TUI.
-func (c *Client) emitWorkerStatus() {
-	c.queueMu.Lock()
+func (client *Client) emitWorkerStatus() {
+	client.queueMu.Lock()
 	queued := 0
-	for _, q := range c.userQueues {
-		queued += len(q.jobs)
+	for _, queue := range client.userQueues {
+		queued += len(queue.jobs)
 	}
-	busy := c.activeWorkers
-	c.queueMu.Unlock()
-	c.sink.Emit(tui.WorkerStatusEvent{Busy: busy, Queued: queued})
+	busy := client.activeWorkers
+	client.queueMu.Unlock()
+	client.sink.Emit(tui.WorkerStatusEvent{Busy: busy, Queued: queued})
 }
 
 // drainUserQueue pops jobs from the head of one user's queue in order,
 // acquiring a global AI slot per job and releasing it before the next job.
-func (c *Client) drainUserQueue(userID string, q *userQueue) {
+func (client *Client) drainUserQueue(userID string, queue *userQueue) {
 	for {
-		c.queueMu.Lock()
-		if len(q.jobs) == 0 {
-			q.running = false
-			if c.userQueues[userID] == q {
-				delete(c.userQueues, userID)
+		client.queueMu.Lock()
+		if len(queue.jobs) == 0 {
+			queue.running = false
+			if client.userQueues[userID] == queue {
+				delete(client.userQueues, userID)
 			}
-			c.queueMu.Unlock()
+			client.queueMu.Unlock()
 			return
 		}
-		job := q.jobs[0]
-		q.jobs[0] = userJob{}
-		q.jobs = q.jobs[1:]
-		c.queueMu.Unlock()
-		c.emitWorkerStatus()
+		job := queue.jobs[0]
+		queue.jobs[0] = userJob{}
+		queue.jobs = queue.jobs[1:]
+		client.queueMu.Unlock()
+		client.emitWorkerStatus()
 
-		c.reconnectMu.Lock()
-		ctx := c.runCtx
-		c.reconnectMu.Unlock()
-		if ctx == nil {
-			ctx = context.Background()
+		client.reconnectMu.Lock()
+		requestContext := client.runCtx
+		client.reconnectMu.Unlock()
+		if requestContext == nil {
+			requestContext = context.Background()
 		}
 
 		select {
-		case c.aiSem <- struct{}{}:
-		case <-ctx.Done():
-			c.queueMu.Lock()
-			q.running = false
-			if c.userQueues[userID] == q {
-				delete(c.userQueues, userID)
+		case client.aiSem <- struct{}{}:
+		case <-requestContext.Done():
+			client.queueMu.Lock()
+			queue.running = false
+			if client.userQueues[userID] == queue {
+				delete(client.userQueues, userID)
 			}
-			c.queueMu.Unlock()
+			client.queueMu.Unlock()
 			return
 		}
-		c.queueMu.Lock()
-		c.activeWorkers++
-		c.queueMu.Unlock()
-		c.emitWorkerStatus()
+		client.queueMu.Lock()
+		client.activeWorkers++
+		client.queueMu.Unlock()
+		client.emitWorkerStatus()
 
 		// processJobWithSlot owns the turnActive flag for this job.
-		c.processJobWithSlot(userID, q, ctx, job)
+		client.processJobWithSlot(userID, queue, requestContext, job)
 	}
 }
 
@@ -189,48 +189,48 @@ func (c *Client) drainUserQueue(userID string, q *userQueue) {
 // active (so enqueueUser steers into it) and, once the turn finishes,
 // re-enqueues any undrained steer buffer as normal FIFO jobs so no user
 // message is ever dropped.
-func (c *Client) processJobWithSlot(userID string, q *userQueue, ctx context.Context, job userJob) {
+func (client *Client) processJobWithSlot(userID string, queue *userQueue, requestContext context.Context, job userJob) {
 	isPrivate := job.replyTo.Server != types.GroupServer
 	if isPrivate {
-		c.queueMu.Lock()
-		if c.userQueues[userID] == q {
-			q.turnActive = true
+		client.queueMu.Lock()
+		if client.userQueues[userID] == queue {
+			queue.turnActive = true
 		}
-		c.queueMu.Unlock()
+		client.queueMu.Unlock()
 	}
 	defer func() {
-		<-c.aiSem
-		c.queueMu.Lock()
-		c.activeWorkers--
-		if isPrivate && c.userQueues[userID] == q {
-			q.turnActive = false
+		<-client.aiSem
+		client.queueMu.Lock()
+		client.activeWorkers--
+		if isPrivate && client.userQueues[userID] == queue {
+			queue.turnActive = false
 			// Undrained steer messages (e.g. arrived after the last
 			// tool round) become normal next-turn jobs.
-			for _, s := range q.steer {
-				q.jobs = append(q.jobs, userJob{historyKey: s.historyKey, displayUser: s.displayUser, replyTo: s.replyTo, text: s.text, quotedID: s.quotedID, quotedSender: s.quotedSender, quotedMsg: s.quotedMsg})
+			for _, s := range queue.steer {
+				queue.jobs = append(queue.jobs, userJob{historyKey: s.historyKey, displayUser: s.displayUser, replyTo: s.replyTo, text: s.text, quotedID: s.quotedID, quotedSender: s.quotedSender, quotedMsg: s.quotedMsg})
 			}
-			q.steer = nil
+			queue.steer = nil
 		}
-		c.queueMu.Unlock()
-		c.emitWorkerStatus()
+		client.queueMu.Unlock()
+		client.emitWorkerStatus()
 	}()
-	c.processUser(ctx, job.historyKey, job.displayUser, job.replyTo, job.text, job.quotedID, job.quotedSender, job.quotedMsg)
+	client.processUser(requestContext, job.historyKey, job.displayUser, job.replyTo, job.text, job.quotedID, job.quotedSender, job.quotedMsg)
 }
 
 // drainSteer returns the texts of all currently buffered steer messages for
 // userID and clears the buffer. It is the SteerDrainer wired into the AI turn
 // for private chats.
-func (c *Client) drainSteer(userID string) []string {
-	c.queueMu.Lock()
-	defer c.queueMu.Unlock()
-	q, ok := c.userQueues[userID]
-	if !ok || len(q.steer) == 0 {
+func (client *Client) drainSteer(userID string) []string {
+	client.queueMu.Lock()
+	defer client.queueMu.Unlock()
+	queue, ok := client.userQueues[userID]
+	if !ok || len(queue.steer) == 0 {
 		return nil
 	}
-	out := make([]string, len(q.steer))
-	for i, s := range q.steer {
+	out := make([]string, len(queue.steer))
+	for i, s := range queue.steer {
 		out[i] = s.text
 	}
-	q.steer = nil
+	queue.steer = nil
 	return out
 }

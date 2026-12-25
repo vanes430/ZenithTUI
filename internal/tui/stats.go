@@ -13,47 +13,47 @@ import (
 // colorBar returns a sleek thin colored progress bar of `width` cells filled
 // to pct percent. Vibrant emerald for normal use (<60%), amber for >=60%,
 // and rose for >=80%.
-func colorBar(pct float64, width int) string {
+func colorBar(percent float64, width int) string {
 	var col color.Color
 	switch {
-	case pct >= 80:
+	case percent >= 80:
 		col = cRose
-	case pct >= 60:
+	case percent >= 60:
 		col = cAmber
 	default:
 		col = cEmerald
 	}
-	return barWithColor(pct, width, col)
+	return barWithColor(percent, width, col)
 }
 
 // cacheHitColorBar renders the cache-hit bar, where high is good: vibrant
 // emerald for a good hit rate, amber/rose only for low rates.
-func cacheHitColorBar(pct float64, width int) string {
+func cacheHitColorBar(percent float64, width int) string {
 	var col color.Color
 	switch {
-	case pct >= 50:
+	case percent >= 50:
 		col = cEmerald
-	case pct >= 20:
+	case percent >= 20:
 		col = cAmber
 	default:
 		col = cRose
 	}
-	return barWithColor(pct, width, col)
+	return barWithColor(percent, width, col)
 }
 
 // barWithColor renders a progress bar of `width` cells in col using crisp
 // block chars: '█' filled and '░' empty in cBorder.
-func barWithColor(pct float64, width int, col color.Color) string {
+func barWithColor(percent float64, width int, col color.Color) string {
 	if width <= 0 {
 		return ""
 	}
-	if pct < 0 {
-		pct = 0
+	if percent < 0 {
+		percent = 0
 	}
-	if pct > 100 {
-		pct = 100
+	if percent > 100 {
+		percent = 100
 	}
-	filled := int(pct*float64(width)/100 + 0.5)
+	filled := int(percent*float64(width)/100 + 0.5)
 	barStyle := lipgloss.NewStyle().Foreground(col)
 	dimStyle := lipgloss.NewStyle().Foreground(cBorder)
 	return barStyle.Render(strings.Repeat("█", filled)) +
@@ -62,22 +62,22 @@ func barWithColor(pct float64, width int, col color.Color) string {
 
 // formatCompactNumber renders n in compact K/M/B notation with one decimal place,
 // trimming a trailing ".0" (e.g. 540, 1.2K, 15K, 2.4M, 1.1B).
-func formatCompactNumber(n int64) string {
+func formatCompactNumber(number int64) string {
 	switch {
-	case n < 1_000:
-		return fmt.Sprintf("%d", n)
-	case n < 1_000_000:
-		return trimTrailingZero(fmt.Sprintf("%.1fK", float64(n)/1_000))
-	case n < 1_000_000_000:
-		return trimTrailingZero(fmt.Sprintf("%.1fM", float64(n)/1_000_000))
+	case number < 1_000:
+		return fmt.Sprintf("%d", number)
+	case number < 1_000_000:
+		return trimTrailingZero(fmt.Sprintf("%.1fK", float64(number)/1_000))
+	case number < 1_000_000_000:
+		return trimTrailingZero(fmt.Sprintf("%.1fM", float64(number)/1_000_000))
 	default:
-		return trimTrailingZero(fmt.Sprintf("%.1fB", float64(n)/1_000_000_000))
+		return trimTrailingZero(fmt.Sprintf("%.1fB", float64(number)/1_000_000_000))
 	}
 }
 
 // trimTrailingZero removes a trailing ".0" from a formatted compact number.
-func trimTrailingZero(s string) string {
-	return strings.TrimSuffix(s, ".0")
+func trimTrailingZero(value string) string {
+	return strings.TrimSuffix(value, ".0")
 }
 
 // keyValueRow renders a dim label + bright value pair padded to width. The value is
@@ -91,24 +91,24 @@ func keyValueRow(label, value string, width int) string {
 	if lblW >= width {
 		return truncateStyled(lbl, width)
 	}
-	val := kvValue.Render(value)
-	if avail := width - lblW - 1; lipgloss.Width(val) > avail {
-		val = truncateStyled(val, avail)
+	renderedValue := kvValue.Render(value)
+	if available := width - lblW - 1; lipgloss.Width(renderedValue) > available {
+		renderedValue = truncateStyled(renderedValue, available)
 	}
-	gap := width - lblW - lipgloss.Width(val)
+	gap := width - lblW - lipgloss.Width(renderedValue)
 	if gap < 1 {
 		gap = 1
 	}
-	return fitStyled(lbl+strings.Repeat(" ", gap)+val, width)
+	return fitStyled(lbl+strings.Repeat(" ", gap)+renderedValue, width)
 }
 
 // thresholdColor returns a vibrant threshold color for a percentage:
 // emerald below 60%, amber at >=60%, rose at >=80%.
-func thresholdColor(pct float64) color.Color {
+func thresholdColor(percent float64) color.Color {
 	switch {
-	case pct >= 80:
+	case percent >= 80:
 		return cRose
-	case pct >= 60:
+	case percent >= 60:
 		return cAmber
 	default:
 		return cEmerald
@@ -124,22 +124,22 @@ func coloredDivider(title string, width int, col color.Color) string {
 	}
 	titleStyle := lipgloss.NewStyle().Foreground(col)
 	ruleStyle := lipgloss.NewStyle().Foreground(cBorder)
-	t := strings.ToUpper(strings.TrimSpace(title))
-	if t == "" {
+	upperTitle := strings.ToUpper(strings.TrimSpace(title))
+	if upperTitle == "" {
 		return ruleStyle.Render(strings.Repeat("─", width))
 	}
 	if width == 1 {
-		return titleStyle.Render(ansi.Truncate(t, 1, ""))
+		return titleStyle.Render(ansi.Truncate(upperTitle, 1, ""))
 	}
-	if lipgloss.Width(t) > width-1 {
-		t = ansi.Truncate(t, width-1, "")
+	if lipgloss.Width(upperTitle) > width-1 {
+		upperTitle = ansi.Truncate(upperTitle, width-1, "")
 	}
-	tw := lipgloss.Width(t)
-	ruleW := width - tw - 1
+	textWidth := lipgloss.Width(upperTitle)
+	ruleW := width - textWidth - 1
 	if ruleW <= 0 {
-		return titleStyle.Render(t)
+		return titleStyle.Render(upperTitle)
 	}
-	return titleStyle.Render(t) + " " + ruleStyle.Render(strings.Repeat("─", ruleW))
+	return titleStyle.Render(upperTitle) + " " + ruleStyle.Render(strings.Repeat("─", ruleW))
 }
 
 // colored renders plain text in col for vibrant stats metric values.
@@ -164,74 +164,74 @@ func queueStatus(queued int) string {
 }
 
 // percentText renders a percentage in threshold-colored plain text.
-func percentText(pct float64, col color.Color) string {
-	return lipgloss.NewStyle().Foreground(col).Render(fmt.Sprintf("%.0f%%", pct))
+func percentText(percent float64, col color.Color) string {
+	return lipgloss.NewStyle().Foreground(col).Render(fmt.Sprintf("%.0f%%", percent))
 }
 
 // renderStats draws the right-hand System & Bot panel with host, bot,
 // prompt-cache, and pairing sections.
-func (m Model) renderStats(g *grid, x, y, w, h int) {
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, "System & Bot", cPillBg, cMuted, false)
-	if iw <= 0 || ih <= 0 {
+func (model Model) renderStats(canvas *grid, x, y, width, height int) {
+	innerX, innerY, innerWidth, innerHeight := canvas.panelPill(x, y, width, height, "System & Bot", cPillBg, cMuted, false)
+	if innerWidth <= 0 || innerHeight <= 0 {
 		return
 	}
 	row := 0
-	put := func(s string) {
-		if row >= ih {
+	put := func(line string) {
+		if row >= innerHeight {
 			return
 		}
-		g.put(ix, iy+row, fitStyled(s, iw))
+		canvas.put(innerX, innerY+row, fitStyled(line, innerWidth))
 		row++
 	}
 	blank := func() {
-		if row < ih {
+		if row < innerHeight {
 			row++
 		}
 	}
 
-	st := m.stats
+	statsCopy := model.stats
 
 	// --- Host section ---
-	put(coloredDivider("HOST", iw, cIndigo))
-	if st.hostRAMTotalMB > 0 {
-		ramBg := thresholdColor(st.hostRAMPct)
-		put(keyValueRow("RAM", percentText(st.hostRAMPct, ramBg)+" "+
-			kvLabel.Render(fmt.Sprintf("%d/%d MB", st.hostRAMUsedMB, st.hostRAMTotalMB)), iw))
-		put("  " + colorBar(st.hostRAMPct, min(iw-4, 24)))
+	put(coloredDivider("HOST", innerWidth, cIndigo))
+	if statsCopy.hostRAMTotalMB > 0 {
+		ramBg := thresholdColor(statsCopy.hostRAMPct)
+		put(keyValueRow("RAM", percentText(statsCopy.hostRAMPct, ramBg)+" "+
+			kvLabel.Render(fmt.Sprintf("%d/%d MB", statsCopy.hostRAMUsedMB, statsCopy.hostRAMTotalMB)), innerWidth))
+		put("  " + colorBar(statsCopy.hostRAMPct, min(innerWidth-4, 24)))
 	} else {
-		put(keyValueRow("RAM", "n/a", iw))
+		put(keyValueRow("RAM", "n/a", innerWidth))
 	}
-	put(keyValueRow("Load", colored(fmt.Sprintf("%.2f %.2f %.2f", st.load1, st.load5, st.load15), cAmber), iw))
-	put(keyValueRow("Uptime", colored(formatDuration(st.uptime()), cCyan), iw))
+	put(keyValueRow("Load", colored(fmt.Sprintf("%.2f %.2f %.2f", statsCopy.load1, statsCopy.load5, statsCopy.load15), cAmber), innerWidth))
+	put(keyValueRow("Uptime", colored(formatDuration(statsCopy.uptime()), cCyan), innerWidth))
 	blank()
 
 	// --- Bot section ---
-	put(coloredDivider("BOT", iw, cEmerald))
-	botNum := m.botNumber
+	put(coloredDivider("BOT", innerWidth, cEmerald))
+	botNum := model.botNumber
 	botNumCol := cEmerald
-	if m.status != StatusConnected || botNum == "" {
+	if model.status != StatusConnected || botNum == "" {
 		botNum = "-"
 		botNumCol = cRose
 	}
-	put(keyValueRow("Bot Number", colored(botNum, botNumCol), iw))
+	put(keyValueRow("Bot Number", colored(botNum, botNumCol), innerWidth))
 	procRAMPct := 0.0
-	if st.procSysMB > 0 {
-		procRAMPct = float64(st.procAllocMB) / float64(st.procSysMB) * 100
+	if statsCopy.procSysMB > 0 {
+		procRAMPct = float64(statsCopy.procAllocMB) / float64(statsCopy.procSysMB) * 100
 	}
 	procRAMBg := thresholdColor(procRAMPct)
 	put(keyValueRow("Process RAM", percentText(procRAMPct, procRAMBg)+" "+
-		kvLabel.Render(fmt.Sprintf("%d/%d MB", st.procAllocMB, st.procSysMB)), iw))
-	put("  " + colorBar(procRAMPct, min(iw-4, 24)))
-	put(keyValueRow("Goroutines", colored(fmt.Sprintf("%d", st.goroutines), cViolet), iw))
-	put(keyValueRow("Sessions", colored(fmt.Sprintf("%d active", len(m.sessions)), cIndigo), iw))
-	put(keyValueRow("Thread 1", threadStatus(m.workerBusy >= 1), iw))
-	put(keyValueRow("Thread 2", threadStatus(m.workerBusy >= 2), iw))
-	put(keyValueRow("FIFO", queueStatus(m.workerQueued), iw))
+		kvLabel.Render(fmt.Sprintf("%d/%d MB", statsCopy.procAllocMB, statsCopy.procSysMB)), innerWidth))
+	put("  " + colorBar(procRAMPct, min(innerWidth-4, 24)))
+	put(keyValueRow("Goroutines", colored(fmt.Sprintf("%d", statsCopy.goroutines), cViolet), innerWidth))
+	put(keyValueRow("Sessions", colored(fmt.Sprintf("%d active", len(model.sessions)), cIndigo), innerWidth))
+	put(keyValueRow("Thread 1", threadStatus(model.workerBusy >= 1), innerWidth))
+	put(keyValueRow("Thread 2", threadStatus(model.workerBusy >= 2), innerWidth))
+	put(keyValueRow("FIFO", queueStatus(model.workerQueued), innerWidth))
 	blank()
 
 	// --- Cache section ---
-	put(coloredDivider("PROMPT CACHE", iw, cAmber))
-	hit := m.CacheHitRate()
+	put(coloredDivider("PROMPT CACHE", innerWidth, cAmber))
+	hit := model.CacheHitRate()
 	hitBg := cRose
 	switch {
 	case hit >= 50:
@@ -239,54 +239,54 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 	case hit >= 20:
 		hitBg = cAmber
 	}
-	put(keyValueRow("Cache Hit", percentText(hit, hitBg), iw))
-	put("  " + cacheHitColorBar(hit, min(iw-4, 24)))
-	put(keyValueRow("Requests", colored(fmt.Sprintf("%d", m.requests), cIndigo), iw))
-	put(keyValueRow("Input", colored(formatCompactNumber(m.promptTokens), cCyan), iw))
-	put(keyValueRow("Output", colored(formatCompactNumber(m.completionTokens), cEmerald), iw))
-	put(keyValueRow("Cached", colored(formatCompactNumber(m.cachedTokens), cAmber), iw))
+	put(keyValueRow("Cache Hit", percentText(hit, hitBg), innerWidth))
+	put("  " + cacheHitColorBar(hit, min(innerWidth-4, 24)))
+	put(keyValueRow("Requests", colored(fmt.Sprintf("%d", model.requests), cIndigo), innerWidth))
+	put(keyValueRow("Input", colored(formatCompactNumber(model.promptTokens), cCyan), innerWidth))
+	put(keyValueRow("Output", colored(formatCompactNumber(model.completionTokens), cEmerald), innerWidth))
+	put(keyValueRow("Cached", colored(formatCompactNumber(model.cachedTokens), cAmber), innerWidth))
 	tpsText := colored("-", cRose)
-	if m.avgTPS > 0 {
-		tpsText = colored(fmt.Sprintf("%.1f tok/s", m.avgTPS), cEmerald)
+	if model.avgTPS > 0 {
+		tpsText = colored(fmt.Sprintf("%.1f tok/s", model.avgTPS), cEmerald)
 	}
-	put(keyValueRow("Avg TPS", tpsText, iw))
+	put(keyValueRow("Avg TPS", tpsText, innerWidth))
 
 	// QR pairing card while pairing.
-	if m.qrLink != "" && row+4 < ih {
+	if model.qrLink != "" && row+4 < innerHeight {
 		blank()
-		put(coloredDivider("PAIRING", iw, cViolet))
+		put(coloredDivider("PAIRING", innerWidth, cViolet))
 		card := lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(cAmber).
 			Padding(0, 1)
 		cardText := dimHint.Render("Scan to link a device") + "\n" +
-			hyperlink(m.qrLink, clickHereStyle.Render("[ Click Here ]"))
+			hyperlink(model.qrLink, clickHereStyle.Render("[ Click Here ]"))
 		lines := strings.Split(card.Render(cardText), "\n")
-		for _, ln := range lines {
-			if row >= ih {
+		for _, lineText := range lines {
+			if row >= innerHeight {
 				break
 			}
 			// Keep the card strictly inside the panel inner width, then
 			// center it horizontally.
-			if lipgloss.Width(ln) > iw {
-				ln = fitStyled(ln, iw)
+			if lipgloss.Width(lineText) > innerWidth {
+				lineText = fitStyled(lineText, innerWidth)
 			}
-			cw := lipgloss.Width(ln)
-			cx := ix + max(0, (iw-cw)/2)
-			g.put(cx, iy+row, ln)
+			contentWidth := lipgloss.Width(lineText)
+			contentX := innerX + max(0, (innerWidth-contentWidth)/2)
+			canvas.put(contentX, innerY+row, lineText)
 			row++
 		}
 	}
 }
 
 // formatDuration renders d as HH:MM:SS.
-func formatDuration(d time.Duration) string {
-	if d < 0 {
-		d = 0
+func formatDuration(duration time.Duration) string {
+	if duration < 0 {
+		duration = 0
 	}
-	total := int(d.Seconds())
-	h := total / 3600
-	m := (total % 3600) / 60
-	s := total % 60
-	return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
+	total := int(duration.Seconds())
+	height := total / 3600
+	minutes := (total % 3600) / 60
+	seconds := total % 60
+	return fmt.Sprintf("%02d:%02d:%02d", height, minutes, seconds)
 }

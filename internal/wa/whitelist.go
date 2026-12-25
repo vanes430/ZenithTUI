@@ -20,7 +20,7 @@ type whitelistFile struct {
 // SetWhitelistPath sets the JSON file path used to load and persist allowed
 // sender phone numbers (digits only) and unlocked group JIDs. A missing file
 // is treated as an empty whitelist.
-func (c *Client) SetWhitelistPath(path string) error {
+func (client *Client) SetWhitelistPath(path string) error {
 	numbers := make(map[string]struct{})
 	groups := make(map[string]struct{})
 	enabled := true
@@ -55,12 +55,12 @@ func (c *Client) SetWhitelistPath(path string) error {
 	if len(groups) == 0 {
 		groups = nil
 	}
-	c.groupWhitelistMu.Lock()
-	c.whitelist = numbers
-	c.groupWhitelist = groups
-	c.whitelistEnabled = enabled
-	c.whitelistPath = path
-	c.groupWhitelistMu.Unlock()
+	client.groupWhitelistMu.Lock()
+	client.whitelist = numbers
+	client.groupWhitelist = groups
+	client.whitelistEnabled = enabled
+	client.whitelistPath = path
+	client.groupWhitelistMu.Unlock()
 	return nil
 }
 
@@ -76,9 +76,9 @@ type GroupInfo struct {
 // by group name (falling back to the JID when the name is empty). When
 // WhatsApp is not connected it falls back to the unlocked JIDs persisted in the
 // group whitelist.
-func (c *Client) ListGroups(ctx context.Context) ([]GroupInfo, error) {
-	if c.cli != nil && c.cli.IsConnected() {
-		joined, err := c.cli.GetJoinedGroups(ctx)
+func (client *Client) ListGroups(requestContext context.Context) ([]GroupInfo, error) {
+	if client.cli != nil && client.cli.IsConnected() {
+		joined, err := client.cli.GetJoinedGroups(requestContext)
 		if err != nil {
 			return nil, fmt.Errorf("wa: list joined groups: %w", err)
 		}
@@ -93,13 +93,13 @@ func (c *Client) ListGroups(ctx context.Context) ([]GroupInfo, error) {
 			groups = append(groups, GroupInfo{
 				JID:      jid,
 				Name:     strings.TrimSpace(g.Name),
-				Unlocked: c.isGroupWhitelisted(jid),
+				Unlocked: client.isGroupWhitelisted(jid),
 			})
 		}
 		// Include any unlocked JIDs persisted in whitelist.json that were not
 		// returned by GetJoinedGroups so nothing unlocked is ever hidden.
-		c.groupWhitelistMu.Lock()
-		for jid := range c.groupWhitelist {
+		client.groupWhitelistMu.Lock()
+		for jid := range client.groupWhitelist {
 			if strings.TrimSpace(jid) == "" {
 				continue
 			}
@@ -111,7 +111,7 @@ func (c *Client) ListGroups(ctx context.Context) ([]GroupInfo, error) {
 				Unlocked: true,
 			})
 		}
-		c.groupWhitelistMu.Unlock()
+		client.groupWhitelistMu.Unlock()
 		sort.SliceStable(groups, func(i, j int) bool {
 			ki := groups[i].Name
 			if ki == "" {
@@ -130,14 +130,14 @@ func (c *Client) ListGroups(ctx context.Context) ([]GroupInfo, error) {
 		return groups, nil
 	}
 
-	c.groupWhitelistMu.Lock()
-	jids := make([]string, 0, len(c.groupWhitelist))
-	for jid := range c.groupWhitelist {
+	client.groupWhitelistMu.Lock()
+	jids := make([]string, 0, len(client.groupWhitelist))
+	for jid := range client.groupWhitelist {
 		if strings.TrimSpace(jid) != "" {
 			jids = append(jids, jid)
 		}
 	}
-	c.groupWhitelistMu.Unlock()
+	client.groupWhitelistMu.Unlock()
 
 	sort.SliceStable(jids, func(i, j int) bool {
 		li, lj := strings.ToLower(jids[i]), strings.ToLower(jids[j])
@@ -155,29 +155,29 @@ func (c *Client) ListGroups(ctx context.Context) ([]GroupInfo, error) {
 
 // ToggleGroupLock toggles jid in the group whitelist and persists the whitelist
 // file atomically. It returns the new unlocked state.
-func (c *Client) ToggleGroupLock(jid string) (unlocked bool, err error) {
+func (client *Client) ToggleGroupLock(jid string) (unlocked bool, err error) {
 	jid = strings.TrimSpace(jid)
 	if jid == "" {
 		return false, fmt.Errorf("wa: toggle group lock: empty jid")
 	}
-	c.groupWhitelistMu.Lock()
-	defer c.groupWhitelistMu.Unlock()
-	if c.groupWhitelist == nil {
-		c.groupWhitelist = make(map[string]struct{})
+	client.groupWhitelistMu.Lock()
+	defer client.groupWhitelistMu.Unlock()
+	if client.groupWhitelist == nil {
+		client.groupWhitelist = make(map[string]struct{})
 	}
-	if _, ok := c.groupWhitelist[jid]; ok {
-		delete(c.groupWhitelist, jid)
+	if _, ok := client.groupWhitelist[jid]; ok {
+		delete(client.groupWhitelist, jid)
 		unlocked = false
 	} else {
-		c.groupWhitelist[jid] = struct{}{}
+		client.groupWhitelist[jid] = struct{}{}
 		unlocked = true
 	}
-	if err := c.persistWhitelistLocked(); err != nil {
+	if err := client.persistWhitelistLocked(); err != nil {
 		// Restore the previous state when the atomic write fails.
 		if unlocked {
-			delete(c.groupWhitelist, jid)
+			delete(client.groupWhitelist, jid)
 		} else {
-			c.groupWhitelist[jid] = struct{}{}
+			client.groupWhitelist[jid] = struct{}{}
 		}
 		return false, err
 	}
@@ -185,51 +185,51 @@ func (c *Client) ToggleGroupLock(jid string) (unlocked bool, err error) {
 }
 
 // isGroupWhitelisted reports whether chat is an unlocked group JID.
-func (c *Client) isGroupWhitelisted(chat string) bool {
-	c.groupWhitelistMu.Lock()
-	defer c.groupWhitelistMu.Unlock()
-	_, ok := c.groupWhitelist[chat]
+func (client *Client) isGroupWhitelisted(chat string) bool {
+	client.groupWhitelistMu.Lock()
+	defer client.groupWhitelistMu.Unlock()
+	_, ok := client.groupWhitelist[chat]
 	return ok
 }
 
 // setGroupAllowed adds or removes chat from the group whitelist and persists
 // both the sorted numbers and sorted groups atomically to the JSON whitelist
 // file.
-func (c *Client) setGroupAllowed(chat string, allowed bool) error {
-	c.groupWhitelistMu.Lock()
-	defer c.groupWhitelistMu.Unlock()
-	if c.groupWhitelist == nil {
-		c.groupWhitelist = make(map[string]struct{})
+func (client *Client) setGroupAllowed(chat string, allowed bool) error {
+	client.groupWhitelistMu.Lock()
+	defer client.groupWhitelistMu.Unlock()
+	if client.groupWhitelist == nil {
+		client.groupWhitelist = make(map[string]struct{})
 	}
 	if allowed {
-		c.groupWhitelist[chat] = struct{}{}
+		client.groupWhitelist[chat] = struct{}{}
 	} else {
-		delete(c.groupWhitelist, chat)
+		delete(client.groupWhitelist, chat)
 	}
-	return c.persistWhitelistLocked()
+	return client.persistWhitelistLocked()
 }
 
 // setWhitelistEnabled toggles the global whitelist check and persists the
 // whitelist file atomically.
-func (c *Client) setWhitelistEnabled(enabled bool) error {
-	c.groupWhitelistMu.Lock()
-	defer c.groupWhitelistMu.Unlock()
-	c.whitelistEnabled = enabled
-	return c.persistWhitelistLocked()
+func (client *Client) setWhitelistEnabled(enabled bool) error {
+	client.groupWhitelistMu.Lock()
+	defer client.groupWhitelistMu.Unlock()
+	client.whitelistEnabled = enabled
+	return client.persistWhitelistLocked()
 }
 
 // setNumberAllowed adds or removes a digits-only phone number from the sender
 // whitelist and persists the whitelist file atomically.
-func (c *Client) setNumberAllowed(phone string, allowed bool) error {
-	c.groupWhitelistMu.Lock()
-	defer c.groupWhitelistMu.Unlock()
-	if c.whitelist == nil {
-		c.whitelist = make(map[string]struct{})
+func (client *Client) setNumberAllowed(phone string, allowed bool) error {
+	client.groupWhitelistMu.Lock()
+	defer client.groupWhitelistMu.Unlock()
+	if client.whitelist == nil {
+		client.whitelist = make(map[string]struct{})
 	}
 	if allowed {
-		c.whitelist[phone] = struct{}{}
+		client.whitelist[phone] = struct{}{}
 	} else {
-		delete(c.whitelist, phone)
+		delete(client.whitelist, phone)
 	}
-	return c.persistWhitelistLocked()
+	return client.persistWhitelistLocked()
 }

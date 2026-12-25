@@ -24,31 +24,31 @@ type reminder struct {
 	Message     string    `json:"message"`
 }
 
-func (c *Client) remindersFilePath() string {
-	if c.remindersPath != "" {
-		return c.remindersPath
+func (client *Client) remindersFilePath() string {
+	if client.remindersPath != "" {
+		return client.remindersPath
 	}
-	c.reminderMu.Lock()
-	defer c.reminderMu.Unlock()
-	if c.remindersPath == "" {
-		c.remindersPath = filepath.Join("data", "reminders.json")
+	client.reminderMu.Lock()
+	defer client.reminderMu.Unlock()
+	if client.remindersPath == "" {
+		client.remindersPath = filepath.Join("data", "reminders.json")
 	}
-	return c.remindersPath
+	return client.remindersPath
 }
 
 // remindersFilePathLocked returns the path, defaulting it if unset. The
 // caller must hold reminderMu.
-func (c *Client) remindersFilePathLocked() string {
-	if c.remindersPath == "" {
-		c.remindersPath = filepath.Join("data", "reminders.json")
+func (client *Client) remindersFilePathLocked() string {
+	if client.remindersPath == "" {
+		client.remindersPath = filepath.Join("data", "reminders.json")
 	}
-	return c.remindersPath
+	return client.remindersPath
 }
 
 // loadReminders loads persisted reminders from disk. A missing file returns
 // an os.ErrNotExist-wrapped error, which callers can ignore.
-func (c *Client) loadReminders() error {
-	path := c.remindersFilePath()
+func (client *Client) loadReminders() error {
+	path := client.remindersFilePath()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("wa: read reminders %s: %w", path, err)
@@ -57,17 +57,17 @@ func (c *Client) loadReminders() error {
 	if err := json.Unmarshal(data, &loaded); err != nil {
 		return fmt.Errorf("wa: parse reminders %s: %w", path, err)
 	}
-	c.reminderMu.Lock()
-	c.reminders = loaded
-	c.reminderMu.Unlock()
+	client.reminderMu.Lock()
+	client.reminders = loaded
+	client.reminderMu.Unlock()
 	return nil
 }
 
 // saveRemindersLocked writes the current reminders atomically to disk. The
 // caller must hold reminderMu.
-func (c *Client) saveRemindersLocked() error {
-	path := c.remindersFilePathLocked()
-	list := c.reminders
+func (client *Client) saveRemindersLocked() error {
+	path := client.remindersFilePathLocked()
+	list := client.reminders
 	if list == nil {
 		list = []reminder{}
 	}
@@ -110,13 +110,13 @@ func (c *Client) saveRemindersLocked() error {
 
 // listReminders returns copies of the persisted reminders for chatJID,
 // sorted by due time then ID. They remain active until delivered.
-func (c *Client) listReminders(chatJID types.JID) []reminder {
-	c.reminderMu.Lock()
-	defer c.reminderMu.Unlock()
+func (client *Client) listReminders(chatJID types.JID) []reminder {
+	client.reminderMu.Lock()
+	defer client.reminderMu.Unlock()
 	var out []reminder
-	for _, r := range c.reminders {
-		if r.ChatJID == chatJID.String() {
-			out = append(out, r)
+	for _, reminder := range client.reminders {
+		if reminder.ChatJID == chatJID.String() {
+			out = append(out, reminder)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -131,13 +131,13 @@ func (c *Client) listReminders(chatJID types.JID) []reminder {
 // cancelReminder removes the reminder with the given ID from chatJID and
 // persists the remainder atomically. It reports false when no such active
 // reminder exists in that chat.
-func (c *Client) cancelReminder(chatJID types.JID, id string) (bool, error) {
-	c.reminderMu.Lock()
-	defer c.reminderMu.Unlock()
+func (client *Client) cancelReminder(chatJID types.JID, id string) (bool, error) {
+	client.reminderMu.Lock()
+	defer client.reminderMu.Unlock()
 	idx := -1
 	chat := chatJID.String()
-	for i, r := range c.reminders {
-		if r.ID == id && r.ChatJID == chat {
+	for i, reminder := range client.reminders {
+		if reminder.ID == id && reminder.ChatJID == chat {
 			idx = i
 			break
 		}
@@ -145,48 +145,48 @@ func (c *Client) cancelReminder(chatJID types.JID, id string) (bool, error) {
 	if idx < 0 {
 		return false, nil
 	}
-	removed := c.reminders[idx]
-	c.reminders = append(c.reminders[:idx], c.reminders[idx+1:]...)
-	if err := c.saveRemindersLocked(); err != nil {
-		c.reminders = append(c.reminders, reminder{})
-		copy(c.reminders[idx+1:], c.reminders[idx:])
-		c.reminders[idx] = removed
+	removed := client.reminders[idx]
+	client.reminders = append(client.reminders[:idx], client.reminders[idx+1:]...)
+	if err := client.saveRemindersLocked(); err != nil {
+		client.reminders = append(client.reminders, reminder{})
+		copy(client.reminders[idx+1:], client.reminders[idx:])
+		client.reminders[idx] = removed
 		return false, err
 	}
 	return true, nil
 }
 
 // addReminder appends a reminder for chatJID and persists it atomically.
-func (c *Client) addReminder(chatJID types.JID, displayUser string, dueAt time.Time, message string) error {
-	c.reminderMu.Lock()
-	defer c.reminderMu.Unlock()
-	c.reminderSeq++
-	r := reminder{
-		ID:          fmt.Sprintf("%d-%d", time.Now().UnixNano(), c.reminderSeq),
+func (client *Client) addReminder(chatJID types.JID, displayUser string, dueAt time.Time, message string) error {
+	client.reminderMu.Lock()
+	defer client.reminderMu.Unlock()
+	client.reminderSeq++
+	reminder := reminder{
+		ID:          fmt.Sprintf("%d-%d", time.Now().UnixNano(), client.reminderSeq),
 		ChatJID:     chatJID.String(),
 		DisplayUser: displayUser,
 		DueAt:       dueAt,
 		Message:     message,
 	}
-	c.reminders = append(c.reminders, r)
-	if err := c.saveRemindersLocked(); err != nil {
-		c.reminders = c.reminders[:len(c.reminders)-1]
+	client.reminders = append(client.reminders, reminder)
+	if err := client.saveRemindersLocked(); err != nil {
+		client.reminders = client.reminders[:len(client.reminders)-1]
 		return err
 	}
 	return nil
 }
 
-// runReminderScheduler checks for due reminders every minute until ctx is
+// runReminderScheduler checks for due reminders every minute until requestContext is
 // done and delivers each one to its chat.
-func (c *Client) runReminderScheduler(ctx context.Context) {
+func (client *Client) runReminderScheduler(requestContext context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-ctx.Done():
+		case <-requestContext.Done():
 			return
 		case <-ticker.C:
-			c.deliverDueReminders(ctx)
+			client.deliverDueReminders(requestContext)
 		}
 	}
 }
@@ -194,57 +194,57 @@ func (c *Client) runReminderScheduler(ctx context.Context) {
 // deliverDueReminders sends every reminder whose DueAt has been reached,
 // removes the delivered ones, and persists the remainder atomically.
 // Reminders that fail to send are kept for the next tick.
-func (c *Client) deliverDueReminders(ctx context.Context) {
+func (client *Client) deliverDueReminders(requestContext context.Context) {
 	now := time.Now().In(wibLocation())
-	c.reminderMu.Lock()
+	client.reminderMu.Lock()
 	var due []reminder
-	for _, r := range c.reminders {
-		if !now.Before(r.DueAt) {
-			due = append(due, r)
+	for _, reminder := range client.reminders {
+		if !now.Before(reminder.DueAt) {
+			due = append(due, reminder)
 		}
 	}
-	c.reminderMu.Unlock()
+	client.reminderMu.Unlock()
 	if len(due) == 0 {
 		return
 	}
 	delivered := make(map[string]struct{}, len(due))
-	for _, r := range due {
-		text := "⏰ Reminder: " + r.Message
-		jid, err := types.ParseJID(r.ChatJID)
+	for _, reminder := range due {
+		text := "⏰ Reminder: " + reminder.Message
+		jid, err := types.ParseJID(reminder.ChatJID)
 		if err != nil || jid.IsEmpty() {
-			c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa: reminder %s bad chat JID %q: %v", r.ID, r.ChatJID, err), At: time.Now()})
-			delivered[r.ID] = struct{}{}
+			client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa: reminder %s bad chat JID %q: %v", reminder.ID, reminder.ChatJID, err), At: time.Now()})
+			delivered[reminder.ID] = struct{}{}
 			continue
 		}
-		if c.cli == nil {
-			c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: reminder %s not delivered: whatsapp client unavailable", r.ID), At: time.Now()})
+		if client.cli == nil {
+			client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: reminder %s not delivered: whatsapp client unavailable", reminder.ID), At: time.Now()})
 			continue
 		}
-		if err := c.sendReply(ctx, jid, text, "", types.JID{}, nil); err != nil {
-			c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa: deliver reminder %s to %s: %v", r.ID, r.ChatJID, err), At: time.Now()})
+		if err := client.sendReply(requestContext, jid, text, "", types.JID{}, nil); err != nil {
+			client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa: deliver reminder %s to %s: %v", reminder.ID, reminder.ChatJID, err), At: time.Now()})
 			continue
 		}
-		delivered[r.ID] = struct{}{}
-		user := r.DisplayUser
+		delivered[reminder.ID] = struct{}{}
+		user := reminder.DisplayUser
 		if user == "" {
-			user = r.ChatJID
+			user = reminder.ChatJID
 		}
-		c.sink.Emit(tui.ChatEvent{User: user, Role: "assistant", Content: text, Timestamp: time.Now()})
-		c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("wa: reminder delivered to %s: %s", user, text), At: time.Now()})
+		client.sink.Emit(tui.ChatEvent{User: user, Role: "assistant", Content: text, Timestamp: time.Now()})
+		client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("wa: reminder delivered to %s: %s", user, text), At: time.Now()})
 	}
 	if len(delivered) == 0 {
 		return
 	}
-	c.reminderMu.Lock()
-	kept := make([]reminder, 0, len(c.reminders))
-	for _, r := range c.reminders {
-		if _, done := delivered[r.ID]; !done {
-			kept = append(kept, r)
+	client.reminderMu.Lock()
+	kept := make([]reminder, 0, len(client.reminders))
+	for _, reminder := range client.reminders {
+		if _, done := delivered[reminder.ID]; !done {
+			kept = append(kept, reminder)
 		}
 	}
-	c.reminders = kept
-	if err := c.saveRemindersLocked(); err != nil {
-		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa: persist reminders after delivery: %v", err), At: time.Now()})
+	client.reminders = kept
+	if err := client.saveRemindersLocked(); err != nil {
+		client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa: persist reminders after delivery: %v", err), At: time.Now()})
 	}
-	c.reminderMu.Unlock()
+	client.reminderMu.Unlock()
 }

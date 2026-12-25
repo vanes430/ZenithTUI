@@ -10,153 +10,153 @@ import (
 // handleMouse dispatches mouse releases on the bottom-right 2x2 action
 // buttons, the [ ↓ Bottom ] pill, and the expand/collapse badges in the Logs
 // panel.
-func (m Model) handleMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
-	if msg.Button == tea.MouseLeft && m.activeTab == TabPrompts && m.promptsSelActive {
-		if m.promptsSelDragging {
-			selected := m.promptsSelectedText()
-			m.promptsSelActive = false
-			m.promptsSelDragging = false
+func (model Model) handleMouse(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if message.Button == tea.MouseLeft && model.activeTab == TabPrompts && model.promptsSelActive {
+		if model.promptsSelDragging {
+			selected := model.promptsSelectedText()
+			model.promptsSelActive = false
+			model.promptsSelDragging = false
 			if selected != "" {
-				m.promptsStatus = "✓ copied selection"
-				m.promptsStatusErr = false
-				return m, tea.SetClipboard(selected)
+				model.promptsStatus = "✓ copied selection"
+				model.promptsStatusErr = false
+				return model, tea.SetClipboard(selected)
 			}
-			return m, nil
+			return model, nil
 		}
-		m.promptsSelActive = false
+		model.promptsSelActive = false
 	}
-	if msg.Button == tea.MouseLeft && m.selActive {
-		if m.selDragging {
-			selected := m.selectedLogText()
-			m.selActive = false
-			m.selDragging = false
+	if message.Button == tea.MouseLeft && model.selActive {
+		if model.selDragging {
+			selected := model.selectedLogText()
+			model.selActive = false
+			model.selDragging = false
 			if strings.TrimSpace(selected) != "" {
-				m.copyNoticeUntil = time.Now().Add(2 * time.Second)
-				return m, tea.SetClipboard(selected)
+				model.copyNoticeUntil = time.Now().Add(2 * time.Second)
+				return model, tea.SetClipboard(selected)
 			}
-			return m, nil
+			return model, nil
 		}
-		m.selActive = false
+		model.selActive = false
 	}
-	if msg.Button == tea.MouseRight {
-		switch m.activeTab {
+	if message.Button == tea.MouseRight {
+		switch model.activeTab {
 		case TabConfig:
-			return m.handleConfigRightClick(msg)
+			return model.handleConfigRightClick(message)
 		case TabPrompts:
-			return m.handlePromptsRightClick(msg)
+			return model.handlePromptsRightClick(message)
 		case TabManage:
-			return m, nil
+			return model, nil
 		case TabAIRaw:
-			return m.handleAIRawRightClick(msg)
+			return model.handleAIRawRightClick(message)
 		default:
-			return m.handleLogRightClick(msg)
+			return model.handleLogRightClick(message)
 		}
 	}
-	if msg.Button != tea.MouseLeft {
-		return m, nil
+	if message.Button != tea.MouseLeft {
+		return model, nil
 	}
-	for _, tab := range m.layoutTabs() {
-		if msg.Y == tab.hit.y && msg.X >= tab.hit.x && msg.X < tab.hit.x+tab.hit.w {
-			return m.switchTab(tab.tab)
+	for _, tab := range model.layoutTabs() {
+		if message.Y == tab.hit.y && message.X >= tab.hit.x && message.X < tab.hit.x+tab.hit.width {
+			return model.switchTab(tab.tab)
 		}
 	}
-	if m.activeTab == TabConfig {
-		return m.handleConfigMouse(msg)
+	if model.activeTab == TabConfig {
+		return model.handleConfigMouse(message)
 	}
-	if m.activeTab == TabManage {
-		return m.handleManageMouse(msg)
+	if model.activeTab == TabManage {
+		return model.handleManageMouse(message)
 	}
-	if m.activeTab == TabPrompts {
-		return m.handlePromptsMouse(msg)
+	if model.activeTab == TabPrompts {
+		return model.handlePromptsMouse(message)
 	}
-	if m.activeTab == TabAIRaw {
-		return m.handleAIRawMouse(msg)
+	if model.activeTab == TabAIRaw {
+		return model.handleAIRawMouse(message)
 	}
-	for i, hit := range m.buttonHits() {
-		if msg.X >= hit.x && msg.X < hit.x+hit.w && msg.Y == hit.y {
-			return m.activateButton(i + 1)
+	for i, hit := range model.buttonHits() {
+		if message.X >= hit.x && message.X < hit.x+hit.width && message.Y == hit.y {
+			return model.activateButton(i + 1)
 		}
 	}
-	for _, pill := range m.logFilterPills() {
-		if msg.Y == pill.hit.y && msg.X >= pill.hit.x && msg.X < pill.hit.x+pill.hit.w {
-			m.logFilter = pill.key
-			m.logScroll = 0
-			m.logPaused = false
-			return m, nil
+	for _, pill := range model.logFilterPills() {
+		if message.Y == pill.hit.y && message.X >= pill.hit.x && message.X < pill.hit.x+pill.hit.width {
+			model.logFilter = pill.key
+			model.logScroll = 0
+			model.logPaused = false
+			return model, nil
 		}
 	}
-	if _, hit, ok := m.logBottomPill(); ok {
-		if msg.Y == hit.y && msg.X >= hit.x && msg.X < hit.x+hit.w {
-			m.logScroll = 0
-			m.logPaused = false
-			return m, nil
+	if _, hit, ok := model.logBottomPill(); ok {
+		if message.Y == hit.y && message.X >= hit.x && message.X < hit.x+hit.width {
+			model.logScroll = 0
+			model.logPaused = false
+			return model, nil
 		}
 	}
-	lx, ly, lw, lh := m.logPanelBounds()
-	if lw >= 3 && lh >= 3 {
-		scrollX := lx + lw - 2
-		if msg.X == scrollX && msg.Y >= ly+1 && msg.Y <= ly+lh-2 {
-			_, ih := m.logInnerSize()
-			limit := m.logScrollLimit()
-			if ih > 1 {
-				rel := clampInt(msg.Y-(ly+1), 0, ih-1)
-				m.logScroll = clampInt(limit*(ih-1-rel)/(ih-1), 0, limit)
+	panelX, panelY, panelWidth, panelHeight := model.logPanelBounds()
+	if panelWidth >= 3 && panelHeight >= 3 {
+		scrollX := panelX + panelWidth - 2
+		if message.X == scrollX && message.Y >= panelY+1 && message.Y <= panelY+panelHeight-2 {
+			_, innerHeight := model.logInnerSize()
+			limit := model.logScrollLimit()
+			if innerHeight > 1 {
+				rel := clampInt(message.Y-(panelY+1), 0, innerHeight-1)
+				model.logScroll = clampInt(limit*(innerHeight-1-rel)/(innerHeight-1), 0, limit)
 			} else {
-				m.logScroll = 0
+				model.logScroll = 0
 			}
-			m.logPaused = m.logScroll > 0
-			return m, nil
+			model.logPaused = model.logScroll > 0
+			return model, nil
 		}
 	}
-	if lw >= 2 && lh >= 2 {
-		layout := m.layoutLogs(lx+1, ly+1, lw-3, lh-2)
+	if panelWidth >= 2 && panelHeight >= 2 {
+		layout := model.layoutLogs(panelX+1, panelY+1, panelWidth-3, panelHeight-2)
 		for _, hit := range layout.hits {
-			if msg.Y == hit.y && msg.X >= hit.x && msg.X < hit.x+hit.w {
-				if m.expandedLogs == nil {
-					m.expandedLogs = make(map[int]bool)
+			if message.Y == hit.y && message.X >= hit.x && message.X < hit.x+hit.width {
+				if model.expandedLogs == nil {
+					model.expandedLogs = make(map[int]bool)
 				}
-				expanding := !m.expandedLogs[hit.id]
-				m.expandedLogs[hit.id] = expanding
+				expanding := !model.expandedLogs[hit.id]
+				model.expandedLogs[hit.id] = expanding
 				if expanding {
-					m.logPaused = true
+					model.logPaused = true
 				}
-				return m, nil
+				return model, nil
 			}
 		}
 	}
-	return m, nil
+	return model, nil
 }
 
 // handleWheel scrolls the Logs panel with the mouse wheel, clamping to the
 // available scrollback.
-func (m Model) handleWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if m.activeTab == TabConfig {
-		return m.handleConfigWheel(msg)
+func (model Model) handleWheel(message tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	if model.activeTab == TabConfig {
+		return model.handleConfigWheel(message)
 	}
-	if m.activeTab == TabManage {
-		return m.handleManageWheel(msg)
+	if model.activeTab == TabManage {
+		return model.handleManageWheel(message)
 	}
-	if m.activeTab == TabPrompts {
-		return m.handlePromptsWheel(msg)
+	if model.activeTab == TabPrompts {
+		return model.handlePromptsWheel(message)
 	}
-	if m.activeTab == TabAIRaw {
-		return m.handleAIRawWheel(msg)
+	if model.activeTab == TabAIRaw {
+		return model.handleAIRawWheel(message)
 	}
-	_, ly, _, lh := m.logPanelBounds()
-	if msg.Y < ly || msg.Y >= ly+lh {
-		return m, nil
+	_, panelY, _, panelHeight := model.logPanelBounds()
+	if message.Y < panelY || message.Y >= panelY+panelHeight {
+		return model, nil
 	}
-	switch msg.Button {
+	switch message.Button {
 	case tea.MouseWheelUp:
-		m.logScroll = clampInt(m.logScroll+3, 0, m.logScrollLimit())
-		if m.logScroll > 0 {
-			m.logPaused = true
+		model.logScroll = clampInt(model.logScroll+3, 0, model.logScrollLimit())
+		if model.logScroll > 0 {
+			model.logPaused = true
 		}
 	case tea.MouseWheelDown:
-		m.logScroll = clampInt(m.logScroll-3, 0, m.logScrollLimit())
-		if m.logScroll == 0 {
-			m.logPaused = false
+		model.logScroll = clampInt(model.logScroll-3, 0, model.logScrollLimit())
+		if model.logScroll == 0 {
+			model.logPaused = false
 		}
 	}
-	return m, nil
+	return model, nil
 }

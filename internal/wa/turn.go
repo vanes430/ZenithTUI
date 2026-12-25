@@ -36,99 +36,99 @@ func sanitizeWorkspaceUser(userID string) string {
 
 // processUser serializes the AI turn per user via the history store lock:
 // append user message → call AI → append assistant reply → send → metrics.
-func (c *Client) processUser(ctx context.Context, userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+func (client *Client) processUser(requestContext context.Context, userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
 	if displayUser == "" {
 		displayUser = userID
 	}
 	var reply string
 	var steered []string
-	err := c.hist.WithUserLock(userID, func() error {
-		memory, err := c.hist.LoadMemory(userID)
+	err := client.historyStore.WithUserLock(userID, func() error {
+		memory, err := client.historyStore.LoadMemory(userID)
 		if err != nil {
 			return err
 		}
-		hist, err := c.hist.Load(userID)
+		historyMessages, err := client.historyStore.Load(userID)
 		if err != nil {
 			return err
 		}
 		userMsg := history.Message{Role: "user", Content: text, Timestamp: time.Now().UTC()}
-		inMem := append(hist, userMsg)
-		if est := c.ai.EstimateContextTokens(memory, inMem); c.compactThreshold > 0 && est > c.compactThreshold {
-			older, keep := history.SplitForCompaction(hist, c.compactKeep)
+		inMem := append(historyMessages, userMsg)
+		if est := client.ai.EstimateContextTokens(memory, inMem); client.compactThreshold > 0 && est > client.compactThreshold {
+			older, keep := history.SplitForCompaction(historyMessages, client.compactKeep)
 			if len(older) > 0 {
-				c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacting %s (%d estimated tokens > %d)...", userID, est, c.compactThreshold), At: time.Now()})
+				client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacting %s (%d estimated tokens > %d)...", userID, est, client.compactThreshold), At: time.Now()})
 				func() {
-					if c.cli != nil && quotedID != "" {
-						if _, err := c.cli.SendMessage(ctx, replyTo, c.cli.BuildReaction(replyTo, quotedSender, types.MessageID(quotedID), "🔄")); err != nil {
-							c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction reaction for %s failed: %v", userID, err), At: time.Now()})
+					if client.cli != nil && quotedID != "" {
+						if _, err := client.cli.SendMessage(requestContext, replyTo, client.cli.BuildReaction(replyTo, quotedSender, types.MessageID(quotedID), "🔄")); err != nil {
+							client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction reaction for %s failed: %v", userID, err), At: time.Now()})
 						}
 						defer func() {
-							if _, err := c.cli.SendMessage(ctx, replyTo, c.cli.BuildReaction(replyTo, quotedSender, types.MessageID(quotedID), "")); err != nil {
-								c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction reaction clear for %s failed: %v", userID, err), At: time.Now()})
+							if _, err := client.cli.SendMessage(requestContext, replyTo, client.cli.BuildReaction(replyTo, quotedSender, types.MessageID(quotedID), "")); err != nil {
+								client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction reaction clear for %s failed: %v", userID, err), At: time.Now()})
 							}
 						}()
 					}
-					newMem, cerr := c.ai.Compact(ctx, memory, older)
+					newMem, cerr := client.ai.Compact(requestContext, memory, older)
 					if cerr == nil && strings.TrimSpace(newMem) != "" {
-						if err := c.hist.SaveMemoryLocked(userID, newMem); err != nil {
-							c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction save memory for %s failed: %v", userID, err), At: time.Now()})
-						} else if err := c.hist.ReplaceLocked(userID, keep); err != nil {
-							c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction replace history for %s failed: %v", userID, err), At: time.Now()})
+						if err := client.historyStore.SaveMemoryLocked(userID, newMem); err != nil {
+							client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction save memory for %s failed: %v", userID, err), At: time.Now()})
+						} else if err := client.historyStore.ReplaceLocked(userID, keep); err != nil {
+							client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction replace history for %s failed: %v", userID, err), At: time.Now()})
 						} else {
 							memory = newMem
 							inMem = append(keep, userMsg)
-							c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacted %s: summarized %d turns into memory, kept %d recent turns (~%dk tokens)", userID, len(older), len(keep), c.compactKeep/1000), At: time.Now()})
+							client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacted %s: summarized %d turns into memory, kept %d recent turns (~%dk tokens)", userID, len(older), len(keep), client.compactKeep/1000), At: time.Now()})
 						}
 					} else {
 						if cerr == nil {
 							cerr = fmt.Errorf("empty memory returned")
 						}
-						c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction for %s failed: %v", userID, cerr), At: time.Now()})
+						client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction for %s failed: %v", userID, cerr), At: time.Now()})
 					}
 				}()
 			}
 		}
 		t0 := time.Now()
-		stopTyping := c.startTypingPresence(ctx, replyTo)
+		stopTyping := client.startTypingPresence(requestContext, replyTo)
 		defer stopTyping()
-		replyCtx := tools.WithProgressSender(ctx, func(pctx context.Context, msg string) error {
-			if err := c.sendReply(pctx, replyTo, msg, quotedID, quotedSender, quotedMsg); err != nil {
+		replyCtx := tools.WithProgressSender(requestContext, func(pctx context.Context, message string) error {
+			if err := client.sendReply(pctx, replyTo, message, quotedID, quotedSender, quotedMsg); err != nil {
 				return err
 			}
-			c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: msg, Timestamp: time.Now()})
+			client.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: message, Timestamp: time.Now()})
 			return nil
 		})
 		replyCtx = tools.WithToolObserver(replyCtx, func(name, args, result string) {
-			c.sink.Emit(tui.LogEvent{Level: "ai", Message: fmt.Sprintf("tool %s(%s) => %s", name, strings.TrimSpace(args), result), At: time.Now()})
+			client.sink.Emit(tui.LogEvent{Level: "ai", Message: fmt.Sprintf("tool %s(%s) => %s", name, strings.TrimSpace(args), result), At: time.Now()})
 		})
 		replyCtx = ai.WithRawObserver(replyCtx, func(direction, model, summary, payload string) {
-			c.sink.Emit(tui.AIRawEvent{At: time.Now(), User: displayUser, Direction: direction, Model: model, Summary: summary, Payload: payload})
+			client.sink.Emit(tui.AIRawEvent{At: time.Now(), User: displayUser, Direction: direction, Model: model, Summary: summary, Payload: payload})
 		})
 		replyCtx = tools.WithUserWorkspace(replyCtx, filepath.Join("data", "workspaces", sanitizeWorkspaceUser(userID)))
 		replyCtx = tools.WithGroupMemberLister(replyCtx, func(lctx context.Context) ([]tools.GroupMember, error) {
 			if replyTo.Server != types.GroupServer {
 				return nil, fmt.Errorf("list_group_members is only available in group chats")
 			}
-			if c.cli == nil {
+			if client.cli == nil {
 				return nil, fmt.Errorf("whatsapp client unavailable")
 			}
-			info, err := c.cli.GetGroupInfo(lctx, replyTo)
+			info, err := client.cli.GetGroupInfo(lctx, replyTo)
 			if err != nil {
 				return nil, fmt.Errorf("get group info: %w", err)
 			}
 			members := make([]tools.GroupMember, 0, len(info.Participants))
-			for _, p := range info.Participants {
-				num := p.PhoneNumber.User
+			for _, participant := range info.Participants {
+				num := participant.PhoneNumber.User
 				if num == "" {
-					num = p.JID.User
+					num = participant.JID.User
 				}
 				name := ""
-				if c.cli.Store != nil && c.cli.Store.Contacts != nil {
-					contactJID := p.JID
-					if p.PhoneNumber.User != "" {
-						contactJID = p.PhoneNumber
+				if client.cli.Store != nil && client.cli.Store.Contacts != nil {
+					contactJID := participant.JID
+					if participant.PhoneNumber.User != "" {
+						contactJID = participant.PhoneNumber
 					}
-					if contact, cerr := c.cli.Store.Contacts.GetContact(lctx, contactJID); cerr == nil && contact.Found {
+					if contact, cerr := client.cli.Store.Contacts.GetContact(lctx, contactJID); cerr == nil && contact.Found {
 						switch {
 						case contact.FullName != "":
 							name = contact.FullName
@@ -144,14 +144,14 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 				members = append(members, tools.GroupMember{
 					Number:       num,
 					Name:         strings.TrimSpace(name),
-					IsAdmin:      p.IsAdmin,
-					IsSuperAdmin: p.IsSuperAdmin,
+					IsAdmin:      participant.IsAdmin,
+					IsSuperAdmin: participant.IsSuperAdmin,
 				})
 			}
 			return members, nil
 		})
 		replyCtx = tools.WithFileSender(replyCtx, func(sctx context.Context, absPath, fileName, caption string) error {
-			if c.cli == nil {
+			if client.cli == nil {
 				return fmt.Errorf("whatsapp client unavailable")
 			}
 			data, err := os.ReadFile(absPath)
@@ -162,7 +162,7 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 			if mimeType == "" {
 				mimeType = http.DetectContentType(data)
 			}
-			uploaded, err := c.cli.Upload(sctx, data, whatsmeow.MediaDocument)
+			uploaded, err := client.cli.Upload(sctx, data, whatsmeow.MediaDocument)
 			if err != nil {
 				return fmt.Errorf("upload file %s: %w", fileName, err)
 			}
@@ -179,36 +179,36 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 			if caption != "" {
 				doc.Caption = proto.String(caption)
 			}
-			if _, err := c.cli.SendMessage(sctx, replyTo, &waE2E.Message{DocumentMessage: doc}); err != nil {
+			if _, err := client.cli.SendMessage(sctx, replyTo, &waE2E.Message{DocumentMessage: doc}); err != nil {
 				return fmt.Errorf("send file %s: %w", fileName, err)
 			}
 			content := fmt.Sprintf("sent file: %s", fileName)
 			if caption != "" {
 				content += " - " + caption
 			}
-			c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: content, Timestamp: time.Now()})
+			client.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: content, Timestamp: time.Now()})
 			return nil
 		})
 		replyToChat := replyTo
 		display := displayUser
 		replyCtx = tools.WithReminderSetter(replyCtx, func(sctx context.Context, dueAt time.Time, message string) error {
-			return c.addReminder(replyToChat, display, dueAt, message)
+			return client.addReminder(replyToChat, display, dueAt, message)
 		})
 		replyCtx = tools.WithReminderLister(replyCtx, func(sctx context.Context) ([]tools.Reminder, error) {
-			items := c.listReminders(replyToChat)
+			items := client.listReminders(replyToChat)
 			out := make([]tools.Reminder, 0, len(items))
-			for _, r := range items {
-				out = append(out, tools.Reminder{ID: r.ID, DueAt: r.DueAt, Message: r.Message})
+			for _, reminder := range items {
+				out = append(out, tools.Reminder{ID: reminder.ID, DueAt: reminder.DueAt, Message: reminder.Message})
 			}
 			return out, nil
 		})
 		replyCtx = tools.WithReminderCanceller(replyCtx, func(sctx context.Context, id string) (bool, error) {
-			return c.cancelReminder(replyToChat, id)
+			return client.cancelReminder(replyToChat, id)
 		})
 		replyCtx = tools.WithMediaDownloader(replyCtx, func(dctx context.Context, mediaID string) ([]byte, string, string, string, error) {
-			return c.downloadPendingMedia(dctx, userID, mediaID)
+			return client.downloadPendingMedia(dctx, userID, mediaID)
 		})
-		replyCtx = tools.WithSandboxLimits(replyCtx, tools.SandboxLimits{MaxMB: c.sandboxMaxMB(), TempTTLHours: c.sandboxTempTTLHours()})
+		replyCtx = tools.WithSandboxLimits(replyCtx, tools.SandboxLimits{MaxMB: client.sandboxMaxMB(), TempTTLHours: client.sandboxTempTTLHours()})
 		isPrivate := replyTo.Server != types.GroupServer
 		if isPrivate {
 			// Private-chat mid-turn steering: messages arriving while
@@ -217,42 +217,42 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 			// to history cleanly after the reply. Any leftovers are
 			// re-enqueued as a normal turn by processJobWithSlot.
 			replyCtx = ai.WithSteerDrainer(replyCtx, func() []string {
-				msgs := c.drainSteer(userID)
+				msgs := client.drainSteer(userID)
 				steered = append(steered, msgs...)
 				return msgs
 			})
 		}
-		res, err := c.ai.Reply(replyCtx, userID, memory, inMem)
+		res, err := client.ai.Reply(replyCtx, userID, memory, inMem)
 		if err != nil {
 			return err
 		}
-		if err := c.hist.AppendPairLocked(userID, text, res.Reply); err != nil {
+		if err := client.historyStore.AppendPairLocked(userID, text, res.Reply); err != nil {
 			return err
 		}
 		// Steered mid-turn user messages were already seen by the model
 		// this turn; append them cleanly as their own user turns after
 		// the pair so they are never lost from history.
 		for _, smsg := range steered {
-			if err := c.hist.AppendTurnLocked(userID, "user", smsg); err != nil {
+			if err := client.historyStore.AppendTurnLocked(userID, "user", smsg); err != nil {
 				return err
 			}
 		}
 		reply = res.Reply
-		c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: res.Reply, Timestamp: time.Now()})
+		client.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: res.Reply, Timestamp: time.Now()})
 
-		c.metricsMu.Lock()
-		c.requests++
-		c.cachedTokens += res.CachedTokens
-		c.promptTokens += res.PromptTokens
-		c.completionTokens += res.CompletionTokens
+		client.metricsMu.Lock()
+		client.requests++
+		client.cachedTokens += res.CachedTokens
+		client.promptTokens += res.PromptTokens
+		client.completionTokens += res.CompletionTokens
 		dur := time.Since(t0)
-		c.totalAIDuration += dur
-		c.recordTPSSampleLocked(res.CompletionTokens, dur)
-		c.metricsDirty = true
-		avgTPS := c.rollingAvgTPSLocked()
-		reqs, cached, prompt, completion := c.requests, c.cachedTokens, c.promptTokens, c.completionTokens
-		c.metricsMu.Unlock()
-		c.sink.Emit(tui.CacheMetricsEvent{
+		client.totalAIDuration += dur
+		client.recordTPSSampleLocked(res.CompletionTokens, dur)
+		client.metricsDirty = true
+		avgTPS := client.rollingAvgTPSLocked()
+		reqs, cached, prompt, completion := client.requests, client.cachedTokens, client.promptTokens, client.completionTokens
+		client.metricsMu.Unlock()
+		client.sink.Emit(tui.CacheMetricsEvent{
 			Requests:         reqs,
 			CachedTokens:     cached,
 			PromptTokens:     prompt,
@@ -262,13 +262,13 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 		return nil
 	})
 	if err != nil {
-		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("ai turn for %s: %v", userID, err)})
-		if ctx.Err() == nil {
+		client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("ai turn for %s: %v", userID, err)})
+		if requestContext.Err() == nil {
 			fallbackMsg := "Maaf, sedang ada kendala pada sistem AI kami. Silakan coba lagi ya — jika masih berulang, coba beberapa saat lagi atau hubungi owner."
-			if serr := c.sendReply(ctx, replyTo, fallbackMsg, quotedID, quotedSender, quotedMsg); serr != nil {
-				c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("send fallback reply to %s: %v", replyTo, serr), At: time.Now()})
+			if serr := client.sendReply(requestContext, replyTo, fallbackMsg, quotedID, quotedSender, quotedMsg); serr != nil {
+				client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("send fallback reply to %s: %v", replyTo, serr), At: time.Now()})
 			} else {
-				c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: fallbackMsg, Timestamp: time.Now()})
+				client.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: fallbackMsg, Timestamp: time.Now()})
 			}
 		}
 		return
@@ -276,7 +276,7 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 	if reply == "" {
 		return
 	}
-	if err := c.sendReply(ctx, replyTo, reply, quotedID, quotedSender, quotedMsg); err != nil {
-		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("send reply to %s: %v", replyTo, err)})
+	if err := client.sendReply(requestContext, replyTo, reply, quotedID, quotedSender, quotedMsg); err != nil {
+		client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("send reply to %s: %v", replyTo, err)})
 	}
 }

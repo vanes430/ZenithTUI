@@ -14,40 +14,40 @@ import (
 // groupDisplayName resolves and caches the display name of a group chat.
 // Returns "" when the client is unavailable, the lookup fails, or the name is
 // empty.
-func (c *Client) groupDisplayName(ctx context.Context, chat types.JID) string {
-	if c.cli == nil || chat.IsEmpty() {
+func (client *Client) groupDisplayName(requestContext context.Context, chat types.JID) string {
+	if client.cli == nil || chat.IsEmpty() {
 		return ""
 	}
 	key := chat.String()
-	c.groupNameMu.Lock()
-	name := c.groupNames[key]
-	c.groupNameMu.Unlock()
+	client.groupNameMu.Lock()
+	name := client.groupNames[key]
+	client.groupNameMu.Unlock()
 	if name != "" {
 		return name
 	}
-	group, err := c.cli.GetGroupInfo(ctx, chat)
+	group, err := client.cli.GetGroupInfo(requestContext, chat)
 	if err != nil {
-		c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: get group info for name %s: %v", chat, err), At: time.Now()})
+		client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: get group info for name %s: %v", chat, err), At: time.Now()})
 		return ""
 	}
 	name = strings.TrimSpace(group.Name)
 	if name == "" {
 		return ""
 	}
-	c.groupNameMu.Lock()
-	if c.groupNames == nil {
-		c.groupNames = make(map[string]string)
+	client.groupNameMu.Lock()
+	if client.groupNames == nil {
+		client.groupNames = make(map[string]string)
 	}
-	c.groupNames[key] = name
-	c.groupNameMu.Unlock()
+	client.groupNames[key] = name
+	client.groupNameMu.Unlock()
 	return name
 }
 
 // senderDisplayUser resolves the sender's phone number plus PushName into the
 // display label used for chat events and blocked/skipped log lines. For group
 // messages the group name is appended as @GroupName; historyKey is unchanged.
-func (c *Client) senderDisplayUser(ctx context.Context, info types.MessageInfo) (phone, historyKey, displayUser string) {
-	phone = c.resolveSenderPhone(ctx, info)
+func (client *Client) senderDisplayUser(requestContext context.Context, info types.MessageInfo) (phone, historyKey, displayUser string) {
+	phone = client.resolveSenderPhone(requestContext, info)
 	if info.IsGroup {
 		if groupID := digitsOnly(info.Chat.User); groupID != "" {
 			if phone != "" {
@@ -72,8 +72,8 @@ func (c *Client) senderDisplayUser(ctx context.Context, info types.MessageInfo) 
 	if info.PushName != "" {
 		displayUser = fmt.Sprintf("%s (%s)", displayUser, info.PushName)
 	}
-	if info.IsGroup && c.cli != nil {
-		if groupName := c.groupDisplayName(ctx, info.Chat); groupName != "" {
+	if info.IsGroup && client.cli != nil {
+		if groupName := client.groupDisplayName(requestContext, info.Chat); groupName != "" {
 			displayUser = displayUser + " @" + groupName
 		}
 	}
@@ -82,7 +82,7 @@ func (c *Client) senderDisplayUser(ctx context.Context, info types.MessageInfo) 
 
 // updateMemberLabel records a member label for the group sender under all known
 // identifiers (Sender, SenderAlt, resolved phone) and persists it atomically.
-func (c *Client) updateMemberLabel(info types.MessageInfo, phone, label string) {
+func (client *Client) updateMemberLabel(info types.MessageInfo, phone, label string) {
 	if !info.IsGroup {
 		return
 	}
@@ -95,18 +95,18 @@ func (c *Client) updateMemberLabel(info types.MessageInfo, phone, label string) 
 	if len(users) == 0 {
 		return
 	}
-	c.setMemberLabelsBatch(map[string]map[string]string{info.Chat.String(): users})
+	client.setMemberLabelsBatch(map[string]map[string]string{info.Chat.String(): users})
 }
 
 // senderGroupRole resolves the sender's role in a group chat from GetGroupInfo.
 // Returns "superadmin", "admin", "member", or "" when unavailable or on error.
-func (c *Client) senderGroupRole(ctx context.Context, info types.MessageInfo, phone string) string {
-	if !info.IsGroup || c.cli == nil {
+func (client *Client) senderGroupRole(requestContext context.Context, info types.MessageInfo, phone string) string {
+	if !info.IsGroup || client.cli == nil {
 		return ""
 	}
-	group, err := c.cli.GetGroupInfo(ctx, info.Chat)
+	group, err := client.cli.GetGroupInfo(requestContext, info.Chat)
 	if err != nil {
-		c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: get group info for role %s: %v", info.Chat, err), At: time.Now()})
+		client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: get group info for role %s: %v", info.Chat, err), At: time.Now()})
 		return ""
 	}
 	want := make(map[string]struct{})
@@ -121,9 +121,9 @@ func (c *Client) senderGroupRole(ctx context.Context, info types.MessageInfo, ph
 	if len(want) == 0 {
 		return ""
 	}
-	for _, p := range group.Participants {
+	for _, participant := range group.Participants {
 		matches := false
-		for _, j := range []types.JID{p.JID, p.PhoneNumber, p.LID} {
+		for _, j := range []types.JID{participant.JID, participant.PhoneNumber, participant.LID} {
 			if u := digitsOnly(j.ToNonAD().User); u != "" {
 				if _, ok := want[u]; ok {
 					matches = true
@@ -135,9 +135,9 @@ func (c *Client) senderGroupRole(ctx context.Context, info types.MessageInfo, ph
 			continue
 		}
 		switch {
-		case p.IsSuperAdmin:
+		case participant.IsSuperAdmin:
 			return "superadmin"
-		case p.IsAdmin:
+		case participant.IsAdmin:
 			return "admin"
 		default:
 			return "member"
@@ -149,29 +149,29 @@ func (c *Client) senderGroupRole(ctx context.Context, info types.MessageInfo, ph
 // resolveSenderPhone resolves the sender's digits-only phone number, preferring
 // SenderAlt, then Sender, then the LID→PN mapping, then the raw chat/sender
 // user part.
-func (c *Client) resolveSenderPhone(ctx context.Context, info types.MessageInfo) string {
+func (client *Client) resolveSenderPhone(requestContext context.Context, info types.MessageInfo) string {
 	if info.SenderAlt.Server == types.DefaultUserServer {
-		if p := digitsOnly(info.SenderAlt.User); p != "" {
-			return p
+		if phone := digitsOnly(info.SenderAlt.User); phone != "" {
+			return phone
 		}
 	}
 	if info.Sender.Server == types.DefaultUserServer {
-		if p := digitsOnly(info.Sender.User); p != "" {
-			return p
+		if phone := digitsOnly(info.Sender.User); phone != "" {
+			return phone
 		}
 	}
-	if info.Sender.Server == types.HiddenUserServer && c.cli != nil && c.cli.Store != nil && c.cli.Store.LIDs != nil {
-		if pn, err := c.cli.Store.LIDs.GetPNForLID(ctx, info.Sender); err == nil {
-			if p := digitsOnly(pn.User); p != "" {
-				return p
+	if info.Sender.Server == types.HiddenUserServer && client.cli != nil && client.cli.Store != nil && client.cli.Store.LIDs != nil {
+		if pn, err := client.cli.Store.LIDs.GetPNForLID(requestContext, info.Sender); err == nil {
+			if phone := digitsOnly(pn.User); phone != "" {
+				return phone
 			}
 		}
 	}
-	if p := digitsOnly(info.Chat.User); p != "" {
-		return p
+	if phone := digitsOnly(info.Chat.User); phone != "" {
+		return phone
 	}
-	if p := digitsOnly(info.Sender.User); p != "" {
-		return p
+	if phone := digitsOnly(info.Sender.User); phone != "" {
+		return phone
 	}
 	return ""
 }
@@ -179,23 +179,23 @@ func (c *Client) resolveSenderPhone(ctx context.Context, info types.MessageInfo)
 // resolveJIDNumberAndName resolves a raw JID into a digits-only phone number
 // and display name. LIDs are mapped to their real phone number; the bot's own
 // IDs resolve to its number and "Zenith". Never returns a raw LID as the name.
-func (c *Client) resolveJIDNumberAndName(ctx context.Context, rawJID string, groupJID string) (number, name string) {
+func (client *Client) resolveJIDNumberAndName(requestContext context.Context, rawJID string, groupJID string) (number, name string) {
 	jid, err := types.ParseJID(rawJID)
 	if err != nil || jid.IsEmpty() {
 		return "", ""
 	}
 	jid = jid.ToNonAD()
-	if c.cli != nil && c.cli.Store != nil {
-		store := c.cli.Store
+	if client.cli != nil && client.cli.Store != nil {
+		store := client.cli.Store
 		if (store.ID != nil && jid.User == store.ID.User) ||
 			(store.LID.User != "" && jid.User == store.LID.User) {
-			return c.botNumber(), "Zenith"
+			return client.botNumber(), "Zenith"
 		}
 	}
 	var pn types.JID
 	if jid.Server == types.HiddenUserServer {
-		if c.cli != nil && c.cli.Store != nil && c.cli.Store.LIDs != nil {
-			if resolved, err := c.cli.Store.LIDs.GetPNForLID(ctx, jid); err == nil && !resolved.IsEmpty() {
+		if client.cli != nil && client.cli.Store != nil && client.cli.Store.LIDs != nil {
+			if resolved, err := client.cli.Store.LIDs.GetPNForLID(requestContext, jid); err == nil && !resolved.IsEmpty() {
 				pn = resolved
 				number = digitsOnly(resolved.User)
 			}
@@ -207,8 +207,8 @@ func (c *Client) resolveJIDNumberAndName(ctx context.Context, rawJID string, gro
 	if !pn.IsEmpty() {
 		contactJID = pn
 	}
-	if c.cli != nil && c.cli.Store != nil && c.cli.Store.Contacts != nil {
-		if contact, err := c.cli.Store.Contacts.GetContact(ctx, contactJID); err == nil {
+	if client.cli != nil && client.cli.Store != nil && client.cli.Store.Contacts != nil {
+		if contact, err := client.cli.Store.Contacts.GetContact(requestContext, contactJID); err == nil {
 			switch {
 			case contact.PushName != "":
 				name = contact.PushName

@@ -23,28 +23,28 @@ import (
 
 // aiClient is the subset of *ai.Client used by the WhatsApp handler.
 type aiClient interface {
-	Reply(ctx context.Context, userID, memory string, hist []history.Message) (*ai.Result, error)
-	Compact(ctx context.Context, existingMemory string, older []history.Message) (string, error)
-	EstimateContextTokens(memory string, hist []history.Message) int
+	Reply(requestContext context.Context, userID, memory string, historyMessages []history.Message) (*ai.Result, error)
+	Compact(requestContext context.Context, existingMemory string, older []history.Message) (string, error)
+	EstimateContextTokens(memory string, historyMessages []history.Message) int
 }
 
 // mediaClient is the subset of *ai.MediaClient used for image analysis.
 type mediaClient interface {
-	AnalyzeImage(ctx context.Context, data []byte, mimeType, caption string) (string, error)
+	AnalyzeImage(requestContext context.Context, data []byte, mimeType, caption string) (string, error)
 }
 
 // Client owns the whatsmeow connection and per-user message processing.
 type Client struct {
-	debounce  time.Duration
-	whitelist map[string]struct{}
-	ai        aiClient
-	media     mediaClient
-	hist      *history.Store
-	sink      tui.EventChannel
-	cli       *whatsmeow.Client
-	container *sqlstore.Container
-	closeOnce sync.Once
-	closeErr  error
+	debounce     time.Duration
+	whitelist    map[string]struct{}
+	ai           aiClient
+	media        mediaClient
+	historyStore *history.Store
+	sink         tui.EventChannel
+	cli          *whatsmeow.Client
+	container    *sqlstore.Container
+	closeOnce    sync.Once
+	closeErr     error
 
 	// metricsMu guards the cumulative cache counters emitted to the TUI.
 	metricsMu        sync.Mutex
@@ -120,25 +120,25 @@ type Client struct {
 
 // NewClient creates a WhatsApp client. dbPath is the SQLite file backing the
 // whatsmeow device store; its parent directory is created if needed.
-func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiClient, hist *history.Store, sink tui.EventChannel) (*Client, error) {
+func NewClient(requestContext context.Context, dbPath string, debounceMS int, aiClient aiClient, historyStore *history.Store, sink tui.EventChannel) (*Client, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil, fmt.Errorf("wa: create db dir: %w", err)
 	}
 	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)", dbPath)
-	container, err := sqlstore.New(ctx, "sqlite", dsn, newSinkLogger(sink))
+	container, err := sqlstore.New(requestContext, "sqlite", dsn, newSinkLogger(sink))
 	if err != nil {
 		return nil, fmt.Errorf("wa: open device store: %w", err)
 	}
-	device, err := container.GetFirstDevice(ctx)
+	device, err := container.GetFirstDevice(requestContext)
 	if err != nil {
 		_ = container.Close()
 		return nil, fmt.Errorf("wa: get device: %w", err)
 	}
 	cli := whatsmeow.NewClient(device, newSinkLogger(sink))
-	c := &Client{
+	client := &Client{
 		debounce:         time.Duration(debounceMS) * time.Millisecond,
 		ai:               aiClient,
-		hist:             hist,
+		historyStore:     historyStore,
 		sink:             sink,
 		cli:              cli,
 		container:        container,
@@ -150,24 +150,24 @@ func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiCl
 		memberLabelsPath: filepath.Join("data", "member_labels.json"),
 		userNames:        NewUserNames(filepath.Join("data", "user_names.json")),
 	}
-	c.userNames.SetErrorHandler(func(err error) {
+	client.userNames.SetErrorHandler(func(err error) {
 		sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: save user names: %v", err), At: time.Now()})
 	})
-	if err := c.loadMemberLabels(); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := client.loadMemberLabels(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		_ = container.Close()
 		return nil, fmt.Errorf("wa: load member labels: %w", err)
 	}
-	if err := c.userNames.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := client.userNames.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		_ = container.Close()
 		return nil, fmt.Errorf("wa: load user names: %w", err)
 	}
-	if err := c.loadReminders(); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := client.loadReminders(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		_ = container.Close()
 		return nil, fmt.Errorf("wa: load reminders: %w", err)
 	}
-	if err := c.loadMetrics(); err != nil {
+	if err := client.loadMetrics(); err != nil {
 		sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: load metrics: %v", err), At: time.Now()})
 	}
-	c.emitMetrics()
-	return c, nil
+	client.emitMetrics()
+	return client, nil
 }

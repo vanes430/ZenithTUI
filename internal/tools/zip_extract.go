@@ -15,8 +15,8 @@ import (
 const maxExtractFiles = 500
 const maxExtractBytes int64 = 50 << 20 // 50 MB
 
-func runZipExtract(ctx context.Context, zipRel, destRel string, overwrite bool) (string, error) {
-	root := UserWorkspaceFromContext(ctx)
+func runZipExtract(requestContext context.Context, zipRel, destRel string, overwrite bool) (string, error) {
+	root := UserWorkspaceFromContext(requestContext)
 	if strings.TrimSpace(root) == "" {
 		return "", fmt.Errorf("user workspace is unavailable")
 	}
@@ -138,7 +138,7 @@ func runZipExtract(ctx context.Context, zipRel, destRel string, overwrite bool) 
 	var totalWritten int64
 	written := 0
 	for _, f := range rc.File {
-		if err := ctx.Err(); err != nil {
+		if err := requestContext.Err(); err != nil {
 			return "", err
 		}
 		name := f.Name

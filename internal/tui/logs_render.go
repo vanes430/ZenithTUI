@@ -54,197 +54,197 @@ type logFilterPill struct {
 // on the far right. Both rendering and mouse hit-testing use this layout.
 // Filters render as clean inline text (no pill background): the active
 // filter is indigo, bold, and underlined; inactive filters are dim.
-func layoutLogFilters(x, y, w int, title, active string) []logFilterPill {
-	if w < 2 {
+func layoutLogFilters(x, y, width int, title, active string) []logFilterPill {
+	if width < 2 {
 		return nil
 	}
 	offset := 2
-	maxW := w - 1 - offset
-	if maxW <= 0 {
+	maxWidth := width - 1 - offset
+	if maxWidth <= 0 {
 		return nil
 	}
-	titleW := lipgloss.Width(renderPill(cPillBg, cMuted, false, title))
-	if titleW > maxW {
-		titleW = maxW
+	titleWidth := lipgloss.Width(renderPill(cPillBg, cMuted, false, title))
+	if titleWidth > maxWidth {
+		titleWidth = maxWidth
 	}
-	startX := x + offset + titleW + 1
+	startX := x + offset + titleWidth + 1
 	bottomW := lipgloss.Width(renderPill(cCyan, cBg, true, bottomPillLabel))
 	// Leave one border cell between the filters and the bottom pill.
-	rightLimit := x + w - 1 - bottomW - 1
+	rightLimit := x + width - 1 - bottomW - 1
 	if active == "" {
 		active = "all"
 	}
 	var pills []logFilterPill
-	for _, f := range logFilterDefinitions {
+	for _, definition := range logFilterDefinitions {
 		var rendered string
-		if f.key == active {
-			rendered = lipgloss.NewStyle().Foreground(cIndigo).Bold(true).Underline(true).Render(f.label)
+		if definition.key == active {
+			rendered = lipgloss.NewStyle().Foreground(cIndigo).Bold(true).Underline(true).Render(definition.label)
 		} else {
-			rendered = lipgloss.NewStyle().Foreground(cDim).Render(f.label)
+			rendered = lipgloss.NewStyle().Foreground(cDim).Render(definition.label)
 		}
-		pw := lipgloss.Width(rendered)
-		if pw <= 0 || startX+pw > rightLimit {
+		pillWidth := lipgloss.Width(rendered)
+		if pillWidth <= 0 || startX+pillWidth > rightLimit {
 			break
 		}
 		pills = append(pills, logFilterPill{
-			key:      f.key,
+			key:      definition.key,
 			rendered: rendered,
-			hit:      buttonHit{x: startX, y: y, w: pw},
+			hit:      buttonHit{x: startX, y: y, width: pillWidth},
 		})
-		startX += pw + 1
+		startX += pillWidth + 1
 	}
 	return pills
 }
 
 // logFilterPills returns the current Logs filter labels and hit boxes.
-func (m Model) logFilterPills() []logFilterPill {
-	x, y, w, h := m.logPanelBounds()
-	if w < 3 || h < 2 {
+func (model Model) logFilterPills() []logFilterPill {
+	x, y, width, height := model.logPanelBounds()
+	if width < 3 || height < 2 {
 		return nil
 	}
-	layout := m.layoutLogs(x+1, y+1, w-3, h-2)
-	return layoutLogFilters(x, y, w, logTitle(layout.scroll), m.logFilter)
+	layout := model.layoutLogs(x+1, y+1, width-3, height-2)
+	return layoutLogFilters(x, y, width, logTitle(layout.scroll), model.logFilter)
 }
 
 // logBottomPill renders the [ ↓ Bottom ] pill and returns its exact screen
 // hit box when the Logs panel is paused or scrolled away from the bottom.
-func (m Model) logBottomPill() (rendered string, hit buttonHit, ok bool) {
-	if !m.logPaused && m.logScroll <= 0 {
+func (model Model) logBottomPill() (rendered string, hit buttonHit, ok bool) {
+	if !model.logPaused && model.logScroll <= 0 {
 		return "", buttonHit{}, false
 	}
-	x, y, w, h := m.logPanelBounds()
-	if w < 2 || h < 2 {
+	x, y, width, height := model.logPanelBounds()
+	if width < 2 || height < 2 {
 		return "", buttonHit{}, false
 	}
 	rendered = renderPill(cCyan, cBg, true, bottomPillLabel)
-	pw := lipgloss.Width(rendered)
-	if pw > w-2 {
+	pillWidth := lipgloss.Width(rendered)
+	if pillWidth > width-2 {
 		return "", buttonHit{}, false
 	}
 	offset := 2
-	tw := lipgloss.Width(renderPill(cPillBg, cMuted, false, logTitle(max(0, m.logScroll))))
-	if maxW := w - 1 - offset; maxW <= 0 {
-		tw = 0
-	} else if tw > maxW {
-		tw = maxW
+	titleWidth := lipgloss.Width(renderPill(cPillBg, cMuted, false, logTitle(max(0, model.logScroll))))
+	if maxWidth := width - 1 - offset; maxWidth <= 0 {
+		titleWidth = 0
+	} else if titleWidth > maxWidth {
+		titleWidth = maxWidth
 	}
-	if offset+tw > w-1-pw {
+	if offset+titleWidth > width-1-pillWidth {
 		return "", buttonHit{}, false
 	}
-	return rendered, buttonHit{x: x + w - 1 - pw, y: y, w: pw}, true
+	return rendered, buttonHit{x: x + width - 1 - pillWidth, y: y, width: pillWidth}, true
 }
 
 // renderLogs draws the left log panel with color-coded lines.
-func (m Model) renderLogs(g *grid, x, y, w, h int) {
-	layout := m.layoutLogs(x+1, y+1, w-3, h-2)
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, logTitle(layout.scroll), cPillBg, cMuted, false)
-	for _, pill := range layoutLogFilters(x, y, w, logTitle(layout.scroll), m.logFilter) {
-		g.put(pill.hit.x, pill.hit.y, pill.rendered)
+func (model Model) renderLogs(canvas *grid, x, y, width, height int) {
+	layout := model.layoutLogs(x+1, y+1, width-3, height-2)
+	innerX, innerY, innerWidth, innerHeight := canvas.panelPill(x, y, width, height, logTitle(layout.scroll), cPillBg, cMuted, false)
+	for _, pill := range layoutLogFilters(x, y, width, logTitle(layout.scroll), model.logFilter) {
+		canvas.put(pill.hit.x, pill.hit.y, pill.rendered)
 	}
-	bottomRendered, bottomHit, bottomOK := m.logBottomPill()
+	bottomRendered, bottomHit, bottomOK := model.logBottomPill()
 	if bottomOK {
-		g.put(bottomHit.x, bottomHit.y, bottomRendered)
+		canvas.put(bottomHit.x, bottomHit.y, bottomRendered)
 	}
 	// Live-search pill on the top border while searching or while a filter
 	// stays active; it sits left of the [ ↓ Bottom ] pill, and the copy
 	// notice stacks left of it.
-	rightLimit := x + w - 1
+	rightLimit := x + width - 1
 	if bottomOK {
 		rightLimit = bottomHit.x - 1
 	}
-	if m.logSearching || m.logSearch != "" {
-		searchPill := renderPill(cCyan, cBg, true, "/ "+m.logSearch+"█")
+	if model.logSearching || model.logSearch != "" {
+		searchPill := renderPill(cCyan, cBg, true, "/ "+model.logSearch+"█")
 		searchW := lipgloss.Width(searchPill)
 		searchX := rightLimit - searchW
-		if searchX >= x+2 && searchW <= w-4 {
-			g.put(searchX, y, searchPill)
+		if searchX >= x+2 && searchW <= width-4 {
+			canvas.put(searchX, y, searchPill)
 			rightLimit = searchX - 1
 		}
 	}
-	if time.Now().Before(m.copyNoticeUntil) {
+	if time.Now().Before(model.copyNoticeUntil) {
 		notice := renderPill(cEmerald, cBg, true, "✓ Copied!")
-		nw := lipgloss.Width(notice)
-		nx := rightLimit - nw
-		if nx >= x+2 && nw <= w-4 {
-			g.put(nx, y, notice)
+		noticeWidth := lipgloss.Width(notice)
+		noticeX := rightLimit - noticeWidth
+		if noticeX >= x+2 && noticeWidth <= width-4 {
+			canvas.put(noticeX, y, notice)
 		}
 	}
-	if iw <= 0 || ih <= 0 {
+	if innerWidth <= 0 || innerHeight <= 0 {
 		return
 	}
-	textW := iw - 1
-	if textW < 0 {
-		textW = 0
+	textWidth := innerWidth - 1
+	if textWidth < 0 {
+		textWidth = 0
 	}
-	for i, ln := range layout.lines {
-		g.put(ix, iy+i, fitStyled(ln, textW))
+	for i, lineText := range layout.lines {
+		canvas.put(innerX, innerY+i, fitStyled(lineText, textWidth))
 	}
-	if m.selActive && m.selDragging && textW > 0 {
+	if model.selActive && model.selDragging && textWidth > 0 {
 		selStyle := lipgloss.NewStyle().
 			Foreground(cText).
 			Background(cActivePillBg)
-		startX, startY, endX, endY := m.selectionBounds()
-		for row := clampInt(startY, 0, ih-1); row <= clampInt(endY, 0, ih-1); row++ {
-			c0, c1 := 0, textW-1
+		startX, startY, endX, endY := model.selectionBounds()
+		for row := clampInt(startY, 0, innerHeight-1); row <= clampInt(endY, 0, innerHeight-1); row++ {
+			selectionStart, selectionEnd := 0, textWidth-1
 			if row == startY {
-				c0 = startX
+				selectionStart = startX
 			}
 			if row == endY {
-				c1 = endX
+				selectionEnd = endX
 			}
-			c0 = clampInt(c0, 0, textW-1)
-			c1 = clampInt(c1, 0, textW-1)
-			gy := iy + row
-			if gy < 0 || gy >= g.h {
+			selectionStart = clampInt(selectionStart, 0, textWidth-1)
+			selectionEnd = clampInt(selectionEnd, 0, textWidth-1)
+			gridY := innerY + row
+			if gridY < 0 || gridY >= canvas.height {
 				continue
 			}
-			for col := c0; col <= c1; col++ {
-				gx := ix + col
-				if gx < 0 || gx >= g.w {
+			for col := selectionStart; col <= selectionEnd; col++ {
+				gridX := innerX + col
+				if gridX < 0 || gridX >= canvas.width {
 					continue
 				}
 				// Style the base cell of a wide rune so selecting across an
 				// emoji prefix highlights it cleanly.
-				if g.cells[gy][gx].cont {
-					b := gx - 1
-					for b >= ix && g.cells[gy][b].cont {
-						b--
+				if canvas.cells[gridY][gridX].continuation {
+					base := gridX - 1
+					for base >= innerX && canvas.cells[gridY][base].continuation {
+						base--
 					}
-					if b >= ix {
-						g.cells[gy][b].style = selStyle
+					if base >= innerX {
+						canvas.cells[gridY][base].style = selStyle
 					}
 				}
-				g.cells[gy][gx].style = selStyle
+				canvas.cells[gridY][gridX].style = selStyle
 			}
 		}
 	}
-	if len(m.logs) == 0 && ih > 0 {
-		g.put(ix, iy, fitStyled(dimHint.Render("waiting for events…"), textW))
+	if len(model.logs) == 0 && innerHeight > 0 {
+		canvas.put(innerX, innerY, fitStyled(dimHint.Render("waiting for events…"), textWidth))
 	}
 	// Vertical scrollbar on the right inner edge.
-	sx := x + w - 2
+	scrollbarX := x + width - 2
 	trackStyle := lipgloss.NewStyle().Foreground(cBorder)
 	thumbStyle := lipgloss.NewStyle().Foreground(cBorder)
-	thumbH := ih
-	thumbTop := iy
-	if layout.totalLines > ih {
-		thumbH = ih * ih / layout.totalLines
+	thumbH := innerHeight
+	thumbTop := innerY
+	if layout.totalLines > innerHeight {
+		thumbH = innerHeight * innerHeight / layout.totalLines
 		if thumbH < 1 {
 			thumbH = 1
 		}
-		maxScroll := layout.totalLines - ih
-		travel := ih - thumbH
+		maxScroll := layout.totalLines - innerHeight
+		travel := innerHeight - thumbH
 		if maxScroll > 0 && travel > 0 {
-			thumbTop = iy + travel - layout.scroll*travel/maxScroll
+			thumbTop = innerY + travel - layout.scroll*travel/maxScroll
 		}
 	} else {
 		thumbStyle = lipgloss.NewStyle().Foreground(cBorder)
 	}
-	for row := range ih {
-		sy := iy + row
-		g.put(sx, sy, trackStyle.Render("│"))
-		if sy >= thumbTop && sy < thumbTop+thumbH {
-			g.put(sx, sy, thumbStyle.Render("█"))
+	for row := range innerHeight {
+		rowY := innerY + row
+		canvas.put(scrollbarX, rowY, trackStyle.Render("│"))
+		if rowY >= thumbTop && rowY < thumbTop+thumbH {
+			canvas.put(scrollbarX, rowY, thumbStyle.Render("█"))
 		}
 	}
 }

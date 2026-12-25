@@ -8,15 +8,15 @@ import (
 
 // handlePromptsRightClick copies the current prompt when right-clicking
 // inside the Prompts panel (mirrors the Logs right-click copy).
-func (m Model) handlePromptsRightClick(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
-	if msg.Button != tea.MouseRight {
-		return m, nil
+func (model Model) handlePromptsRightClick(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if message.Button != tea.MouseRight {
+		return model, nil
 	}
-	x, y, w, h := m.promptsPanelBounds()
-	if msg.X < x || msg.X >= x+w || msg.Y < y || msg.Y >= y+h {
-		return m, nil
+	x, y, width, height := model.promptsPanelBounds()
+	if message.X < x || message.X >= x+width || message.Y < y || message.Y >= y+height {
+		return model, nil
 	}
-	return m.copyPrompt()
+	return model.copyPrompt()
 }
 
 // promptsEditorPosAt maps a screen position to a logical (row, runeCol) in
@@ -26,30 +26,30 @@ func (m Model) handlePromptsRightClick(msg tea.MouseReleaseMsg) (tea.Model, tea.
 // file-list sidebar, or outside the editor body. A pointer dragged above,
 // below, left of, or right of the text area clamps to the corresponding
 // edge instead of leaking out.
-func (m Model) promptsEditorPosAt(x, y int) (row, col int, ok bool) {
-	if m.promptsCurrent == "" || len(m.promptsLines) == 0 {
+func (model Model) promptsEditorPosAt(x, y int) (row, col int, ok bool) {
+	if model.promptsCurrent == "" || len(model.promptsLines) == 0 {
 		return 0, 0, false
 	}
-	l := m.promptsLayout()
-	if !l.ok || l.bodyH <= 0 || l.rightW <= 0 {
+	layout := model.promptsLayout()
+	if !layout.ok || layout.bodyHeight <= 0 || layout.rightWidth <= 0 {
 		return 0, 0, false
 	}
-	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
-	textW := l.rightW - gw
-	if textW < 1 {
-		textW = l.rightW
-		gw = 0
+	gutterWidth := promptsGutterWidth(len(model.promptsLines), layout.rightWidth)
+	textWidth := layout.rightWidth - gutterWidth
+	if textWidth < 1 {
+		textWidth = layout.rightWidth
+		gutterWidth = 0
 	}
-	rows := m.promptVisualRows(textW)
+	rows := model.promptVisualRows(textWidth)
 	if len(rows) == 0 {
 		return 0, 0, false
 	}
-	scroll := clampInt(m.promptsScroll, 0, max(0, len(rows)-l.bodyH))
-	visRow := clampInt(scroll+(y-l.bodyY), 0, len(rows)-1)
-	vr := rows[visRow]
-	targetDisp := clampInt(x-(l.rightX+gw), 0, textW)
-	runes := []rune(m.promptsLines[vr.lineIdx])
-	return vr.lineIdx, clampInt(promptColumnAtDisplay(runes, vr.start, vr.end, targetDisp), 0, len(runes)), true
+	scroll := clampInt(model.promptsScroll, 0, max(0, len(rows)-layout.bodyHeight))
+	visRow := clampInt(scroll+(y-layout.bodyY), 0, len(rows)-1)
+	visualRow := rows[visRow]
+	targetDisp := clampInt(x-(layout.rightX+gutterWidth), 0, textWidth)
+	runes := []rune(model.promptsLines[visualRow.lineIdx])
+	return visualRow.lineIdx, clampInt(promptColumnAtDisplay(runes, visualRow.start, visualRow.end, targetDisp), 0, len(runes)), true
 }
 
 // handlePromptsMouseClick anchors a potential Prompts drag selection on a
@@ -58,38 +58,38 @@ func (m Model) promptsEditorPosAt(x, y int) (row, col int, ok bool) {
 // logical position. Presses elsewhere clear any pending selection. The
 // cursor-placement-on-press is the editor-focus behavior; the matching
 // release (handlePromptsMouse) only finalizes click vs. drag.
-func (m Model) handlePromptsMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
-	if msg.Button != tea.MouseLeft {
-		return m, nil
+func (model Model) handlePromptsMouseClick(message tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if message.Button != tea.MouseLeft {
+		return model, nil
 	}
-	m.promptsSelActive = false
-	m.promptsSelDragging = false
-	l := m.promptsLayout()
-	if !l.ok || l.bodyH <= 0 {
-		return m, nil
+	model.promptsSelActive = false
+	model.promptsSelDragging = false
+	layout := model.promptsLayout()
+	if !layout.ok || layout.bodyHeight <= 0 {
+		return model, nil
 	}
-	if msg.X < l.rightX || msg.X >= l.rightX+l.rightW || msg.Y < l.bodyY || msg.Y >= l.bodyY+l.bodyH {
-		return m, nil
+	if message.X < layout.rightX || message.X >= layout.rightX+layout.rightWidth || message.Y < layout.bodyY || message.Y >= layout.bodyY+layout.bodyHeight {
+		return model, nil
 	}
-	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
-	if msg.X < l.rightX+gw {
-		return m, nil
+	gutterWidth := promptsGutterWidth(len(model.promptsLines), layout.rightWidth)
+	if message.X < layout.rightX+gutterWidth {
+		return model, nil
 	}
-	row, col, ok := m.promptsEditorPosAt(msg.X, msg.Y)
+	row, col, ok := model.promptsEditorPosAt(message.X, message.Y)
 	if !ok {
-		return m, nil
+		return model, nil
 	}
-	m.promptsCursorRow = row
-	m.promptsCursorCol = col
-	m.promptsHScroll = 0
-	m.ensurePromptsCursorVisible()
-	m.promptsSelActive = true
-	m.promptsSelDragging = false
-	m.promptsSelAnchorRow = row
-	m.promptsSelAnchorCol = col
-	m.promptsSelEndRow = row
-	m.promptsSelEndCol = col
-	return m, nil
+	model.promptsCursorRow = row
+	model.promptsCursorCol = col
+	model.promptsHScroll = 0
+	model.ensurePromptsCursorVisible()
+	model.promptsSelActive = true
+	model.promptsSelDragging = false
+	model.promptsSelAnchorRow = row
+	model.promptsSelAnchorCol = col
+	model.promptsSelEndRow = row
+	model.promptsSelEndCol = col
+	return model, nil
 }
 
 // handlePromptsMouseMotion extends an active Prompts drag selection while
@@ -97,27 +97,27 @@ func (m Model) handlePromptsMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cm
 // promptsEditorPosAt, so it is strictly clamped to the editor text area:
 // dragging into the left sidebar or outside the pane clamps to the nearest
 // text edge and never highlights or selects outside the editor.
-func (m Model) handlePromptsMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
-	if !m.promptsSelActive {
-		return m, nil
+func (model Model) handlePromptsMouseMotion(message tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
+	if !model.promptsSelActive {
+		return model, nil
 	}
-	row, col, ok := m.promptsEditorPosAt(msg.X, msg.Y)
+	row, col, ok := model.promptsEditorPosAt(message.X, message.Y)
 	if !ok {
-		return m, nil
+		return model, nil
 	}
-	m.promptsSelEndRow = row
-	m.promptsSelEndCol = col
-	if row != m.promptsSelAnchorRow || col != m.promptsSelAnchorCol {
-		m.promptsSelDragging = true
+	model.promptsSelEndRow = row
+	model.promptsSelEndCol = col
+	if row != model.promptsSelAnchorRow || col != model.promptsSelAnchorCol {
+		model.promptsSelDragging = true
 	}
-	return m, nil
+	return model, nil
 }
 
 // promptsSelectionBounds returns the Prompts selection endpoints normalized in
 // reading order (start <= end by logical line, then column).
-func (m Model) promptsSelectionBounds() (startRow, startCol, endRow, endCol int) {
-	startRow, startCol = m.promptsSelAnchorRow, m.promptsSelAnchorCol
-	endRow, endCol = m.promptsSelEndRow, m.promptsSelEndCol
+func (model Model) promptsSelectionBounds() (startRow, startCol, endRow, endCol int) {
+	startRow, startCol = model.promptsSelAnchorRow, model.promptsSelAnchorCol
+	endRow, endCol = model.promptsSelEndRow, model.promptsSelEndCol
 	if startRow > endRow || (startRow == endRow && startCol > endCol) {
 		startRow, endRow = endRow, startRow
 		startCol, endCol = endCol, startCol
@@ -130,27 +130,27 @@ func (m Model) promptsSelectionBounds() (startRow, startCol, endRow, endCol int)
 // start to its end, middle lines are taken whole, and the last line up to
 // the selection end. Soft-wrap breaks inside a line contribute no
 // characters, so wrapped rows copy accurately.
-func (m Model) promptsSelectedText() string {
-	if len(m.promptsLines) == 0 {
+func (model Model) promptsSelectedText() string {
+	if len(model.promptsLines) == 0 {
 		return ""
 	}
-	startRow, startCol, endRow, endCol := m.promptsSelectionBounds()
-	startRow = clampInt(startRow, 0, len(m.promptsLines)-1)
-	endRow = clampInt(endRow, 0, len(m.promptsLines)-1)
+	startRow, startCol, endRow, endCol := model.promptsSelectionBounds()
+	startRow = clampInt(startRow, 0, len(model.promptsLines)-1)
+	endRow = clampInt(endRow, 0, len(model.promptsLines)-1)
 	var out []string
 	for row := startRow; row <= endRow; row++ {
-		rs := []rune(m.promptsLines[row])
-		from, to := 0, len(rs)
+		runes := []rune(model.promptsLines[row])
+		from, to := 0, len(runes)
 		if row == startRow {
-			from = clampInt(startCol, 0, len(rs))
+			from = clampInt(startCol, 0, len(runes))
 		}
 		if row == endRow {
-			to = clampInt(endCol, 0, len(rs))
+			to = clampInt(endCol, 0, len(runes))
 		}
 		if from > to {
 			from = to
 		}
-		out = append(out, string(rs[from:to]))
+		out = append(out, string(runes[from:to]))
 	}
 	return strings.Join(out, "\n")
 }
@@ -158,96 +158,96 @@ func (m Model) promptsSelectedText() string {
 // handlePromptsMouse handles left-click releases on the Prompts tab: the
 // Save/Reload pills, the sorted file list, and clicks inside the editor
 // (which place the cursor on the wrapped visual row's logical position).
-func (m Model) handlePromptsMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
-	if msg.Button != tea.MouseLeft {
-		return m, nil
+func (model Model) handlePromptsMouse(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if message.Button != tea.MouseLeft {
+		return model, nil
 	}
-	for _, p := range m.promptsPills() {
-		if msg.Y == p.hit.y && msg.X >= p.hit.x && msg.X < p.hit.x+p.hit.w {
-			switch p.action {
+	for _, pill := range model.promptsPills() {
+		if message.Y == pill.hit.y && message.X >= pill.hit.x && message.X < pill.hit.x+pill.hit.width {
+			switch pill.action {
 			case "reload":
-				if m.guardDiscardUnsaved("reload") {
-					return m, m.startPromptsLoad()
+				if model.guardDiscardUnsaved("reload") {
+					return model, model.startPromptsLoad()
 				}
 			case "save":
-				return m, m.startPromptSave()
+				return model, model.startPromptSave()
 			}
-			return m, nil
+			return model, nil
 		}
 	}
-	l := m.promptsLayout()
-	if !l.ok || l.bodyH <= 0 {
-		return m, nil
+	layout := model.promptsLayout()
+	if !layout.ok || layout.bodyHeight <= 0 {
+		return model, nil
 	}
-	if msg.Y < l.bodyY || msg.Y >= l.bodyY+l.bodyH {
-		return m, nil
+	if message.Y < layout.bodyY || message.Y >= layout.bodyY+layout.bodyHeight {
+		return model, nil
 	}
-	if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
-		row := msg.Y - l.bodyY
-		idx := m.promptsListScroll + row
-		if idx >= 0 && idx < len(m.promptsFiles) && idx != m.promptsFocus {
-			if m.guardDiscardUnsaved("switch-file") {
-				return m, m.startPromptFileLoad(idx)
+	if message.X >= layout.leftX && message.X < layout.leftX+layout.leftWidth {
+		row := message.Y - layout.bodyY
+		index := model.promptsListScroll + row
+		if index >= 0 && index < len(model.promptsFiles) && index != model.promptsFocus {
+			if model.guardDiscardUnsaved("switch-file") {
+				return model, model.startPromptFileLoad(index)
 			}
 		}
-		return m, nil
+		return model, nil
 	}
-	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
-		if m.promptsCurrent == "" || len(m.promptsLines) == 0 {
-			return m, nil
+	if message.X >= layout.rightX && message.X < layout.rightX+layout.rightWidth {
+		if model.promptsCurrent == "" || len(model.promptsLines) == 0 {
+			return model, nil
 		}
-		gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
-		if msg.X < l.rightX+gw {
-			return m, nil
+		gutterWidth := promptsGutterWidth(len(model.promptsLines), layout.rightWidth)
+		if message.X < layout.rightX+gutterWidth {
+			return model, nil
 		}
-		row, col, ok := m.promptsEditorPosAt(msg.X, msg.Y)
+		row, col, ok := model.promptsEditorPosAt(message.X, message.Y)
 		if !ok {
-			return m, nil
+			return model, nil
 		}
 		// A single click (no drag) just places the cursor; the press in
 		// handlePromptsMouseClick already anchored it here, so the
 		// release keeps the cursor at the clicked position and touches
 		// nothing else. Re-applying the mapped position also covers
 		// releases delivered without a preceding press.
-		m.promptsCursorRow = row
-		m.promptsCursorCol = col
-		m.promptsHScroll = 0
-		m.ensurePromptsCursorVisible()
+		model.promptsCursorRow = row
+		model.promptsCursorCol = col
+		model.promptsHScroll = 0
+		model.ensurePromptsCursorVisible()
 	}
-	return m, nil
+	return model, nil
 }
 
 // handlePromptsWheel scrolls the hovered pane with the mouse wheel: the file
 // list, or the editor's wrapped visual rows vertically. Horizontal wheel
 // motion maps to the same vertical visual scroll because long lines now
 // soft-wrap instead of scrolling sideways.
-func (m Model) handlePromptsWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if msg.Y < tabHeight {
-		return m, nil
+func (model Model) handlePromptsWheel(message tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	if message.Y < tabHeight {
+		return model, nil
 	}
-	l := m.promptsLayout()
-	if !l.ok {
-		return m, nil
+	layout := model.promptsLayout()
+	if !layout.ok {
+		return model, nil
 	}
-	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
-		rows := m.promptVisualRows(m.promptsEditorTextWidthFor(l))
-		maxScroll := max(0, len(rows)-max(1, l.bodyH))
-		m.promptsHScroll = 0
-		switch msg.Button {
+	if message.X >= layout.rightX && message.X < layout.rightX+layout.rightWidth {
+		rows := model.promptVisualRows(model.promptsEditorTextWidthFor(layout))
+		maxScroll := max(0, len(rows)-max(1, layout.bodyHeight))
+		model.promptsHScroll = 0
+		switch message.Button {
 		case tea.MouseWheelUp, tea.MouseWheelLeft:
-			m.promptsScroll = clampInt(m.promptsScroll-3, 0, maxScroll)
+			model.promptsScroll = clampInt(model.promptsScroll-3, 0, maxScroll)
 		case tea.MouseWheelDown, tea.MouseWheelRight:
-			m.promptsScroll = clampInt(m.promptsScroll+3, 0, maxScroll)
+			model.promptsScroll = clampInt(model.promptsScroll+3, 0, maxScroll)
 		}
-		return m, nil
+		return model, nil
 	}
-	if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
-		switch msg.Button {
+	if message.X >= layout.leftX && message.X < layout.leftX+layout.leftWidth {
+		switch message.Button {
 		case tea.MouseWheelUp:
-			m.promptsListScroll = clampInt(m.promptsListScroll-3, 0, max(0, len(m.promptsFiles)-max(1, l.bodyH)))
+			model.promptsListScroll = clampInt(model.promptsListScroll-3, 0, max(0, len(model.promptsFiles)-max(1, layout.bodyHeight)))
 		case tea.MouseWheelDown:
-			m.promptsListScroll = clampInt(m.promptsListScroll+3, 0, max(0, len(m.promptsFiles)-max(1, l.bodyH)))
+			model.promptsListScroll = clampInt(model.promptsListScroll+3, 0, max(0, len(model.promptsFiles)-max(1, layout.bodyHeight)))
 		}
 	}
-	return m, nil
+	return model, nil
 }

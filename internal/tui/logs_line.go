@@ -8,34 +8,34 @@ import (
 
 // logEntryStyle computes the timestamp, level badge, and message style for a
 // log entry.
-func logEntryStyle(l LogEvent) (ts, badgeStr string, msgStyle lipgloss.Style) {
-	ts = dimHint.Render(l.At.Format("15:04:05")) + " "
+func logEntryStyle(entry LogEvent) (timestamp, badgeStr string, msgStyle lipgloss.Style) {
+	timestamp = dimHint.Render(entry.At.Format("15:04:05")) + " "
 
-	level := strings.ToLower(l.Level)
-	msg := l.Message
+	level := strings.ToLower(entry.Level)
+	message := entry.Message
 	badge := ""
 	badgeStyle := levelInfo
 	msgStyle = lipgloss.NewStyle().Foreground(cText)
 
 	switch {
 	case level == "in":
-		return ts, lipgloss.NewStyle().Foreground(cEmerald).Render("→ IN"), inMsgStyle
+		return timestamp, lipgloss.NewStyle().Foreground(cEmerald).Render("→ IN"), inMsgStyle
 	case level == "in_blocked":
-		return ts, lipgloss.NewStyle().Foreground(cRose).Render("→ IN"), inBlockedMsgStyle
+		return timestamp, lipgloss.NewStyle().Foreground(cRose).Render("→ IN"), inBlockedMsgStyle
 	case level == "out":
-		return ts, lipgloss.NewStyle().Foreground(cViolet).Render("← OUT"), inMsgStyle
-	case l.Link != "" || strings.Contains(msg, "http://") || strings.Contains(msg, "https://"):
+		return timestamp, lipgloss.NewStyle().Foreground(cViolet).Render("← OUT"), inMsgStyle
+	case entry.Link != "" || strings.Contains(message, "http://") || strings.Contains(message, "https://"):
 		// QR / link lines: cyan underlined link.
 		badge, badgeStyle = "LINK", levelConsole
-		if l.Link == "" {
+		if entry.Link == "" {
 			msgStyle = msgConsole
 		}
-	case strings.HasPrefix(level, "console") || strings.HasPrefix(strings.ToLower(msg), "[console]"):
+	case strings.HasPrefix(level, "console") || strings.HasPrefix(strings.ToLower(message), "[console]"):
 		badge, badgeStyle = "CNLS", levelConsole
 		msgStyle = msgConsole
-	case strings.HasPrefix(level, "ai") || strings.HasPrefix(strings.ToLower(msg), "[ai]"):
+	case strings.HasPrefix(level, "ai") || strings.HasPrefix(strings.ToLower(message), "[ai]"):
 		badge, badgeStyle = "AI  ", levelAI
-	case strings.HasPrefix(level, "wa") || strings.HasPrefix(strings.ToLower(msg), "[wa]"):
+	case strings.HasPrefix(level, "wa") || strings.HasPrefix(strings.ToLower(message), "[wa]"):
 		badge, badgeStyle = "WA  ", levelWA
 	case level == "warn" || level == "warning":
 		badge, badgeStyle = "WARN", levelWarn
@@ -49,11 +49,11 @@ func logEntryStyle(l LogEvent) (ts, badgeStr string, msgStyle lipgloss.Style) {
 	}
 
 	badgeStr = badgeStyle.Render("[" + badge + "]")
-	return ts, badgeStr, msgStyle
+	return timestamp, badgeStr, msgStyle
 }
-func repeatSuffix(l LogEvent) string {
-	if s := repeatSuffixPlain(l); s != "" {
-		return repeatStyle.Render(s)
+func repeatSuffix(entry LogEvent) string {
+	if suffix := repeatSuffixPlain(entry); suffix != "" {
+		return repeatStyle.Render(suffix)
 	}
 	return ""
 }
@@ -62,66 +62,66 @@ func repeatSuffix(l LogEvent) string {
 // within width it is truncated to leave room for an [expand] badge; badgeCol
 // is the badge's zero-based column in the line (-1 when absent) and badgeW is
 // its visible width.
-func collapsedLogLine(l LogEvent, width int) (line string, badgeCol, badgeW int) {
-	ts, badgeStr, msgStyle := logEntryStyle(l)
-	visMsg := sanitizeText(l.Message)
-	isIn := strings.EqualFold(l.Level, "in")
-	isBlocked := strings.EqualFold(l.Level, "in_blocked")
-	isOut := strings.EqualFold(l.Level, "out")
+func collapsedLogLine(entry LogEvent, width int) (line string, badgeColumn, badgeWidth int) {
+	timestamp, badgeStr, msgStyle := logEntryStyle(entry)
+	visMsg := sanitizeText(entry.Message)
+	isIn := strings.EqualFold(entry.Level, "in")
+	isBlocked := strings.EqualFold(entry.Level, "in_blocked")
+	isOut := strings.EqualFold(entry.Level, "out")
 
-	var msg string
+	var message string
 	switch {
-	case isIn && l.Link == "":
-		msg = renderInLogMessage(visMsg, inAcceptedPrefix, inSenderStyle, msgStyle)
-	case isBlocked && l.Link == "":
-		msg = renderInLogMessage(visMsg, inBlockedPrefix, inBlockedSenderStyle, msgStyle)
-	case isOut && l.Link == "":
-		msg = renderInLogMessage(visMsg, "", inSenderStyle, msgStyle)
-	case l.Link != "":
+	case isIn && entry.Link == "":
+		message = renderInLogMessage(visMsg, inAcceptedPrefix, inSenderStyle, msgStyle)
+	case isBlocked && entry.Link == "":
+		message = renderInLogMessage(visMsg, inBlockedPrefix, inBlockedSenderStyle, msgStyle)
+	case isOut && entry.Link == "":
+		message = renderInLogMessage(visMsg, "", inSenderStyle, msgStyle)
+	case entry.Link != "":
 		before, after, ok := strings.Cut(visMsg, clickHereLabel)
 		if ok {
-			msg = msgStyle.Render(before) +
-				hyperlink(l.Link, clickHereStyle.Render(clickHereLabel)) +
+			message = msgStyle.Render(before) +
+				hyperlink(entry.Link, clickHereStyle.Render(clickHereLabel)) +
 				msgStyle.Render(after)
 		} else {
-			sep := ""
+			separator := ""
 			if visMsg != "" {
-				sep = " "
+				separator = " "
 			}
-			msg = msgStyle.Render(visMsg) + msgStyle.Render(sep) +
-				hyperlink(l.Link, clickHereStyle.Render(clickHereLabel))
+			message = msgStyle.Render(visMsg) + msgStyle.Render(separator) +
+				hyperlink(entry.Link, clickHereStyle.Render(clickHereLabel))
 		}
 	default:
-		msg = msgStyle.Render(visMsg)
+		message = msgStyle.Render(visMsg)
 	}
-	sep := " "
-	suffix := repeatSuffix(l)
-	full := ts + badgeStr + sep + msg + suffix
+	separator := " "
+	suffix := repeatSuffix(entry)
+	full := timestamp + badgeStr + separator + message + suffix
 	if lipgloss.Width(full) <= width {
 		return full, -1, 0
 	}
 	const label = "[expand]"
 	badge := renderPill(cPillBg, cMuted, false, label)
-	bw := lipgloss.Width(badge)
-	sw := lipgloss.Width(suffix)
+	badgeTextWidth := lipgloss.Width(badge)
+	suffixWidth := lipgloss.Width(suffix)
 	ellipsis := dimHint.Render("…")
-	ew := lipgloss.Width(ellipsis)
-	if width <= bw+1+ew+sw {
+	ellipsisWidth := lipgloss.Width(ellipsis)
+	if width <= badgeTextWidth+1+ellipsisWidth+suffixWidth {
 		return truncateStyled(full, width), -1, 0
 	}
 	// Reserve room for the repeat suffix and the subtle ellipsis so
 	// truncating the message for the [expand] badge cannot cut the counter
 	// off; the badge hit box starts right after trunc+suffix+ellipsis+space.
-	trunc := truncateStyled(full, width-1-ew-bw-sw)
-	tw := lipgloss.Width(trunc)
-	return trunc + suffix + ellipsis + " " + badge, tw + sw + ew + 1, bw
+	trunc := truncateStyled(full, width-1-ellipsisWidth-badgeTextWidth-suffixWidth)
+	truncWidth := lipgloss.Width(trunc)
+	return trunc + suffix + ellipsis + " " + badge, truncWidth + suffixWidth + ellipsisWidth + 1, badgeTextWidth
 }
 
 // expandedLogLayout renders an expanded log entry wrapped across multiple
 // lines with a right-aligned [collapse] badge on the first line, returning its
 // hit box.
-func (m Model) expandedLogLayout(l LogEvent, width int) (lines []string, badgeCol, badgeW int) {
-	lines = strings.Split(m.formatLogLine(l, width), "\n")
+func (model Model) expandedLogLayout(entry LogEvent, width int) (lines []string, badgeColumn, badgeWidth int) {
+	lines = strings.Split(model.formatLogLine(entry, width), "\n")
 	collapseBadge := renderPill(cPillBg, cMuted, false, "[collapse]")
 	cbw := lipgloss.Width(collapseBadge)
 	if width < cbw {

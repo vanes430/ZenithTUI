@@ -41,7 +41,7 @@ func NewSendFileTool() Tool {
 			},
 			"required": []string{"files"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Files []struct {
 					Path    string `json:"path"`
@@ -54,11 +54,11 @@ func NewSendFileTool() Tool {
 			if len(in.Files) < 1 || len(in.Files) > 10 {
 				return "", fmt.Errorf("files must contain between 1 and 10 items")
 			}
-			root := UserWorkspaceFromContext(ctx)
+			root := UserWorkspaceFromContext(requestContext)
 			if strings.TrimSpace(root) == "" {
 				return "", fmt.Errorf("user workspace is unavailable")
 			}
-			sendFn := FileSenderFromContext(ctx)
+			sendFn := FileSenderFromContext(requestContext)
 			if sendFn == nil {
 				return "", fmt.Errorf("file sender unavailable")
 			}
@@ -88,7 +88,7 @@ func NewSendFileTool() Tool {
 			names := make([]string, 0, len(resolved))
 			for _, f := range resolved {
 				name := filepath.Base(f.absPath)
-				if err := sendFn(ctx, f.absPath, name, f.caption); err != nil {
+				if err := sendFn(requestContext, f.absPath, name, f.caption); err != nil {
 					return "", fmt.Errorf("send file %s: %w", name, err)
 				}
 				names = append(names, name)

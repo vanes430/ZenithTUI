@@ -31,7 +31,7 @@ const fetchSummarySystemPrompt = `<role>You are the fetched-page cleaning and su
 
 // summarizeMiniAgent runs a tools-free mini-agent with the given model and
 // system prompt, returning the trimmed completion. kind labels errors.
-func (c *Client) summarizeMiniAgent(ctx context.Context, model, systemPrompt, userPrompt, kind string) (string, error) {
+func (client *Client) summarizeMiniAgent(requestContext context.Context, model, systemPrompt, userPrompt, kind string) (string, error) {
 	params := openai.ChatCompletionNewParams{
 		Model: model,
 		Messages: []openai.ChatCompletionMessageParamUnion{
@@ -39,11 +39,11 @@ func (c *Client) summarizeMiniAgent(ctx context.Context, model, systemPrompt, us
 			openai.UserMessage(userPrompt),
 		},
 	}
-	if c.reasoningEffort != "" {
-		params.ReasoningEffort = shared.ReasoningEffort(c.reasoningEffort)
+	if client.reasoningEffort != "" {
+		params.ReasoningEffort = shared.ReasoningEffort(client.reasoningEffort)
 	}
 
-	completion, err := c.inner.Chat.Completions.New(ctx, params)
+	completion, err := client.inner.Chat.Completions.New(requestContext, params)
 	if err != nil {
 		return "", fmt.Errorf("ai: %s completion: %w", kind, err)
 	}
@@ -71,22 +71,22 @@ func buildSearchDigestPrompt(query, rawResults string) string {
 // distills raw web search results into a concise factual digest relevant to
 // query using the configured search cleaner model and reasoning effort. It
 // returns the trimmed digest.
-func (c *Client) SummarizeSearch(ctx context.Context, query, rawResults string) (string, error) {
-	model := c.searchCleanerModel
+func (client *Client) SummarizeSearch(requestContext context.Context, query, rawResults string) (string, error) {
+	model := client.searchCleanerModel
 	if model == "" {
-		model = c.model
+		model = client.model
 	}
-	return c.summarizeMiniAgent(ctx, model, c.effectiveSearchCleanerSystemPrompt(), buildSearchDigestPrompt(query, rawResults), "summarize search")
+	return client.summarizeMiniAgent(requestContext, model, client.effectiveSearchCleanerSystemPrompt(), buildSearchDigestPrompt(query, rawResults), "summarize search")
 }
 
 // SummarizeFetch runs a tools-free mini-agent that cleans and distills raw
 // fetched web content into a concise factual digest relevant to query using
 // the configured fetch cleaner model and reasoning effort. It returns the
 // trimmed digest.
-func (c *Client) SummarizeFetch(ctx context.Context, query, rawResults string) (string, error) {
-	model := c.fetchCleanerModel
+func (client *Client) SummarizeFetch(requestContext context.Context, query, rawResults string) (string, error) {
+	model := client.fetchCleanerModel
 	if model == "" {
-		model = c.model
+		model = client.model
 	}
-	return c.summarizeMiniAgent(ctx, model, c.effectiveFetchCleanerSystemPrompt(), buildSearchDigestPrompt(query, rawResults), "summarize fetch")
+	return client.summarizeMiniAgent(requestContext, model, client.effectiveFetchCleanerSystemPrompt(), buildSearchDigestPrompt(query, rawResults), "summarize fetch")
 }

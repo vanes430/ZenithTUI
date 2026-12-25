@@ -13,8 +13,8 @@ import (
 // maxZipFiles caps the total number of files archived by zip_files.
 const maxZipFiles = 500
 
-func runZipArchive(ctx context.Context, output string, paths []string, overwrite bool) (string, error) {
-	root := UserWorkspaceFromContext(ctx)
+func runZipArchive(requestContext context.Context, output string, paths []string, overwrite bool) (string, error) {
+	root := UserWorkspaceFromContext(requestContext)
 	if strings.TrimSpace(root) == "" {
 		return "", fmt.Errorf("user workspace is unavailable")
 	}
@@ -83,7 +83,7 @@ func runZipArchive(ctx context.Context, output string, paths []string, overwrite
 
 	zw := zip.NewWriter(tmp)
 	for _, c := range candidates {
-		if err := ctx.Err(); err != nil {
+		if err := requestContext.Err(); err != nil {
 			zw.Close()
 			tmp.Close()
 			return "", err

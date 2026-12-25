@@ -14,27 +14,27 @@ import (
 
 // persistWhitelistLocked writes the current whitelist state atomically. The
 // caller must hold groupWhitelistMu.
-func (c *Client) persistWhitelistLocked() error {
-	numbers := make([]string, 0, len(c.whitelist))
-	for n := range c.whitelist {
+func (client *Client) persistWhitelistLocked() error {
+	numbers := make([]string, 0, len(client.whitelist))
+	for n := range client.whitelist {
 		numbers = append(numbers, n)
 	}
 	sort.Strings(numbers)
-	groups := make([]string, 0, len(c.groupWhitelist))
-	for g := range c.groupWhitelist {
+	groups := make([]string, 0, len(client.groupWhitelist))
+	for g := range client.groupWhitelist {
 		groups = append(groups, g)
 	}
 	sort.Strings(groups)
-	if c.whitelistPath == "" {
+	if client.whitelistPath == "" {
 		return fmt.Errorf("whitelist path is empty")
 	}
-	enabled := c.whitelistEnabled
+	enabled := client.whitelistEnabled
 	data, err := json.Marshal(whitelistFile{Enabled: &enabled, Numbers: numbers, Groups: groups})
 	if err != nil {
 		return fmt.Errorf("wa: marshal whitelist: %w", err)
 	}
 	data = append(data, '\n')
-	dir := filepath.Dir(c.whitelistPath)
+	dir := filepath.Dir(client.whitelistPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("wa: create whitelist dir: %w", err)
 	}
@@ -59,7 +59,7 @@ func (c *Client) persistWhitelistLocked() error {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("wa: close temp whitelist: %w", err)
 	}
-	if err := os.Rename(tmpName, c.whitelistPath); err != nil {
+	if err := os.Rename(tmpName, client.whitelistPath); err != nil {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("wa: rename temp whitelist: %w", err)
 	}
@@ -67,32 +67,32 @@ func (c *Client) persistWhitelistLocked() error {
 }
 
 // isWhitelistEnabled reports whether the global whitelist check is active.
-func (c *Client) isWhitelistEnabled() bool {
-	c.groupWhitelistMu.Lock()
-	defer c.groupWhitelistMu.Unlock()
-	return c.whitelistEnabled
+func (client *Client) isWhitelistEnabled() bool {
+	client.groupWhitelistMu.Lock()
+	defer client.groupWhitelistMu.Unlock()
+	return client.whitelistEnabled
 }
 
 // isAllowed enforces the exact access priority for normal chat:
 //  1. Global whitelist disabled (/whitelist off) → allow everyone
 //  2. Number whitelist (priority 1) → allow in DM and all groups (even locked)
 //  3. Group whitelist (priority 2) → allow any member in unlocked groups (DM still blocked)
-func (c *Client) isAllowed(ctx context.Context, info types.MessageInfo) bool {
-	if !c.isWhitelistEnabled() {
+func (client *Client) isAllowed(requestContext context.Context, info types.MessageInfo) bool {
+	if !client.isWhitelistEnabled() {
 		return true
 	}
-	if c.isWhitelisted(ctx, info) {
+	if client.isWhitelisted(requestContext, info) {
 		return true
 	}
-	return info.IsGroup && c.isGroupWhitelisted(info.Chat.String())
+	return info.IsGroup && client.isGroupWhitelisted(info.Chat.String())
 }
 
 // digitsOnly returns s with every non-digit rune removed.
 func digitsOnly(s string) string {
 	var b strings.Builder
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
+	for _, runeValue := range s {
+		if runeValue >= '0' && runeValue <= '9' {
+			b.WriteRune(runeValue)
 		}
 	}
 	return b.String()
@@ -102,7 +102,7 @@ func digitsOnly(s string) string {
 // listed in whitelist.json's "numbers" array. Safe for concurrent map access
 // and returns false when the list is empty (so admin commands are never open
 // to strangers).
-func (c *Client) isWhitelisted(ctx context.Context, info types.MessageInfo) bool {
+func (client *Client) isWhitelisted(requestContext context.Context, info types.MessageInfo) bool {
 	candidates := make([]string, 0, 5)
 	addCandidate := func(j types.JID) {
 		if d := digitsOnly(j.User); d != "" {
@@ -116,20 +116,20 @@ func (c *Client) isWhitelisted(ctx context.Context, info types.MessageInfo) bool
 		addCandidate(info.RecipientAlt)
 	}
 	if info.Sender.Server == types.HiddenUserServer {
-		if c.cli != nil && c.cli.Store != nil && c.cli.Store.LIDs != nil {
-			if pn, err := c.cli.Store.LIDs.GetPNForLID(ctx, info.Sender); err == nil {
+		if client.cli != nil && client.cli.Store != nil && client.cli.Store.LIDs != nil {
+			if pn, err := client.cli.Store.LIDs.GetPNForLID(requestContext, info.Sender); err == nil {
 				addCandidate(pn)
 			}
 		}
 	}
 
-	c.groupWhitelistMu.Lock()
-	defer c.groupWhitelistMu.Unlock()
-	if len(c.whitelist) == 0 {
+	client.groupWhitelistMu.Lock()
+	defer client.groupWhitelistMu.Unlock()
+	if len(client.whitelist) == 0 {
 		return false
 	}
 	for _, d := range candidates {
-		if _, ok := c.whitelist[d]; ok {
+		if _, ok := client.whitelist[d]; ok {
 			return true
 		}
 	}

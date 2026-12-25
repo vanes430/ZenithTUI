@@ -10,23 +10,23 @@ import (
 
 // formatLogLine renders one log entry with a muted timestamp, colored level
 // badge, and a message whose links/highlights get extra styling.
-func (m Model) formatLogLine(l LogEvent, width int) string {
-	ts, badgeStr, msgStyle := logEntryStyle(l)
-	isIn := strings.EqualFold(l.Level, "in")
-	isBlocked := strings.EqualFold(l.Level, "in_blocked")
-	isOut := strings.EqualFold(l.Level, "out")
-	sep := " "
+func (model Model) formatLogLine(entry LogEvent, width int) string {
+	timestamp, badgeStr, msgStyle := logEntryStyle(entry)
+	isIn := strings.EqualFold(entry.Level, "in")
+	isBlocked := strings.EqualFold(entry.Level, "in_blocked")
+	isOut := strings.EqualFold(entry.Level, "out")
+	separator := " "
 
 	// Wrap the visible message to fit: width - timestamp - badge - spaces.
-	prefixW := lipgloss.Width(ts) + lipgloss.Width(badgeStr) + len(sep)
-	room := width - prefixW - 1
+	prefixWidth := lipgloss.Width(timestamp) + lipgloss.Width(badgeStr) + len(separator)
+	room := width - prefixWidth - 1
 	if room < 4 {
 		room = 4
 	}
 	const clickLabel = clickHereLabel
-	visMsg := sanitizeText(l.Message)
-	suffixPlain := repeatSuffixPlain(l)
-	if (isIn || isBlocked || isOut) && l.Link == "" {
+	visMsg := sanitizeText(entry.Message)
+	suffixPlain := repeatSuffixPlain(entry)
+	if (isIn || isBlocked || isOut) && entry.Link == "" {
 		iconPrefix := ""
 		senderStyle := inSenderStyle
 		if isIn {
@@ -52,7 +52,7 @@ func (m Model) formatLogLine(l LogEvent, width int) string {
 		}
 		wrapped := strings.Split(ansi.Wrap(body, bodyRoom, ""), "\n")
 		wrapped = appendRepeatSuffix(wrapped, suffixPlain, bodyRoom)
-		indent := strings.Repeat(" ", prefixW)
+		indent := strings.Repeat(" ", prefixWidth)
 		lines := make([]string, 0, len(wrapped))
 		for i, part := range wrapped {
 			rendered := msgStyle.Render(part)
@@ -60,7 +60,7 @@ func (m Model) formatLogLine(l LogEvent, width int) string {
 				rendered = msgStyle.Render(strings.TrimSuffix(part, suffixPlain)) + repeatStyle.Render(suffixPlain)
 			}
 			if i == 0 {
-				lines = append(lines, ts+badgeStr+sep+iconPrefix+senderRendered+rendered)
+				lines = append(lines, timestamp+badgeStr+separator+iconPrefix+senderRendered+rendered)
 			} else {
 				lines = append(lines, indent+rendered)
 			}
@@ -68,17 +68,17 @@ func (m Model) formatLogLine(l LogEvent, width int) string {
 		return strings.Join(lines, "\n")
 	}
 	var wrapped []string
-	if l.Link != "" {
+	if entry.Link != "" {
 		prefix, _, _ := strings.Cut(visMsg, clickLabel)
 		prefix = strings.TrimRight(prefix, " ")
 		wrapped = strings.Split(ansi.Wrap(prefix, room, ""), "\n")
 		last := wrapped[len(wrapped)-1]
-		sep := ""
+		separator := ""
 		if last != "" {
-			sep = " "
+			separator = " "
 		}
-		if lipgloss.Width(last)+lipgloss.Width(sep)+lipgloss.Width(clickLabel) <= room {
-			wrapped[len(wrapped)-1] = last + sep + clickLabel
+		if lipgloss.Width(last)+lipgloss.Width(separator)+lipgloss.Width(clickLabel) <= room {
+			wrapped[len(wrapped)-1] = last + separator + clickLabel
 		} else {
 			wrapped = append(wrapped, clickLabel)
 		}
@@ -86,7 +86,7 @@ func (m Model) formatLogLine(l LogEvent, width int) string {
 		wrapped = strings.Split(ansi.Wrap(visMsg, room, ""), "\n")
 	}
 	wrapped = appendRepeatSuffix(wrapped, suffixPlain, room)
-	indent := strings.Repeat(" ", prefixW)
+	indent := strings.Repeat(" ", prefixWidth)
 	lines := make([]string, 0, len(wrapped))
 	for i, part := range wrapped {
 		core := part
@@ -96,11 +96,11 @@ func (m Model) formatLogLine(l LogEvent, width int) string {
 			suf = repeatStyle.Render(suffixPlain)
 		}
 		var rendered string
-		if l.Link != "" {
+		if entry.Link != "" {
 			before, after, ok := strings.Cut(core, clickLabel)
 			if ok {
 				rendered = msgStyle.Render(before) +
-					hyperlink(l.Link, clickHereStyle.Render(clickLabel)) +
+					hyperlink(entry.Link, clickHereStyle.Render(clickLabel)) +
 					msgStyle.Render(after) + suf
 			} else {
 				rendered = msgStyle.Render(core) + suf
@@ -109,7 +109,7 @@ func (m Model) formatLogLine(l LogEvent, width int) string {
 			rendered = msgStyle.Render(core) + suf
 		}
 		if i == 0 {
-			lines = append(lines, ts+badgeStr+" "+rendered)
+			lines = append(lines, timestamp+badgeStr+" "+rendered)
 		} else {
 			lines = append(lines, indent+rendered)
 		}
@@ -132,40 +132,40 @@ func renderInLogMessage(visMsg, prefix string, senderStyle, msgStyle lipgloss.St
 // sanitizeText strips terminal-unsafe content from untrusted text so it can
 // be rendered without breaking the TUI layout: ANSI escapes, control chars,
 // bidi/format/zero-width runes, combining marks, and wide/symbol runes.
-func sanitizeText(s string) string {
-	s = ansi.Strip(s)
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		switch r {
+func sanitizeText(text string) string {
+	text = ansi.Strip(text)
+	var builder strings.Builder
+	builder.Grow(len(text))
+	for _, char := range text {
+		switch char {
 		case '\r', '\n', '\t':
-			b.WriteByte(' ')
+			builder.WriteByte(' ')
 			continue
 		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) ||
-			unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) ||
-			unicode.Is(unicode.Me, r) || unicode.Is(unicode.Co, r) ||
-			unicode.Is(unicode.Cs, r) {
+		if unicode.IsControl(char) || unicode.Is(unicode.Cf, char) ||
+			unicode.Is(unicode.Mn, char) || unicode.Is(unicode.Mc, char) ||
+			unicode.Is(unicode.Me, char) || unicode.Is(unicode.Co, char) ||
+			unicode.Is(unicode.Cs, char) {
 			continue
 		}
-		if r == '\u2713' {
-			b.WriteRune(r)
+		if char == '\u2713' {
+			builder.WriteRune(char)
 			continue
 		}
-		if r > 0xFFFF || unicode.Is(unicode.So, r) {
+		if char > 0xFFFF || unicode.Is(unicode.So, char) {
 			continue
 		}
-		b.WriteRune(r)
+		builder.WriteRune(char)
 	}
-	return strings.Join(strings.Fields(b.String()), " ")
+	return strings.Join(strings.Fields(builder.String()), " ")
 }
 
 // sanitizeUser sanitizes a user/sender name and falls back to "user" when
 // nothing visible remains.
-func sanitizeUser(s string) string {
-	s = sanitizeText(s)
-	if s == "" {
+func sanitizeUser(text string) string {
+	text = sanitizeText(text)
+	if text == "" {
 		return "user"
 	}
-	return s
+	return text
 }

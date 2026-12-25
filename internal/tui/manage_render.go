@@ -13,31 +13,31 @@ import (
 // leftX/leftW and rightX/rightW are the inner content columns (inside the
 // card borders) used for rows, buttons, and hit-testing.
 type manageGeometry struct {
-	ok                     bool
-	x, y, w, h             int // area spanning both cards
-	leftCardX, leftCardW   int // Users card outer border rect
-	rightCardX, rightCardW int // Groups card outer border rect
-	leftX, leftW           int // Users inner content column
-	rightX, rightW         int // Groups inner content column
-	headerY                int
-	listY, listH, btnY     int
+	ok                         bool
+	x, y, width, height        int // area spanning both cards
+	leftCardX, leftCardWidth   int // Users card outer border rect
+	rightCardX, rightCardWidth int // Groups card outer border rect
+	leftX, leftWidth           int // Users inner content column
+	rightX, rightWidth         int // Groups inner content column
+	headerY                    int
+	listY, listHeight, btnY    int
 }
 
 // managePanelBounds returns the outer rectangle of the Manage panel.
-func (m Model) managePanelBounds() (x, y, w, h int) {
-	w = m.width
-	if w <= 0 {
-		w = 120
+func (model Model) managePanelBounds() (x, y, width, height int) {
+	width = model.width
+	if width <= 0 {
+		width = 120
 	}
-	h = m.height
-	if h <= 0 {
-		h = 40
+	height = model.height
+	if height <= 0 {
+		height = 40
 	}
-	h -= tabHeight + m.footerHeight()
-	if h < 0 {
-		h = 0
+	height -= tabHeight + model.footerHeight()
+	if height < 0 {
+		height = 0
 	}
-	return 0, tabHeight, w, h
+	return 0, tabHeight, width, height
 }
 
 // manageLayout computes the two-card layout: the Users card on the left and
@@ -46,53 +46,53 @@ func (m Model) managePanelBounds() (x, y, w, h int) {
 // sum to the full panel width, so nothing wraps or overflows. Inside each
 // card the inner content reserves a header row, the list rows, and a bottom
 // button row.
-func (m Model) manageLayout() manageGeometry {
-	var g manageGeometry
-	g.x, g.y, g.w, g.h = m.managePanelBounds()
-	if g.w < 7 || g.h < 4 {
-		return g
+func (model Model) manageLayout() manageGeometry {
+	var geometry manageGeometry
+	geometry.x, geometry.y, geometry.width, geometry.height = model.managePanelBounds()
+	if geometry.width < 7 || geometry.height < 4 {
+		return geometry
 	}
 	// Two complete card borders plus the 1-column gap:
 	// leftCardW + 1 + rightCardW == w. Groups (right) gets ~25% of avail
 	// (half its previous half-width, floored at 22 cols when avail >= 48,
 	// otherwise avail/4 clamped to >= 3); Users (left) gets the rest (~75%).
-	avail := g.w - 1
-	if avail < 6 {
-		return g
+	available := geometry.width - 1
+	if available < 6 {
+		return geometry
 	}
-	g.rightCardW = avail / 4
-	if avail >= 48 && g.rightCardW < 22 {
-		g.rightCardW = 22
+	geometry.rightCardWidth = available / 4
+	if available >= 48 && geometry.rightCardWidth < 22 {
+		geometry.rightCardWidth = 22
 	}
-	if g.rightCardW < 3 {
-		g.rightCardW = 3
+	if geometry.rightCardWidth < 3 {
+		geometry.rightCardWidth = 3
 	}
-	g.leftCardW = avail - g.rightCardW
-	if g.leftCardW < 3 || g.rightCardW < 3 {
-		return g
+	geometry.leftCardWidth = available - geometry.rightCardWidth
+	if geometry.leftCardWidth < 3 || geometry.rightCardWidth < 3 {
+		return geometry
 	}
-	g.leftCardX = g.x
-	g.rightCardX = g.x + g.leftCardW + 1
-	ih := g.h - 2
-	if ih < 2 {
-		return g
+	geometry.leftCardX = geometry.x
+	geometry.rightCardX = geometry.x + geometry.leftCardWidth + 1
+	innerHeight := geometry.height - 2
+	if innerHeight < 2 {
+		return geometry
 	}
-	g.leftX = g.leftCardX + 1
-	g.leftW = g.leftCardW - 2
-	g.rightX = g.rightCardX + 1
-	g.rightW = g.rightCardW - 2
-	if g.leftW < 1 || g.rightW < 1 {
-		return g
+	geometry.leftX = geometry.leftCardX + 1
+	geometry.leftWidth = geometry.leftCardWidth - 2
+	geometry.rightX = geometry.rightCardX + 1
+	geometry.rightWidth = geometry.rightCardWidth - 2
+	if geometry.leftWidth < 1 || geometry.rightWidth < 1 {
+		return geometry
 	}
-	g.headerY = g.y + 1
-	g.listY = g.y + 2
-	g.btnY = g.y + g.h - 2
-	g.listH = ih - 2
-	if g.listH < 0 {
-		g.listH = 0
+	geometry.headerY = geometry.y + 1
+	geometry.listY = geometry.y + 2
+	geometry.btnY = geometry.y + geometry.height - 2
+	geometry.listHeight = innerHeight - 2
+	if geometry.listHeight < 0 {
+		geometry.listHeight = 0
 	}
-	g.ok = true
-	return g
+	geometry.ok = true
+	return geometry
 }
 
 // manageCardBorder returns the border color for one Manage card: the
@@ -107,21 +107,21 @@ func manageCardBorder(focused bool) color.Color {
 
 // drawManageCard draws one complete rounded-border card at (x,y,w,h) in
 // borderColor, without any title (headers are drawn inside the card).
-func drawManageCard(g *grid, x, y, w, h int, borderColor color.Color) {
-	if w < 2 || h < 2 {
+func drawManageCard(canvas *grid, x, y, width, height int, borderColor color.Color) {
+	if width < 2 || height < 2 {
 		return
 	}
-	g.put(x, y, borderLine("╭", "─", "╮", w, borderColor))
-	if y+h-1 < g.h {
-		g.put(x, y+h-1, borderLine("╰", "─", "╯", w, borderColor))
+	canvas.put(x, y, borderLine("╭", "─", "╮", width, borderColor))
+	if y+height-1 < canvas.height {
+		canvas.put(x, y+height-1, borderLine("╰", "─", "╯", width, borderColor))
 	}
 	side := lipgloss.NewStyle().Foreground(borderColor).Render("│")
-	for dy := 1; dy < h-1; dy++ {
-		if y+dy >= g.h {
+	for offsetY := 1; offsetY < height-1; offsetY++ {
+		if y+offsetY >= canvas.height {
 			break
 		}
-		g.put(x, y+dy, side)
-		g.put(x+w-1, y+dy, side)
+		canvas.put(x, y+offsetY, side)
+		canvas.put(x+width-1, y+offsetY, side)
 	}
 }
 
@@ -129,136 +129,136 @@ func drawManageCard(g *grid, x, y, w, h int, borderColor color.Color) {
 // cards side by side with a 1-column gap: Users (left) and Groups (right).
 // The focused card carries the violet accent border; the unfocused card
 // stays muted.
-func (m Model) renderManage(g *grid, x, y, w, h int) {
-	if w < 2 || h < 2 {
+func (model Model) renderManage(canvas *grid, x, y, width, height int) {
+	if width < 2 || height < 2 {
 		return
 	}
 
-	l := m.manageLayout()
-	if l.ok {
-		drawManageCard(g, l.leftCardX, y, l.leftCardW, l.h, manageCardBorder(m.manageCol == 0))
-		drawManageCard(g, l.rightCardX, y, l.rightCardW, l.h, manageCardBorder(m.manageCol == 1))
+	layout := model.manageLayout()
+	if layout.ok {
+		drawManageCard(canvas, layout.leftCardX, y, layout.leftCardWidth, layout.height, manageCardBorder(model.manageCol == 0))
+		drawManageCard(canvas, layout.rightCardX, y, layout.rightCardWidth, layout.height, manageCardBorder(model.manageCol == 1))
 	} else {
-		g.panel(x, y, w, h, "")
+		canvas.panel(x, y, width, height, "")
 	}
 
-	if m.manageSearching || m.manageSearch != "" {
-		label := "/ " + sanitizeText(m.manageSearch)
-		if m.manageSearching {
+	if model.manageSearching || model.manageSearch != "" {
+		label := "/ " + sanitizeText(model.manageSearch)
+		if model.manageSearching {
 			label += "█"
 		}
-		searchPill := renderPill(cIndigo, cBg, m.manageSearching, label)
+		searchPill := renderPill(cIndigo, cBg, model.manageSearching, label)
 		// On the Users card's top border, clamped so it never crosses the
 		// 1-column gap into the Groups card.
-		cardLeft, cardRight := x, x+w-1
-		if l.ok {
-			cardLeft, cardRight = l.leftCardX, l.leftCardX+l.leftCardW-1
+		cardLeft, cardRight := x, x+width-1
+		if layout.ok {
+			cardLeft, cardRight = layout.leftCardX, layout.leftCardX+layout.leftCardWidth-1
 		}
-		if maxW := cardRight - (cardLeft + 2) - 1; maxW > 0 {
-			if lipgloss.Width(searchPill) > maxW {
-				searchPill = truncateStyled(searchPill, maxW)
+		if maxWidth := cardRight - (cardLeft + 2) - 1; maxWidth > 0 {
+			if lipgloss.Width(searchPill) > maxWidth {
+				searchPill = truncateStyled(searchPill, maxWidth)
 			}
-			g.put(cardLeft+2, y, searchPill)
+			canvas.put(cardLeft+2, y, searchPill)
 		}
 	}
-	if m.manageStatus != "" {
-		fg := color.Color(cEmerald)
-		if m.manageStatusErr {
-			fg = cRose
+	if model.manageStatus != "" {
+		foreground := color.Color(cEmerald)
+		if model.manageStatusErr {
+			foreground = cRose
 		}
-		pill := renderPill(cPillBg, fg, false, " "+sanitizeText(m.manageStatus)+" ")
+		pill := renderPill(cPillBg, foreground, false, " "+sanitizeText(model.manageStatus)+" ")
 		// On the Groups card's top border (the shared area's top-right when
 		// the layout is too small for two cards), clear of the bottom buttons.
-		cardLeft, cardRight := x, x+w-1
-		if l.ok {
-			cardLeft, cardRight = l.rightCardX, l.rightCardX+l.rightCardW-1
+		cardLeft, cardRight := x, x+width-1
+		if layout.ok {
+			cardLeft, cardRight = layout.rightCardX, layout.rightCardX+layout.rightCardWidth-1
 		}
-		if maxW := cardRight - cardLeft - 2; maxW > 0 {
-			pw := lipgloss.Width(pill)
-			if pw > maxW {
-				pill = truncateStyled(pill, maxW)
-				pw = lipgloss.Width(pill)
+		if maxWidth := cardRight - cardLeft - 2; maxWidth > 0 {
+			pillWidth := lipgloss.Width(pill)
+			if pillWidth > maxWidth {
+				pill = truncateStyled(pill, maxWidth)
+				pillWidth = lipgloss.Width(pill)
 			}
-			if sx := cardRight - pw + 1; sx >= cardLeft+1 {
-				g.put(sx, y, pill)
+			if startX := cardRight - pillWidth + 1; startX >= cardLeft+1 {
+				canvas.put(startX, y, pill)
 			}
 		}
 	}
 
-	if !l.ok {
+	if !layout.ok {
 		return
 	}
-	users := m.filteredManageUsers()
-	groups := m.filteredManageGroups()
-	filtering := m.manageSearchQuery() != ""
-	userTitle := fmt.Sprintf("Users · %d", len(m.manageUsers))
-	groupTitle := fmt.Sprintf("Groups · %d", len(m.manageGroups))
+	users := model.filteredManageUsers()
+	groups := model.filteredManageGroups()
+	filtering := model.manageSearchQuery() != ""
+	userTitle := fmt.Sprintf("Users · %d", len(model.manageUsers))
+	groupTitle := fmt.Sprintf("Groups · %d", len(model.manageGroups))
 	if filtering {
-		userTitle = fmt.Sprintf("Users · %d/%d", len(users), len(m.manageUsers))
-		groupTitle = fmt.Sprintf("Groups · %d/%d", len(groups), len(m.manageGroups))
+		userTitle = fmt.Sprintf("Users · %d/%d", len(users), len(model.manageUsers))
+		groupTitle = fmt.Sprintf("Groups · %d/%d", len(groups), len(model.manageGroups))
 	}
-	g.put(l.leftX, l.headerY, sectionDivider(userTitle, l.leftW))
-	g.put(l.rightX, l.headerY, sectionDivider(groupTitle, l.rightW))
+	canvas.put(layout.leftX, layout.headerY, sectionDivider(userTitle, layout.leftWidth))
+	canvas.put(layout.rightX, layout.headerY, sectionDivider(groupTitle, layout.rightWidth))
 
 	// Left column: Users list.
 	if len(users) == 0 {
-		msg := dimHint.Render("no users yet")
+		message := dimHint.Render("no users yet")
 		if filtering {
-			msg = dimHint.Render("no matching users")
+			message = dimHint.Render("no matching users")
 		}
-		if m.manageLoading {
-			msg = dimHint.Render("loading…")
-		} else if m.manageErr != "" {
-			msg = lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(m.manageErr))
-		} else if !m.manageLoaded {
-			msg = dimHint.Render("open Refresh to load")
+		if model.manageLoading {
+			message = dimHint.Render("loading…")
+		} else if model.manageErr != "" {
+			message = lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(model.manageErr))
+		} else if !model.manageLoaded {
+			message = dimHint.Render("open Refresh to load")
 		}
-		if l.listH > 0 {
-			g.put(l.leftX, l.listY, fitStyled(msg, l.leftW))
+		if layout.listHeight > 0 {
+			canvas.put(layout.leftX, layout.listY, fitStyled(message, layout.leftWidth))
 		}
 	} else {
-		scroll := clampInt(m.manageUserScroll, 0, max(0, len(users)-l.listH))
-		for row := 0; row < l.listH; row++ {
-			idx := scroll + row
-			if idx >= len(users) {
+		scroll := clampInt(model.manageUserScroll, 0, max(0, len(users)-layout.listHeight))
+		for row := 0; row < layout.listHeight; row++ {
+			index := scroll + row
+			if index >= len(users) {
 				break
 			}
-			selected := idx == m.manageUserFocus
-			line := m.renderManageUserRow(users[idx], selected, m.manageCol == 0, l.leftW)
-			g.put(l.leftX, l.listY+row, fitStyled(line, l.leftW))
+			selected := index == model.manageUserFocus
+			line := model.renderManageUserRow(users[index], selected, model.manageCol == 0, layout.leftWidth)
+			canvas.put(layout.leftX, layout.listY+row, fitStyled(line, layout.leftWidth))
 		}
 	}
 
 	// Right column: Groups list.
 	if len(groups) == 0 {
-		msg := dimHint.Render("no groups")
+		message := dimHint.Render("no groups")
 		if filtering {
-			msg = dimHint.Render("no matching groups")
+			message = dimHint.Render("no matching groups")
 		}
-		if m.manageLoading {
-			msg = dimHint.Render("loading…")
-		} else if m.manageErr != "" {
-			msg = lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(m.manageErr))
-		} else if !m.manageLoaded {
-			msg = dimHint.Render("open Refresh to load")
+		if model.manageLoading {
+			message = dimHint.Render("loading…")
+		} else if model.manageErr != "" {
+			message = lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(model.manageErr))
+		} else if !model.manageLoaded {
+			message = dimHint.Render("open Refresh to load")
 		}
-		if l.listH > 0 {
-			g.put(l.rightX, l.listY, fitStyled(msg, l.rightW))
+		if layout.listHeight > 0 {
+			canvas.put(layout.rightX, layout.listY, fitStyled(message, layout.rightWidth))
 		}
 	} else {
-		scroll := clampInt(m.manageGroupScroll, 0, max(0, len(groups)-l.listH))
-		for row := 0; row < l.listH; row++ {
-			idx := scroll + row
-			if idx >= len(groups) {
+		scroll := clampInt(model.manageGroupScroll, 0, max(0, len(groups)-layout.listHeight))
+		for row := 0; row < layout.listHeight; row++ {
+			index := scroll + row
+			if index >= len(groups) {
 				break
 			}
-			selected := idx == m.manageGroupFocus
-			line := m.renderManageGroupRow(groups[idx], selected, m.manageCol == 1, l.rightW)
-			g.put(l.rightX, l.listY+row, fitStyled(line, l.rightW))
+			selected := index == model.manageGroupFocus
+			line := model.renderManageGroupRow(groups[index], selected, model.manageCol == 1, layout.rightWidth)
+			canvas.put(layout.rightX, layout.listY+row, fitStyled(line, layout.rightWidth))
 		}
 	}
 
-	for _, b := range m.manageButtons(l) {
-		g.put(b.hit.x, b.hit.y, b.rendered)
+	for _, button := range model.manageButtons(layout) {
+		canvas.put(button.hit.x, button.hit.y, button.rendered)
 	}
 }

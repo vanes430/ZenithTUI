@@ -12,182 +12,182 @@ import (
 	"zenith-tui/internal/tui"
 )
 
-// Run connects (pairing via QR if needed) and serves events until ctx is
+// Run connects (pairing via QR if needed) and serves events until requestContext is
 // cancelled. It blocks; call it in a goroutine.
-func (c *Client) Run(ctx context.Context) error {
-	c.reconnectMu.Lock()
-	c.runCtx = ctx
-	c.reconnectMu.Unlock()
+func (client *Client) Run(requestContext context.Context) error {
+	client.reconnectMu.Lock()
+	client.runCtx = requestContext
+	client.reconnectMu.Unlock()
 
-	go c.runReminderScheduler(ctx)
-	go c.runSandboxCleanup(ctx)
-	go c.runMetricsSaver(ctx)
+	go client.runReminderScheduler(requestContext)
+	go client.runSandboxCleanup(requestContext)
+	go client.runMetricsSaver(requestContext)
 
-	c.cli.AddEventHandler(c.handleEvent)
+	client.cli.AddEventHandler(client.handleEvent)
 
-	if c.cli.Store.ID == nil {
+	if client.cli.Store.ID == nil {
 		// Not paired yet: emit QR codes as they rotate.
-		qrChan, err := c.cli.GetQRChannel(ctx)
+		qrChan, err := client.cli.GetQRChannel(requestContext)
 		if err != nil {
 			return fmt.Errorf("wa: qr channel: %w", err)
 		}
 		go func() {
 			for item := range qrChan {
 				if item.Event == whatsmeow.QRChannelEventCode {
-					c.sink.Emit(tui.QRCodeEvent{Code: item.Code})
+					client.sink.Emit(tui.QRCodeEvent{Code: item.Code})
 				}
 			}
 		}()
 	}
 
-	if err := c.cli.Connect(); err != nil {
+	if err := client.cli.Connect(); err != nil {
 		return fmt.Errorf("wa: connect: %w", err)
 	}
-	<-ctx.Done()
+	<-requestContext.Done()
 	// Mark the disconnect as expected so whatsmeow does not auto-reconnect
 	// while we are shutting down.
-	c.cli.Disconnect()
+	client.cli.Disconnect()
 	return nil
 }
 
 // botNumber returns the logged-in WhatsApp account's phone number (the JID
 // user part), or "" when no device is paired.
-func (c *Client) botNumber() string {
-	if c.cli != nil && c.cli.Store != nil && c.cli.Store.ID != nil {
-		return c.cli.Store.ID.User
+func (client *Client) botNumber() string {
+	if client.cli != nil && client.cli.Store != nil && client.cli.Store.ID != nil {
+		return client.cli.Store.ID.User
 	}
 	return ""
 }
 
 // SetMediaClient configures the optional media mini-agent used to analyze
 // images and stickers.
-func (c *Client) SetMediaClient(m mediaClient) {
-	c.media = m
+func (client *Client) SetMediaClient(m mediaClient) {
+	client.media = m
 }
 
 // Close disconnects the WhatsApp client and closes the device store. It is
 // safe to call more than once.
-func (c *Client) Close() error {
-	_ = c.saveMetricsIfDirty()
-	if c.userNames != nil {
-		_ = c.userNames.Flush()
+func (client *Client) Close() error {
+	_ = client.saveMetricsIfDirty()
+	if client.userNames != nil {
+		_ = client.userNames.Flush()
 	}
-	c.closeOnce.Do(func() {
-		if c.cli != nil {
-			c.cli.Disconnect()
+	client.closeOnce.Do(func() {
+		if client.cli != nil {
+			client.cli.Disconnect()
 		}
-		if c.container != nil {
-			c.closeErr = c.container.Close()
+		if client.container != nil {
+			client.closeErr = client.container.Close()
 		}
 	})
-	return c.closeErr
+	return client.closeErr
 }
 
 // SetCompaction configures automatic history compaction: once a reply reports
 // compactThreshold or more prompt tokens, older turns are summarized into the
 // user's memory while the most recent compactKeep estimated tokens remain.
-func (c *Client) SetCompaction(thresholdTokens, keepTokens int) {
-	c.compactThreshold = thresholdTokens
-	c.compactKeep = keepTokens
+func (client *Client) SetCompaction(thresholdTokens, keepTokens int) {
+	client.compactThreshold = thresholdTokens
+	client.compactKeep = keepTokens
 }
 
 // Disconnect safely disconnects WhatsApp (when connected) and reports the
 // disconnected state to the TUI. It does not stop the TUI or the process.
 // Calls are serialized with Reconnect; if the client was never started (no
 // run context) it is a no-op.
-func (c *Client) Disconnect() {
-	c.reconnectMu.Lock()
-	defer c.reconnectMu.Unlock()
+func (client *Client) Disconnect() {
+	client.reconnectMu.Lock()
+	defer client.reconnectMu.Unlock()
 
-	ctx := c.runCtx
-	if ctx == nil {
-		c.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa disconnect ignored: client not running"})
+	requestContext := client.runCtx
+	if requestContext == nil {
+		client.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa disconnect ignored: client not running"})
 		return
 	}
-	if ctx.Err() != nil {
-		c.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa disconnect ignored: client shutting down"})
+	if requestContext.Err() != nil {
+		client.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa disconnect ignored: client shutting down"})
 		return
 	}
 
-	if c.cli.IsConnected() {
-		c.cli.Disconnect()
+	if client.cli.IsConnected() {
+		client.cli.Disconnect()
 	}
-	c.sink.Emit(tui.LogEvent{Level: "info", Message: "whatsapp disconnect requested"})
-	c.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "disconnected", BotNumber: c.botNumber()})
+	client.sink.Emit(tui.LogEvent{Level: "info", Message: "whatsapp disconnect requested"})
+	client.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "disconnected", BotNumber: client.botNumber()})
 }
 
 // Reconnect safely disconnects (when connected) and connects again, re-entering
 // QR pairing flow if the device is not logged in. Calls are serialized; if the
 // client was never started (no run context) it is a no-op.
-func (c *Client) Reconnect() {
-	c.reconnectMu.Lock()
-	defer c.reconnectMu.Unlock()
+func (client *Client) Reconnect() {
+	client.reconnectMu.Lock()
+	defer client.reconnectMu.Unlock()
 
-	ctx := c.runCtx
-	if ctx == nil {
-		c.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa reconnect ignored: client not running"})
+	requestContext := client.runCtx
+	if requestContext == nil {
+		client.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa reconnect ignored: client not running"})
 		return
 	}
-	if ctx.Err() != nil {
-		c.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa reconnect ignored: client shutting down"})
+	if requestContext.Err() != nil {
+		client.sink.Emit(tui.LogEvent{Level: "warn", Message: "wa reconnect ignored: client shutting down"})
 		return
 	}
 
-	c.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "reconnecting", BotNumber: c.botNumber()})
-	c.sink.Emit(tui.LogEvent{Level: "info", Message: "whatsapp reconnect requested"})
+	client.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "reconnecting", BotNumber: client.botNumber()})
+	client.sink.Emit(tui.LogEvent{Level: "info", Message: "whatsapp reconnect requested"})
 
 	// expectDisconnect marks the teardown as manual so whatsmeow's
 	// auto-reconnect doesn't race our explicit reconnect.
-	c.cli.Disconnect()
+	client.cli.Disconnect()
 
-	if !c.cli.IsLoggedIn() {
-		qrChan, err := c.cli.GetQRChannel(ctx)
+	if !client.cli.IsLoggedIn() {
+		qrChan, err := client.cli.GetQRChannel(requestContext)
 		if err != nil {
-			c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa reconnect qr channel: %v", err)})
+			client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa reconnect qr channel: %v", err)})
 			return
 		}
 		go func() {
 			for item := range qrChan {
 				if item.Event == whatsmeow.QRChannelEventCode {
-					c.sink.Emit(tui.QRCodeEvent{Code: item.Code})
+					client.sink.Emit(tui.QRCodeEvent{Code: item.Code})
 				}
 			}
 		}()
 	}
 
-	if err := c.cli.Connect(); err != nil {
-		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa reconnect connect: %v", err)})
+	if err := client.cli.Connect(); err != nil {
+		client.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("wa reconnect connect: %v", err)})
 	}
 }
 
 // handleEvent dispatches whatsmeow events to the TUI sink and message
 // pipeline. Runs on whatsmeow's event goroutine; must not block.
-func (c *Client) handleEvent(evt any) {
-	switch e := evt.(type) {
+func (client *Client) handleEvent(event any) {
+	switch e := event.(type) {
 	case *events.Connected:
-		c.sink.Emit(tui.StatusEvent{Status: tui.StatusConnected, Detail: "connected", BotNumber: c.botNumber()})
+		client.sink.Emit(tui.StatusEvent{Status: tui.StatusConnected, Detail: "connected", BotNumber: client.botNumber()})
 		go func() {
-			if c.cli == nil || c.cli.Store == nil || c.cli.Store.PushName == "" {
+			if client.cli == nil || client.cli.Store == nil || client.cli.Store.PushName == "" {
 				return
 			}
-			c.reconnectMu.Lock()
-			ctx := c.runCtx
-			c.reconnectMu.Unlock()
-			if ctx == nil {
-				ctx = context.Background()
+			client.reconnectMu.Lock()
+			requestContext := client.runCtx
+			client.reconnectMu.Unlock()
+			if requestContext == nil {
+				requestContext = context.Background()
 			}
-			if err := c.cli.SendPresence(ctx, types.PresenceAvailable); err != nil && ctx.Err() == nil {
-				c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("send presence: %v", err), At: time.Now()})
+			if err := client.cli.SendPresence(requestContext, types.PresenceAvailable); err != nil && requestContext.Err() == nil {
+				client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("send presence: %v", err), At: time.Now()})
 			}
 		}()
 	case *events.Disconnected:
-		c.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "disconnected", BotNumber: c.botNumber()})
+		client.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "disconnected", BotNumber: client.botNumber()})
 	case *events.LoggedOut:
-		c.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "logged out"})
+		client.sink.Emit(tui.StatusEvent{Status: tui.StatusDisconnected, Detail: "logged out"})
 	case *events.PairError:
-		c.sink.Emit(tui.LogEvent{Level: "error", Message: "pair error: " + e.Error.Error()})
+		client.sink.Emit(tui.LogEvent{Level: "error", Message: "pair error: " + e.Error.Error()})
 	case *events.Message:
-		c.handleMessage(e)
+		client.handleMessage(e)
 	case *events.HistorySync:
 		if e.Data == nil {
 			break
@@ -201,18 +201,18 @@ func (c *Client) handleEvent(evt any) {
 			if group == "" {
 				continue
 			}
-			for _, p := range conv.GetParticipant() {
-				if p == nil {
+			for _, participant := range conv.GetParticipant() {
+				if participant == nil {
 					continue
 				}
-				if label := p.GetMemberLabel().GetLabel(); label != "" {
+				if label := participant.GetMemberLabel().GetLabel(); label != "" {
 					if updates[group] == nil {
 						updates[group] = make(map[string]string)
 					}
-					updates[group][p.GetUserJID()] = label
+					updates[group][participant.GetUserJID()] = label
 				}
 			}
 		}
-		c.setMemberLabelsBatch(updates)
+		client.setMemberLabelsBatch(updates)
 	}
 }

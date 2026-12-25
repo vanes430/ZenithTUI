@@ -10,147 +10,149 @@ import (
 // promptsGeometry holds the shared layout geometry for rendering, keys, and
 // mouse hit-testing on the Prompts tab.
 type promptsGeometry struct {
-	ok             bool
-	x, y, w, h     int // outer panel
-	ix, iy, iw, ih int // inner panel
-	leftX, leftW   int
-	rightX, rightW int
-	headerY        int
-	bodyY, bodyH   int
-	statusY        int // bottom inner row for the editor status line, or -1
+	ok                                      bool
+	x, y, width, height                     int // outer panel
+	innerX, innerY, innerWidth, innerHeight int // inner panel
+	leftX, leftWidth                        int
+	rightX, rightWidth                      int
+	headerY                                 int
+	bodyY, bodyHeight                       int
+	statusY                                 int // bottom inner row for the editor status line, or -1
 }
 
 // promptsPanelBounds returns the outer rectangle of the Prompts panel.
-func (m Model) promptsPanelBounds() (x, y, w, h int) {
-	w = m.width
-	if w <= 0 {
-		w = 120
+func (model Model) promptsPanelBounds() (x, y, width, height int) {
+	width = model.width
+	if width <= 0 {
+		width = 120
 	}
-	h = m.height
-	if h <= 0 {
-		h = 40
+	height = model.height
+	if height <= 0 {
+		height = 40
 	}
-	h -= tabHeight + m.footerHeight()
-	if h < 0 {
-		h = 0
+	height -= tabHeight + model.footerHeight()
+	if height < 0 {
+		height = 0
 	}
-	return 0, tabHeight, w, h
+	return 0, tabHeight, width, height
 }
 
 // promptsLayout computes the two-column inner layout: a ~25% file list with
 // a 22-cell minimum and the remaining width for the editor.
-func (m Model) promptsLayout() promptsGeometry {
-	var g promptsGeometry
-	g.x, g.y, g.w, g.h = m.promptsPanelBounds()
-	if g.w < 5 || g.h < 4 {
-		return g
+func (model Model) promptsLayout() promptsGeometry {
+	var geometry promptsGeometry
+	geometry.x, geometry.y, geometry.width, geometry.height = model.promptsPanelBounds()
+	if geometry.width < 5 || geometry.height < 4 {
+		return geometry
 	}
-	g.ix, g.iy, g.iw, g.ih = g.x+1, g.y+1, g.w-2, g.h-2
-	if g.iw < 5 || g.ih < 2 {
-		return g
+	geometry.innerX, geometry.innerY, geometry.innerWidth, geometry.innerHeight = geometry.x+1, geometry.y+1, geometry.width-2, geometry.height-2
+	if geometry.innerWidth < 5 || geometry.innerHeight < 2 {
+		return geometry
 	}
-	g.leftW = g.iw / 4
-	if g.leftW < 22 {
-		g.leftW = 22
+	geometry.leftWidth = geometry.innerWidth / 4
+	if geometry.leftWidth < 22 {
+		geometry.leftWidth = 22
 	}
-	if g.leftW > g.iw-2 {
-		g.leftW = g.iw - 2
+	if geometry.leftWidth > geometry.innerWidth-2 {
+		geometry.leftWidth = geometry.innerWidth - 2
 	}
-	if g.leftW < 1 {
-		return g
+	if geometry.leftWidth < 1 {
+		return geometry
 	}
-	g.rightW = g.iw - g.leftW - 1
-	if g.rightW < 1 {
-		return g
+	geometry.rightWidth = geometry.innerWidth - geometry.leftWidth - 1
+	if geometry.rightWidth < 1 {
+		return geometry
 	}
-	g.leftX = g.ix
-	g.rightX = g.ix + g.leftW + 1
-	g.headerY = g.iy
-	g.bodyY = g.iy + 1
-	g.statusY = -1
-	if g.ih >= 3 {
+	geometry.leftX = geometry.innerX
+	geometry.rightX = geometry.innerX + geometry.leftWidth + 1
+	geometry.headerY = geometry.innerY
+	geometry.bodyY = geometry.innerY + 1
+	geometry.statusY = -1
+	if geometry.innerHeight >= 3 {
 		// Reserve the bottom inner row for the editor status line.
-		g.bodyH = g.ih - 2
-		g.statusY = g.bodyY + g.bodyH
+		geometry.bodyHeight = geometry.innerHeight - 2
+		geometry.statusY = geometry.bodyY + geometry.bodyHeight
 	} else {
-		g.bodyH = g.ih - 1
+		geometry.bodyHeight = geometry.innerHeight - 1
 	}
-	if g.bodyH < 0 {
-		g.bodyH = 0
+	if geometry.bodyHeight < 0 {
+		geometry.bodyHeight = 0
 	}
-	g.ok = true
-	return g
+	geometry.ok = true
+	return geometry
 }
 
 // ensurePromptsVisible adjusts scroll so focus stays inside a listH-row window.
-func ensurePromptsVisible(focus, scroll, listH, n int) int {
-	if listH <= 0 {
+func ensurePromptsVisible(focus, scroll, listHeight, count int) int {
+	if listHeight <= 0 {
 		return scroll
 	}
 	if focus < scroll {
 		scroll = focus
 	}
-	if focus >= scroll+listH {
-		scroll = focus - listH + 1
+	if focus >= scroll+listHeight {
+		scroll = focus - listHeight + 1
 	}
-	return clampInt(scroll, 0, max(0, n-listH))
+	return clampInt(scroll, 0, max(0, count-listHeight))
 }
 
 // promptsEditorTextWidth returns the editor content width: right pane width
 // minus the line-number gutter (or the full width when no gutter fits).
-func (m Model) promptsEditorTextWidth() int { return m.promptsEditorTextWidthFor(m.promptsLayout()) }
+func (model Model) promptsEditorTextWidth() int {
+	return model.promptsEditorTextWidthFor(model.promptsLayout())
+}
 
 // promptsEditorTextWidthFor is promptsEditorTextWidth for a given layout.
-func (m Model) promptsEditorTextWidthFor(l promptsGeometry) int {
-	if !l.ok || l.rightW <= 0 {
+func (model Model) promptsEditorTextWidthFor(layout promptsGeometry) int {
+	if !layout.ok || layout.rightWidth <= 0 {
 		return 0
 	}
-	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
-	tw := l.rightW - gw
-	if tw < 1 {
-		return l.rightW
+	gutterWidth := promptsGutterWidth(len(model.promptsLines), layout.rightWidth)
+	textWidth := layout.rightWidth - gutterWidth
+	if textWidth < 1 {
+		return layout.rightWidth
 	}
-	return tw
+	return textWidth
 }
 
 // renderPrompts draws the Prompts tab: sorted *.md file list on the left and a
 // multi-line text editor with line numbers and cursor on the right.
-func (m Model) renderPrompts(g *grid, x, y, w, h int) {
-	if w < 2 || h < 2 {
+func (model Model) renderPrompts(canvas *grid, x, y, width, height int) {
+	if width < 2 || height < 2 {
 		return
 	}
 	title := ""
 	titleFg := cMuted
-	if m.promptsDirty {
+	if model.promptsDirty {
 		title = "* Unsaved changes"
 		titleFg = cAmber
 	}
-	g.panelPill(x, y, w, h, title, cPillBg, titleFg, false)
-	if m.promptsStatus != "" {
+	canvas.panelPill(x, y, width, height, title, cPillBg, titleFg, false)
+	if model.promptsStatus != "" {
 		style := lipgloss.NewStyle().Foreground(cEmerald)
-		if m.promptsStatusErr {
+		if model.promptsStatusErr {
 			style = lipgloss.NewStyle().Foreground(cRose)
 		}
-		g.put(x+2, y+h-1, truncateStyled(style.Render(m.promptsStatus), max(0, w-4)))
+		canvas.put(x+2, y+height-1, truncateStyled(style.Render(model.promptsStatus), max(0, width-4)))
 	}
-	for _, p := range m.promptsPills() {
-		g.put(p.hit.x, p.hit.y, p.rendered)
+	for _, pill := range model.promptsPills() {
+		canvas.put(pill.hit.x, pill.hit.y, pill.rendered)
 	}
 
-	l := m.promptsLayout()
-	if !l.ok {
+	layout := model.promptsLayout()
+	if !layout.ok {
 		return
 	}
 	sepStyle := lipgloss.NewStyle().Foreground(cBorder)
-	for row := 0; row < l.ih; row++ {
-		g.put(l.leftX+l.leftW, l.iy+row, sepStyle.Render("│"))
+	for row := 0; row < layout.innerHeight; row++ {
+		canvas.put(layout.leftX+layout.leftWidth, layout.innerY+row, sepStyle.Render("│"))
 	}
 
-	g.put(l.leftX, l.headerY, sectionDivider(fmt.Sprintf("Files · %d", len(m.promptsFiles)), l.leftW))
+	canvas.put(layout.leftX, layout.headerY, sectionDivider(fmt.Sprintf("Files · %d", len(model.promptsFiles)), layout.leftWidth))
 	editorTitle := "Select a prompt"
-	if m.promptsCurrent != "" {
-		editorTitle = sanitizeText(m.promptsCurrent)
-		if size, ok := m.promptsSelectedFileSize(); ok {
+	if model.promptsCurrent != "" {
+		editorTitle = sanitizeText(model.promptsCurrent)
+		if size, ok := model.promptsSelectedFileSize(); ok {
 			meta := fmt.Sprintf("%d B", size)
 			if size >= 1024 {
 				meta = fmt.Sprintf("%d B (%.1f KB)", size, float64(size)/1024.0)
@@ -158,88 +160,88 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 			editorTitle += " · " + meta
 		}
 	}
-	g.put(l.rightX, l.headerY, sectionDivider(editorTitle, l.rightW))
+	canvas.put(layout.rightX, layout.headerY, sectionDivider(editorTitle, layout.rightWidth))
 
 	// Left column: sorted file list.
-	if len(m.promptsFiles) == 0 {
-		msg := dimHint.Render("no .md prompts")
-		if !m.promptsLoaded {
-			msg = dimHint.Render("loading…")
-		} else if m.promptsErr != "" {
-			msg = lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(m.promptsErr))
+	if len(model.promptsFiles) == 0 {
+		message := dimHint.Render("no .md prompts")
+		if !model.promptsLoaded {
+			message = dimHint.Render("loading…")
+		} else if model.promptsErr != "" {
+			message = lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(model.promptsErr))
 		}
-		if l.bodyH > 0 {
-			g.put(l.leftX, l.bodyY, fitStyled(msg, l.leftW))
+		if layout.bodyHeight > 0 {
+			canvas.put(layout.leftX, layout.bodyY, fitStyled(message, layout.leftWidth))
 		}
 	} else {
-		scroll := clampInt(m.promptsListScroll, 0, max(0, len(m.promptsFiles)-max(1, l.bodyH)))
-		for row := 0; row < l.bodyH; row++ {
-			idx := scroll + row
-			if idx >= len(m.promptsFiles) {
+		scroll := clampInt(model.promptsListScroll, 0, max(0, len(model.promptsFiles)-max(1, layout.bodyHeight)))
+		for row := 0; row < layout.bodyHeight; row++ {
+			index := scroll + row
+			if index >= len(model.promptsFiles) {
 				break
 			}
-			line := m.renderPromptsFileRow(m.promptsFiles[idx], idx == m.promptsFocus)
-			g.put(l.leftX, l.bodyY+row, fitStyled(line, l.leftW))
+			line := model.renderPromptsFileRow(model.promptsFiles[index], index == model.promptsFocus)
+			canvas.put(layout.leftX, layout.bodyY+row, fitStyled(line, layout.leftWidth))
 		}
 		// No standalone file-size row: the size lives in the editor header.
 	}
 
 	// Right column: editor.
-	if m.promptsErr != "" {
-		msg := lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(m.promptsErr))
-		if l.bodyH > 0 {
-			g.put(l.rightX, l.bodyY, fitStyled(msg, l.rightW))
+	if model.promptsErr != "" {
+		message := lipgloss.NewStyle().Foreground(cRose).Render("error: " + sanitizeText(model.promptsErr))
+		if layout.bodyHeight > 0 {
+			canvas.put(layout.rightX, layout.bodyY, fitStyled(message, layout.rightWidth))
 		}
 		return
 	}
-	if !m.promptsLoaded {
-		if l.bodyH > 0 {
-			g.put(l.rightX, l.bodyY, fitStyled(dimHint.Render("prompts not loaded"), l.rightW))
+	if !model.promptsLoaded {
+		if layout.bodyHeight > 0 {
+			canvas.put(layout.rightX, layout.bodyY, fitStyled(dimHint.Render("prompts not loaded"), layout.rightWidth))
 		}
 		return
 	}
-	if m.promptsCurrent == "" {
-		if l.bodyH > 0 {
-			g.put(l.rightX, l.bodyY, fitStyled(dimHint.Render("select a prompt file"), l.rightW))
+	if model.promptsCurrent == "" {
+		if layout.bodyHeight > 0 {
+			canvas.put(layout.rightX, layout.bodyY, fitStyled(dimHint.Render("select a prompt file"), layout.rightWidth))
 		}
 		return
 	}
-	if l.bodyH <= 0 && l.statusY < 0 {
+	if layout.bodyHeight <= 0 && layout.statusY < 0 {
 		return
 	}
 
-	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
-	digits := clampInt(gw-3, 0, 12)
-	textW := l.rightW - gw
-	if textW < 1 {
-		textW = l.rightW
-		gw = 0
+	gutterWidth := promptsGutterWidth(len(model.promptsLines), layout.rightWidth)
+	digits := clampInt(gutterWidth-3, 0, 12)
+	textWidth := layout.rightWidth - gutterWidth
+	if textWidth < 1 {
+		textWidth = layout.rightWidth
+		gutterWidth = 0
 	}
-	rows := m.promptVisualRows(textW)
-	scroll := clampInt(m.promptsScroll, 0, max(0, len(rows)-l.bodyH))
+	rows := model.promptVisualRows(textWidth)
+	scroll := clampInt(model.promptsScroll, 0, max(0, len(rows)-layout.bodyHeight))
 	lineNumStyle := lipgloss.NewStyle().Foreground(cDim)
 	curNumStyle := lipgloss.NewStyle().Foreground(cText)
 	gutterSepStyle := lipgloss.NewStyle().Foreground(cBorder)
 	cursorVisRow, _ := -1, 0
 	if len(rows) > 0 {
-		cursorVisRow, _ = promptCursorVisualRow(rows, clampInt(m.promptsCursorRow, 0, max(0, len(m.promptsLines)-1)), m.promptsCursorCol)
+		cursorVisRow, _ = promptCursorVisualRow(rows, clampInt(model.promptsCursorRow, 0, max(0, len(model.promptsLines)-1)), model.promptsCursorCol)
 	}
-	for row := 0; row < l.bodyH; row++ {
+	for row := 0; row < layout.bodyHeight; row++ {
 		visIdx := scroll + row
 		if visIdx >= len(rows) {
 			break
 		}
-		vr := rows[visIdx]
-		idx := vr.lineIdx
-		isCurrent := idx == m.promptsCursorRow
+		visualRow := rows[visIdx]
+		index := visualRow.lineIdx
+		isCurrent := index == model.promptsCursorRow
 		var gutter string
-		if gw > 0 {
-			if vr.isFirst {
+		if gutterWidth > 0 {
+			if visualRow.isFirst {
 				numStyle := lineNumStyle
 				if isCurrent {
 					numStyle = curNumStyle
 				}
-				num := fmt.Sprintf("%*d", digits, idx+1)
+				num := fmt.Sprintf("%*d", digits, index+1)
 				gutter = numStyle.Render(num) + " " + gutterSepStyle.Render("│") + " "
 			} else {
 				blank := strings.Repeat(" ", max(0, digits))
@@ -248,47 +250,47 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 		}
 		showCursorHere := isCurrent && visIdx == cursorVisRow
 		selStart, selEnd := -1, -1
-		if m.promptsSelActive && m.promptsSelDragging {
-			sRow, sCol, eRow, eCol := m.promptsSelectionBounds()
-			if idx >= sRow && idx <= eRow {
-				selStart, selEnd = 0, len([]rune(m.promptsLines[idx]))
-				if idx == sRow {
+		if model.promptsSelActive && model.promptsSelDragging {
+			sRow, sCol, eRow, eCol := model.promptsSelectionBounds()
+			if index >= sRow && index <= eRow {
+				selStart, selEnd = 0, len([]rune(model.promptsLines[index]))
+				if index == sRow {
 					selStart = sCol
 				}
-				if idx == eRow {
+				if index == eRow {
 					selEnd = eCol
 				}
 			}
 		}
 		editorLine := renderPromptEditorSegment(
-			m.promptsLines[idx],
-			vr.start,
-			vr.end,
-			m.promptsCursorCol,
+			model.promptsLines[index],
+			visualRow.start,
+			visualRow.end,
+			model.promptsCursorCol,
 			showCursorHere,
-			textW,
+			textWidth,
 			selStart,
 			selEnd,
 		)
-		g.put(l.rightX, l.bodyY+row, fitStyled(gutter+editorLine, l.rightW))
+		canvas.put(layout.rightX, layout.bodyY+row, fitStyled(gutter+editorLine, layout.rightWidth))
 	}
 
 	// Editor status line on the reserved bottom inner row of the right pane.
-	if l.statusY >= 0 {
+	if layout.statusY >= 0 {
 		row := 0
 		col := 0
-		if len(m.promptsLines) > 0 {
-			row = clampInt(m.promptsCursorRow, 0, len(m.promptsLines)-1)
-			col = clampInt(m.promptsCursorCol, 0, len([]rune(m.promptsLines[row])))
+		if len(model.promptsLines) > 0 {
+			row = clampInt(model.promptsCursorRow, 0, len(model.promptsLines)-1)
+			col = clampInt(model.promptsCursorCol, 0, len([]rune(model.promptsLines[row])))
 		}
-		content := strings.Join(m.promptsLines, "\n")
+		content := strings.Join(model.promptsLines, "\n")
 		totalChars := len([]rune(content))
 		tokens := totalChars / 4
 		if content != "" && tokens < 1 {
 			tokens = 1
 		}
-		status := fmt.Sprintf("Ln %d, Col %d  ·  %d lines  ·  ~%d tokens", row+1, col+1, len(m.promptsLines), tokens)
+		status := fmt.Sprintf("Ln %d, Col %d  ·  %d lines  ·  ~%d tokens", row+1, col+1, len(model.promptsLines), tokens)
 		statusLine := lipgloss.NewStyle().Foreground(cDim).Render(status)
-		g.put(l.rightX, l.statusY, fitStyled(statusLine, l.rightW))
+		canvas.put(layout.rightX, layout.statusY, fitStyled(statusLine, layout.rightWidth))
 	}
 }

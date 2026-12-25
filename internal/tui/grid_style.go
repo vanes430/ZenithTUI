@@ -13,100 +13,100 @@ import (
 // "m") into a lipgloss style. Only the attributes lipgloss emits are
 // handled; unknown parameters are ignored.
 func styleFromSGR(params string) lipgloss.Style {
-	st := lipgloss.NewStyle()
+	style := lipgloss.NewStyle()
 	if params == "" {
-		return st
+		return style
 	}
 	fields := strings.Split(params, ";")
 	for i := 0; i < len(fields); {
-		p := fields[i]
-		if p == "" {
-			p = "0"
+		part := fields[i]
+		if part == "" {
+			part = "0"
 		}
-		n := 0
-		for _, c := range p {
-			if c < '0' || c > '9' {
-				n = -1
+		code := 0
+		for _, char := range part {
+			if char < '0' || char > '9' {
+				code = -1
 				break
 			}
-			n = n*10 + int(c-'0')
+			code = code*10 + int(char-'0')
 		}
 		i++
-		if n < 0 {
+		if code < 0 {
 			continue
 		}
 		switch {
-		case n == 0:
-			st = lipgloss.NewStyle()
-		case n == 1:
-			st = st.Bold(true)
-		case n == 2:
-			st = st.Faint(true)
-		case n == 3:
-			st = st.Italic(true)
-		case n == 4:
-			st = st.Underline(true)
-		case n == 7:
-			st = st.Reverse(true)
-		case n == 22:
-			st = st.Bold(false).Faint(false)
-		case n == 23:
-			st = st.Italic(false)
-		case n == 24:
-			st = st.Underline(false)
-		case n == 27:
-			st = st.Reverse(false)
-		case n == 39:
-			st = st.Foreground(lipgloss.NoColor{})
-		case n == 49:
-			st = st.Background(lipgloss.NoColor{})
-		case n >= 30 && n <= 37:
-			st = st.Foreground(ansiColor(n - 30))
-		case n == 38 || n == 48:
+		case code == 0:
+			style = lipgloss.NewStyle()
+		case code == 1:
+			style = style.Bold(true)
+		case code == 2:
+			style = style.Faint(true)
+		case code == 3:
+			style = style.Italic(true)
+		case code == 4:
+			style = style.Underline(true)
+		case code == 7:
+			style = style.Reverse(true)
+		case code == 22:
+			style = style.Bold(false).Faint(false)
+		case code == 23:
+			style = style.Italic(false)
+		case code == 24:
+			style = style.Underline(false)
+		case code == 27:
+			style = style.Reverse(false)
+		case code == 39:
+			style = style.Foreground(lipgloss.NoColor{})
+		case code == 49:
+			style = style.Background(lipgloss.NoColor{})
+		case code >= 30 && code <= 37:
+			style = style.Foreground(ansiColor(code - 30))
+		case code == 38 || code == 48:
 			// Extended color: 38;5;N or 38;2;R;G;B.
 			if i < len(fields) && fields[i] == "5" && i+1 < len(fields) {
-				idx := parseDecimalInt(fields[i+1])
+				index := parseDecimalInt(fields[i+1])
 				i += 2
-				c := ansi.IndexedColor(idx)
-				if n == 38 {
-					st = st.Foreground(c)
+				color := ansi.IndexedColor(index)
+				if code == 38 {
+					style = style.Foreground(color)
 				} else {
-					st = st.Background(c)
+					style = style.Background(color)
 				}
 			} else if i < len(fields) && fields[i] == "2" && i+3 < len(fields) {
-				r, g, b := parseDecimalInt(fields[i+1]), parseDecimalInt(fields[i+2]), parseDecimalInt(fields[i+3])
+				red, green, blue := parseDecimalInt(fields[i+1]), parseDecimalInt(fields[i+2]), parseDecimalInt(fields[i+3])
 				i += 4
-				c := lipgloss.Color(formatHexColor(r, g, b))
-				if n == 38 {
-					st = st.Foreground(c)
+				color := lipgloss.Color(formatHexColor(red, green, blue))
+				if code == 38 {
+					style = style.Foreground(color)
 				} else {
-					st = st.Background(c)
+					style = style.Background(color)
 				}
 			}
-		case n >= 90 && n <= 97:
-			st = st.Foreground(ansiBrightColor(n - 90))
-		case n >= 100 && n <= 107:
-			st = st.Background(ansiBrightColor(n - 100))
+		case code >= 90 && code <= 97:
+			style = style.Foreground(ansiBrightColor(code - 90))
+		case code >= 100 && code <= 107:
+			style = style.Background(ansiBrightColor(code - 100))
 		}
 	}
-	return st
+	return style
 }
 
 // parseDecimalInt parses a non-negative decimal integer, returning 0 on invalid input.
-func parseDecimalInt(s string) int {
-	n := 0
-	for _, c := range s {
-		if c < '0' || c > '9' {
+func parseDecimalInt(text string) int {
+	value := 0
+	for _, char := range text {
+		if char < '0' || char > '9' {
 			return 0
 		}
-		n = n*10 + int(c-'0')
+		value = value*10 + int(char-'0')
 	}
-	return n
+	return value
 }
 
 // ansiColor maps the 8 basic ANSI colors to GitHub Dark Default values.
-func ansiColor(n int) color.Color {
-	switch n {
+func ansiColor(code int) color.Color {
+	switch code {
 	case 0:
 		return cBg
 	case 1:
@@ -127,8 +127,8 @@ func ansiColor(n int) color.Color {
 }
 
 // ansiBrightColor maps bright ANSI colors (90-97 / 100-107).
-func ansiBrightColor(n int) color.Color {
-	switch n {
+func ansiBrightColor(code int) color.Color {
+	switch code {
 	case 0:
 		return cDim
 	case 1:
@@ -149,24 +149,24 @@ func ansiBrightColor(n int) color.Color {
 }
 
 // formatHexColor clamps the channels and formats them as a lowercase #rrggbb color.
-func formatHexColor(r, g, b int) string {
-	if r < 0 {
-		r = 0
+func formatHexColor(red, green, blue int) string {
+	if red < 0 {
+		red = 0
 	}
-	if r > 255 {
-		r = 255
+	if red > 255 {
+		red = 255
 	}
-	if g < 0 {
-		g = 0
+	if green < 0 {
+		green = 0
 	}
-	if g > 255 {
-		g = 255
+	if green > 255 {
+		green = 255
 	}
-	if b < 0 {
-		b = 0
+	if blue < 0 {
+		blue = 0
 	}
-	if b > 255 {
-		b = 255
+	if blue > 255 {
+		blue = 255
 	}
-	return fmt.Sprintf("#%02x%02x%02x", r, g, b)
+	return fmt.Sprintf("#%02x%02x%02x", red, green, blue)
 }

@@ -37,7 +37,7 @@ func NewEditFileTool() Tool {
 			},
 			"required": []string{"path", "old_string", "new_string"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				Path       string  `json:"path"`
 				OldString  *string `json:"old_string"`
@@ -53,7 +53,7 @@ func NewEditFileTool() Tool {
 			if in.NewString == nil {
 				return "", fmt.Errorf("new_string is required")
 			}
-			target, err := resolveSandboxPath(UserWorkspaceFromContext(ctx), in.Path)
+			target, err := resolveSandboxPath(UserWorkspaceFromContext(requestContext), in.Path)
 			if err != nil {
 				return "", err
 			}

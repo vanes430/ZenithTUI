@@ -78,9 +78,9 @@ var (
 // renderPill renders a rectangular box badge with plain-space outer
 // separator edges on the left and right (terminal native background),
 // without relying on Nerd Font glyphs.
-func renderPill(bg, fg color.Color, bold bool, text string) string {
+func renderPill(background, foreground color.Color, bold bool, text string) string {
 	left := " "
-	body := lipgloss.NewStyle().Background(bg).Foreground(fg).Bold(bold).Render(text)
+	body := lipgloss.NewStyle().Background(background).Foreground(foreground).Bold(bold).Render(text)
 	right := " "
 	return left + body + right
 }
@@ -88,21 +88,21 @@ func renderPill(bg, fg color.Color, bold bool, text string) string {
 // renderPillWidth renders a rectangular box badge whose total visual width is
 // exactly totalW: a one-cell plain-space left edge, a centered body of width
 // max(1, totalW-2), and a one-cell plain-space right edge.
-func renderPillWidth(bg, fg color.Color, bold bool, text string, totalW int) string {
+func renderPillWidth(background, foreground color.Color, bold bool, text string, totalWidth int) string {
 	left := " "
 	right := " "
-	bodyW := totalW - 2
-	if bodyW < 1 {
-		bodyW = 1
+	bodyWidth := totalWidth - 2
+	if bodyWidth < 1 {
+		bodyWidth = 1
 	}
-	if lipgloss.Width(text) > bodyW {
-		text = ansi.Truncate(text, bodyW, "")
+	if lipgloss.Width(text) > bodyWidth {
+		text = ansi.Truncate(text, bodyWidth, "")
 	}
 	body := lipgloss.NewStyle().
-		Background(bg).
-		Foreground(fg).
+		Background(background).
+		Foreground(foreground).
 		Bold(bold).
-		Width(bodyW).
+		Width(bodyWidth).
 		Align(lipgloss.Center).
 		Render(text)
 	return left + body + right
@@ -116,22 +116,22 @@ func sectionDivider(title string, width int) string {
 	}
 	titleStyle := lipgloss.NewStyle().Foreground(cMuted)
 	ruleStyle := lipgloss.NewStyle().Foreground(cBorder)
-	t := strings.ToUpper(strings.TrimSpace(title))
-	if t == "" {
+	upperTitle := strings.ToUpper(strings.TrimSpace(title))
+	if upperTitle == "" {
 		return ruleStyle.Render(strings.Repeat("─", width))
 	}
 	if width == 1 {
-		return titleStyle.Render(ansi.Truncate(t, 1, ""))
+		return titleStyle.Render(ansi.Truncate(upperTitle, 1, ""))
 	}
-	if lipgloss.Width(t) > width-1 {
-		t = ansi.Truncate(t, width-1, "")
+	if lipgloss.Width(upperTitle) > width-1 {
+		upperTitle = ansi.Truncate(upperTitle, width-1, "")
 	}
-	tw := lipgloss.Width(t)
-	ruleW := width - tw - 1
+	textWidth := lipgloss.Width(upperTitle)
+	ruleW := width - textWidth - 1
 	if ruleW <= 0 {
-		return titleStyle.Render(t)
+		return titleStyle.Render(upperTitle)
 	}
-	return titleStyle.Render(t) + " " + ruleStyle.Render(strings.Repeat("─", ruleW))
+	return titleStyle.Render(upperTitle) + " " + ruleStyle.Render(strings.Repeat("─", ruleW))
 }
 
 // hyperlink wraps label in an OSC 8 terminal hyperlink to url.
@@ -141,11 +141,11 @@ func hyperlink(url, label string) string {
 
 // hyperlinkTarget returns the URI of an OSC 8 hyperlink sequence and whether seq
 // is an OSC 8 sequence. An empty URI denotes a close sequence.
-func hyperlinkTarget(seq string) (string, bool) {
-	if !strings.HasPrefix(seq, "\x1b]8;") {
+func hyperlinkTarget(sequence string) (string, bool) {
+	if !strings.HasPrefix(sequence, "\x1b]8;") {
 		return "", false
 	}
-	body := strings.TrimPrefix(seq, "\x1b]8;")
+	body := strings.TrimPrefix(sequence, "\x1b]8;")
 	body = strings.TrimSuffix(body, "\x1b\\")
 	body = strings.TrimSuffix(body, "\x07")
 	_, uri, _ := strings.Cut(body, ";")

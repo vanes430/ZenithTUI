@@ -13,19 +13,19 @@ import (
 // "<groupJID>__<phone>" show the phone part as primary text with a group
 // sub-label next to it; a known PushName is shown as
 // "<userDigits> (<Name>) @DM" / "<userDigits> (<Name>) @<Group>".
-func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, width int) string {
-	raw := sanitizeText(u.UserID)
+func (model Model) renderManageUserRow(user ManageUserItem, selected, activeCol bool, width int) string {
+	raw := sanitizeText(user.UserID)
 	primary := raw
 	sublabel := ""
-	if idx := strings.LastIndex(raw, "__"); idx >= 0 {
-		groupKey := raw[:idx]
-		if userPart := raw[idx+2:]; userPart != "" {
+	if index := strings.LastIndex(raw, "__"); index >= 0 {
+		groupKey := raw[:index]
+		if userPart := raw[index+2:]; userPart != "" {
 			primary = userPart
 			if at := strings.Index(primary, "@"); at > 0 {
 				primary = primary[:at]
 			}
 		}
-		sublabel = m.manageGroupLabelForKey(groupKey)
+		sublabel = model.manageGroupLabelForKey(groupKey)
 	} else if primary != "" {
 		// DM key (no '__' group prefix): keep the visual rhythm consistent.
 		sublabel = "@DM"
@@ -37,8 +37,8 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, w
 	// as one string when the card is narrow (the sub-label, coming last,
 	// is cut first).
 	nameLabel := ""
-	if n := sanitizeText(u.Name); n != "" {
-		nameLabel = " (" + n + ")"
+	if name := sanitizeText(user.Name); name != "" {
+		nameLabel = " (" + name + ")"
 	}
 	fullLabel := manageUserLabel(primary, nameLabel, sublabel)
 	var prefix string
@@ -52,29 +52,29 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, w
 		prefix = "  "
 	}
 	metaStyle := lipgloss.NewStyle().Foreground(cMuted)
-	metaRendered := metaStyle.Render(fmt.Sprintf("u:%d b:%d · ~%s", u.UserMsgs, u.BotMsgs, formatEstimatedTokens(u.EstTokens)))
-	if u.HasMemory {
+	metaRendered := metaStyle.Render(fmt.Sprintf("u:%d b:%d · ~%s", user.UserMsgs, user.BotMsgs, formatEstimatedTokens(user.EstTokens)))
+	if user.HasMemory {
 		metaRendered += " " + lipgloss.NewStyle().Foreground(cEmerald).Render("[mem]")
 	}
-	metaW := lipgloss.Width(metaRendered)
+	metaWidth := lipgloss.Width(metaRendered)
 	if width <= 0 {
 		return prefix + idStyle.Render(fullLabel) + "  " + metaRendered
 	}
-	avail := width - 2 - 1 - metaW
-	if avail <= 0 {
+	available := width - 2 - 1 - metaWidth
+	if available <= 0 {
 		return truncateStyled(prefix+metaRendered, width)
 	}
 	labelShown := fullLabel
-	if lipgloss.Width(labelShown) > avail {
-		if avail == 1 {
-			labelShown = ansi.Truncate(labelShown, avail, "")
+	if lipgloss.Width(labelShown) > available {
+		if available == 1 {
+			labelShown = ansi.Truncate(labelShown, available, "")
 		} else {
-			labelShown = ansi.Truncate(labelShown, avail, "…")
+			labelShown = ansi.Truncate(labelShown, available, "…")
 		}
 	}
 	left := idStyle.Render(labelShown)
-	leftW := lipgloss.Width(labelShown)
-	gap := width - 2 - leftW - metaW
+	leftWidth := lipgloss.Width(labelShown)
+	gap := width - 2 - leftWidth - metaWidth
 	if gap < 1 {
 		gap = 1
 	}
@@ -83,14 +83,14 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, w
 
 // formatEstimatedTokens renders an estimated token count compactly with one
 // decimal place: "850" below 1000, "30.9k" at or above 1000 (e.g. 30900).
-func formatEstimatedTokens(n int) string {
-	if n < 1000 {
-		if n < 0 {
-			n = 0
+func formatEstimatedTokens(count int) string {
+	if count < 1000 {
+		if count < 0 {
+			count = 0
 		}
-		return fmt.Sprintf("%d", n)
+		return fmt.Sprintf("%d", count)
 	}
-	return fmt.Sprintf("%.1fk", float64(n)/1000)
+	return fmt.Sprintf("%.1fk", float64(count)/1000)
 }
 
 // manageUserLabel joins the user digits, optional " (<Name>)", and the
@@ -107,7 +107,7 @@ func manageUserLabel(primary, nameLabel, sublabel string) string {
 // renderManageGroupRow renders one selectable group row with its sanitized
 // name, a dim 4-digit JID suffix, and an unlocked/locked badge right-aligned
 // to width, truncating only the name so the suffix and badge stay visible.
-func (m Model) renderManageGroupRow(item ManageGroupItem, selected, activeCol bool, width int) string {
+func (model Model) renderManageGroupRow(item ManageGroupItem, selected, activeCol bool, width int) string {
 	name := sanitizeText(item.Name)
 	if name == "" {
 		name = sanitizeText(item.JID)
@@ -121,7 +121,7 @@ func (m Model) renderManageGroupRow(item ManageGroupItem, selected, activeCol bo
 	} else {
 		badge = lipgloss.NewStyle().Foreground(cMuted).Render("○ locked")
 	}
-	badgeW := lipgloss.Width(badge)
+	badgeWidth := lipgloss.Width(badge)
 	nameStyle := lipgloss.NewStyle().Foreground(cText)
 	var prefix string
 	if selected && activeCol {
@@ -143,14 +143,14 @@ func (m Model) renderManageGroupRow(item ManageGroupItem, selected, activeCol bo
 		}
 		return line + " " + badge
 	}
-	avail := width - 2 - 1 - badgeW
-	if avail <= 0 {
+	available := width - 2 - 1 - badgeWidth
+	if available <= 0 {
 		return truncateStyled(prefix+badge, width)
 	}
 	nameShown := name
 	suffixShown := suffix
-	if suffixW := lipgloss.Width(suffixShown); suffixShown != "" && avail > suffixW {
-		nameAvail := avail - suffixW
+	if suffixW := lipgloss.Width(suffixShown); suffixShown != "" && available > suffixW {
+		nameAvail := available - suffixW
 		if lipgloss.Width(nameShown) > nameAvail {
 			if nameAvail == 1 {
 				nameShown = ansi.Truncate(nameShown, nameAvail, "")
@@ -160,12 +160,12 @@ func (m Model) renderManageGroupRow(item ManageGroupItem, selected, activeCol bo
 		}
 	} else {
 		suffixShown = ""
-		if lipgloss.Width(nameShown) > avail {
-			nameShown = ansi.Truncate(nameShown, avail, "…")
+		if lipgloss.Width(nameShown) > available {
+			nameShown = ansi.Truncate(nameShown, available, "…")
 		}
 	}
-	leftW := lipgloss.Width(nameShown) + lipgloss.Width(suffixShown)
-	gap := width - 2 - leftW - badgeW
+	leftWidth := lipgloss.Width(nameShown) + lipgloss.Width(suffixShown)
+	gap := width - 2 - leftWidth - badgeWidth
 	if gap < 1 {
 		gap = 1
 	}

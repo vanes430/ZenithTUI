@@ -9,33 +9,33 @@ import (
 
 // switchTab activates tab, triggering the same lazy load as clicking its
 // tab pill. Switching to the already-active tab is a no-op (as with clicks).
-func (m Model) switchTab(tab Tab) (tea.Model, tea.Cmd) {
-	if m.activeTab == tab {
-		return m, nil
+func (model Model) switchTab(tab Tab) (tea.Model, tea.Cmd) {
+	if model.activeTab == tab {
+		return model, nil
 	}
-	if !m.guardDiscardUnsaved("switch-tab") {
-		return m, nil
+	if !model.guardDiscardUnsaved("switch-tab") {
+		return model, nil
 	}
-	m.activeTab = tab
-	m.configRevealSecret = false
+	model.activeTab = tab
+	model.configRevealSecret = false
 	switch tab {
 	case TabConfig:
-		return m, m.startConfigLoad()
+		return model, model.startConfigLoad()
 	case TabManage:
-		m.manageLoaded = false
-		return m, m.startManageRefresh()
+		model.manageLoaded = false
+		return model, model.startManageRefresh()
 	case TabPrompts:
-		return m, m.ensurePromptsLoaded()
+		return model, model.ensurePromptsLoaded()
 	}
-	return m, nil
+	return model, nil
 }
 
 // tabSwitchKey reports whether msg is a global tab-switch key:
 // alt+1/f1..alt+5/f5 select Dashboard/Config/Manage/Prompts/AIRaw. Alt+digit
 // is checked via Mod/Code/Text as well as Keystroke()/String(), because
 // String() hides the Alt modifier on some Alt+key presses (see isCopyKey).
-func tabSwitchKey(msg tea.KeyPressMsg) (Tab, bool) {
-	switch msg.Code {
+func tabSwitchKey(message tea.KeyPressMsg) (Tab, bool) {
+	switch message.Code {
 	case tea.KeyF1:
 		return TabDashboard, true
 	case tea.KeyF2:
@@ -47,10 +47,10 @@ func tabSwitchKey(msg tea.KeyPressMsg) (Tab, bool) {
 	case tea.KeyF5:
 		return TabAIRaw, true
 	}
-	if msg.Mod&tea.ModAlt != 0 && msg.Mod&tea.ModCtrl == 0 {
-		code := msg.Code
-		if code == 0 && len(msg.Text) == 1 {
-			code = rune(msg.Text[0])
+	if message.Mod&tea.ModAlt != 0 && message.Mod&tea.ModCtrl == 0 {
+		code := message.Code
+		if code == 0 && len(message.Text) == 1 {
+			code = rune(message.Text[0])
 		}
 		switch code {
 		case '1':
@@ -65,8 +65,8 @@ func tabSwitchKey(msg tea.KeyPressMsg) (Tab, bool) {
 			return TabAIRaw, true
 		}
 	}
-	for _, s := range []string{msg.Keystroke(), msg.String()} {
-		switch s {
+	for _, candidate := range []string{message.Keystroke(), message.String()} {
+		switch candidate {
 		case "alt+1", "f1":
 			return TabDashboard, true
 		case "alt+2", "f2":
@@ -83,189 +83,189 @@ func tabSwitchKey(msg tea.KeyPressMsg) (Tab, bool) {
 }
 
 // handleKey routes key presses to the active tab and the console input.
-func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
+func (model Model) handleKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := message.String()
 
 	if key == "ctrl+c" {
-		if !m.guardBusyAction("quit") {
-			return m, nil
+		if !model.guardBusyAction("quit") {
+			return model, nil
 		}
-		return m.exitWith(ExitQuit)
+		return model.exitWith(ExitQuit)
 	}
-	if tab, ok := tabSwitchKey(msg); ok {
-		return m.switchTab(tab)
+	if tab, ok := tabSwitchKey(message); ok {
+		return model.switchTab(tab)
 	}
-	if m.activeTab == TabConfig {
-		return m.handleConfigKey(msg)
+	if model.activeTab == TabConfig {
+		return model.handleConfigKey(message)
 	}
-	if m.activeTab == TabManage {
-		return m.handleManageKey(msg)
+	if model.activeTab == TabManage {
+		return model.handleManageKey(message)
 	}
-	if m.activeTab == TabPrompts {
-		return m.handlePromptsKey(msg)
+	if model.activeTab == TabPrompts {
+		return model.handlePromptsKey(message)
 	}
-	if m.activeTab == TabAIRaw {
-		return m.handleAIRawKey(msg)
+	if model.activeTab == TabAIRaw {
+		return model.handleAIRawKey(message)
 	}
 
 	// Alt+F cycles the Logs filter (String() hides Alt on letter presses,
 	// so check Keystroke()/Mod+Code like isCopyKey).
-	if msg.Keystroke() == "alt+f" ||
-		(msg.Mod&tea.ModAlt != 0 && msg.Mod&tea.ModCtrl == 0 &&
-			(msg.Code == 'f' || msg.Code == 'F' || msg.Text == "f" || msg.Text == "F")) {
-		switch m.logFilter {
+	if message.Keystroke() == "alt+f" ||
+		(message.Mod&tea.ModAlt != 0 && message.Mod&tea.ModCtrl == 0 &&
+			(message.Code == 'f' || message.Code == 'F' || message.Text == "f" || message.Text == "F")) {
+		switch model.logFilter {
 		case "all":
-			m.logFilter = "ai"
+			model.logFilter = "ai"
 		case "ai":
-			m.logFilter = "wa"
+			model.logFilter = "wa"
 		case "wa":
-			m.logFilter = "err"
+			model.logFilter = "err"
 		default:
-			m.logFilter = "all"
+			model.logFilter = "all"
 		}
-		m.logScroll = 0
-		m.logPaused = false
-		return m, nil
+		model.logScroll = 0
+		model.logPaused = false
+		return model, nil
 	}
 
 	// Ctrl+F toggles live Logs search input mode (Keystroke() plus Mod+Code,
 	// like the Alt+F filter above).
-	isLogSearchKey := msg.Keystroke() == "ctrl+f" ||
-		(msg.Mod&tea.ModCtrl != 0 && msg.Mod&tea.ModAlt == 0 &&
-			(msg.Code == 'f' || msg.Code == 'F' || msg.Text == "f" || msg.Text == "F"))
+	isLogSearchKey := message.Keystroke() == "ctrl+f" ||
+		(message.Mod&tea.ModCtrl != 0 && message.Mod&tea.ModAlt == 0 &&
+			(message.Code == 'f' || message.Code == 'F' || message.Text == "f" || message.Text == "F"))
 	if isLogSearchKey {
-		m.logSearching = true
-		return m, nil
+		model.logSearching = true
+		return model, nil
 	}
 
 	// While searching, printable characters edit the query; Enter keeps the
 	// filter active, Esc clears it (see below when not searching).
-	if m.logSearching {
+	if model.logSearching {
 		switch key {
 		case "enter":
-			m.logSearching = false
-			return m, nil
+			model.logSearching = false
+			return model, nil
 		case "esc":
-			m.logSearch = ""
-			m.logSearching = false
-			return m, nil
+			model.logSearch = ""
+			model.logSearching = false
+			return model, nil
 		case "backspace":
-			if r := []rune(m.logSearch); len(r) > 0 {
-				m.logSearch = string(r[:len(r)-1])
-				m.logScroll = 0
-				m.logPaused = false
+			if runes := []rune(model.logSearch); len(runes) > 0 {
+				model.logSearch = string(runes[:len(runes)-1])
+				model.logScroll = 0
+				model.logPaused = false
 			}
-			return m, nil
+			return model, nil
 		}
-		if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
-			text := msg.Text
+		if message.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+			text := message.Text
 			if text == "" {
 				// Fall back to String() for messages carrying only Code.
 				if key == "space" {
 					text = " "
-				} else if rs := []rune(key); len(rs) == 1 {
+				} else if runes := []rune(key); len(runes) == 1 {
 					text = key
 				}
 			}
-			var b strings.Builder
-			for _, r := range text {
-				if !unicode.IsControl(r) {
-					b.WriteRune(r)
+			var builder strings.Builder
+			for _, char := range text {
+				if !unicode.IsControl(char) {
+					builder.WriteRune(char)
 				}
 			}
-			if b.Len() > 0 {
-				m.logSearch += b.String()
-				m.logScroll = 0
-				m.logPaused = false
+			if builder.Len() > 0 {
+				model.logSearch += builder.String()
+				model.logScroll = 0
+				model.logPaused = false
 			}
 		}
-		return m, nil
+		return model, nil
 	}
 
 	switch key {
 	case "enter":
-		return m.runCommand()
+		return model.runCommand()
 	case "backspace":
-		if len(m.input) > 0 {
-			m.input = m.input[:len(m.input)-1]
+		if len(model.input) > 0 {
+			model.input = model.input[:len(model.input)-1]
 		}
-		return m, nil
+		return model, nil
 	case "esc":
-		if m.logSearch != "" {
-			m.logSearch = ""
-			m.logScroll = 0
-			m.logPaused = false
-			return m, nil
+		if model.logSearch != "" {
+			model.logSearch = ""
+			model.logScroll = 0
+			model.logPaused = false
+			return model, nil
 		}
-		m.input = nil
-		return m, nil
+		model.input = nil
+		return model, nil
 	case "up":
-		if len(m.cmdHistory) > 0 {
-			if m.cmdHistIdx == -1 {
-				m.cmdDraft = string(m.input)
-				m.cmdHistIdx = len(m.cmdHistory) - 1
-			} else if m.cmdHistIdx > len(m.cmdHistory)-1 {
-				m.cmdHistIdx = len(m.cmdHistory) - 1
-			} else if m.cmdHistIdx > 0 {
-				m.cmdHistIdx--
+		if len(model.cmdHistory) > 0 {
+			if model.cmdHistIdx == -1 {
+				model.cmdDraft = string(model.input)
+				model.cmdHistIdx = len(model.cmdHistory) - 1
+			} else if model.cmdHistIdx > len(model.cmdHistory)-1 {
+				model.cmdHistIdx = len(model.cmdHistory) - 1
+			} else if model.cmdHistIdx > 0 {
+				model.cmdHistIdx--
 			}
-			m.input = []rune(m.cmdHistory[m.cmdHistIdx])
+			model.input = []rune(model.cmdHistory[model.cmdHistIdx])
 		}
-		return m, nil
+		return model, nil
 	case "down":
-		if m.cmdHistIdx != -1 {
-			m.cmdHistIdx++
-			if m.cmdHistIdx >= len(m.cmdHistory) || m.cmdHistIdx < 0 {
-				m.cmdHistIdx = -1
-				m.input = []rune(m.cmdDraft)
+		if model.cmdHistIdx != -1 {
+			model.cmdHistIdx++
+			if model.cmdHistIdx >= len(model.cmdHistory) || model.cmdHistIdx < 0 {
+				model.cmdHistIdx = -1
+				model.input = []rune(model.cmdDraft)
 			} else {
-				m.input = []rune(m.cmdHistory[m.cmdHistIdx])
+				model.input = []rune(model.cmdHistory[model.cmdHistIdx])
 			}
 		}
-		return m, nil
+		return model, nil
 	case "pgup":
-		m.logScroll = clampInt(m.logScroll+m.logPageStep(), 0, m.logScrollLimit())
-		if m.logScroll > 0 {
-			m.logPaused = true
+		model.logScroll = clampInt(model.logScroll+model.logPageStep(), 0, model.logScrollLimit())
+		if model.logScroll > 0 {
+			model.logPaused = true
 		}
-		return m, nil
+		return model, nil
 	case "pgdown":
-		m.logScroll = clampInt(m.logScroll-m.logPageStep(), 0, m.logScrollLimit())
-		if m.logScroll == 0 {
-			m.logPaused = false
+		model.logScroll = clampInt(model.logScroll-model.logPageStep(), 0, model.logScrollLimit())
+		if model.logScroll == 0 {
+			model.logPaused = false
 		}
-		return m, nil
+		return model, nil
 	}
 
 	// Printable text goes to the console input.
 	switch key {
 	case "space":
-		m.input = append(m.input, ' ')
+		model.input = append(model.input, ' ')
 	case "":
 	default:
 		if !strings.Contains(key, "+") {
-			m.input = append(m.input, []rune(key)...)
+			model.input = append(model.input, []rune(key)...)
 		}
 	}
-	return m, nil
+	return model, nil
 }
 
 // isCopyKey reports whether msg is the copy shortcut (alt+c or ctrl+y).
 // Keystroke() is used because String() returns the plain text ("c") for
 // Alt+letter presses, hiding the modifier. ctrl+c is never matched here:
 // it stays the global quit key handled in handleKey.
-func isCopyKey(msg tea.KeyPressMsg) bool {
-	switch msg.Keystroke() {
+func isCopyKey(message tea.KeyPressMsg) bool {
+	switch message.Keystroke() {
 	case "alt+c", "ctrl+y":
 		return true
 	}
-	if msg.Mod&tea.ModAlt != 0 && msg.Mod&tea.ModCtrl == 0 {
-		if msg.Code == 'c' || msg.Code == 'C' || msg.Text == "c" || msg.Text == "C" {
+	if message.Mod&tea.ModAlt != 0 && message.Mod&tea.ModCtrl == 0 {
+		if message.Code == 'c' || message.Code == 'C' || message.Text == "c" || message.Text == "C" {
 			return true
 		}
 	}
-	if msg.Mod&tea.ModCtrl != 0 && msg.Mod&tea.ModAlt == 0 {
-		if msg.Code == 'y' || msg.Code == 'Y' || msg.Text == "y" || msg.Text == "Y" {
+	if message.Mod&tea.ModCtrl != 0 && message.Mod&tea.ModAlt == 0 {
+		if message.Code == 'y' || message.Code == 'Y' || message.Text == "y" || message.Text == "Y" {
 			return true
 		}
 	}

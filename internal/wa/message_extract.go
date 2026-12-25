@@ -9,78 +9,78 @@ import (
 // unwrapMessage strips WhatsApp wrapper messages (ephemeral, view-once,
 // edited, device-sent, ...) and returns the innermost payload message. The
 // loop is capped to guard against pathological nesting.
-func unwrapMessage(msg *waE2E.Message) *waE2E.Message {
-	for i := 0; i < 8 && msg != nil; i++ {
+func unwrapMessage(message *waE2E.Message) *waE2E.Message {
+	for i := 0; i < 8 && message != nil; i++ {
 		var inner *waE2E.Message
 		switch {
-		case msg.GetEphemeralMessage() != nil:
-			inner = msg.GetEphemeralMessage().GetMessage()
-		case msg.GetViewOnceMessage() != nil:
-			inner = msg.GetViewOnceMessage().GetMessage()
-		case msg.GetViewOnceMessageV2() != nil:
-			inner = msg.GetViewOnceMessageV2().GetMessage()
-		case msg.GetViewOnceMessageV2Extension() != nil:
-			inner = msg.GetViewOnceMessageV2Extension().GetMessage()
-		case msg.GetDocumentWithCaptionMessage() != nil:
-			inner = msg.GetDocumentWithCaptionMessage().GetMessage()
-		case msg.GetEditedMessage() != nil:
-			inner = msg.GetEditedMessage().GetMessage()
-		case msg.GetDeviceSentMessage() != nil:
-			inner = msg.GetDeviceSentMessage().GetMessage()
+		case message.GetEphemeralMessage() != nil:
+			inner = message.GetEphemeralMessage().GetMessage()
+		case message.GetViewOnceMessage() != nil:
+			inner = message.GetViewOnceMessage().GetMessage()
+		case message.GetViewOnceMessageV2() != nil:
+			inner = message.GetViewOnceMessageV2().GetMessage()
+		case message.GetViewOnceMessageV2Extension() != nil:
+			inner = message.GetViewOnceMessageV2Extension().GetMessage()
+		case message.GetDocumentWithCaptionMessage() != nil:
+			inner = message.GetDocumentWithCaptionMessage().GetMessage()
+		case message.GetEditedMessage() != nil:
+			inner = message.GetEditedMessage().GetMessage()
+		case message.GetDeviceSentMessage() != nil:
+			inner = message.GetDeviceSentMessage().GetMessage()
 		default:
-			return msg
+			return message
 		}
 		if inner == nil {
-			return msg
+			return message
 		}
-		msg = inner
+		message = inner
 	}
-	return msg
+	return message
 }
 
 // messageContextInfo returns the context info carried by the unwrapped
 // payload message, if any.
-func messageContextInfo(msg *waE2E.Message) *waE2E.ContextInfo {
-	msg = unwrapMessage(msg)
-	if msg == nil {
+func messageContextInfo(message *waE2E.Message) *waE2E.ContextInfo {
+	message = unwrapMessage(message)
+	if message == nil {
 		return nil
 	}
-	if ci := msg.GetExtendedTextMessage().GetContextInfo(); ci != nil {
+	if ci := message.GetExtendedTextMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
-	if ci := msg.GetImageMessage().GetContextInfo(); ci != nil {
+	if ci := message.GetImageMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
-	if ci := msg.GetVideoMessage().GetContextInfo(); ci != nil {
+	if ci := message.GetVideoMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
-	if ci := msg.GetDocumentMessage().GetContextInfo(); ci != nil {
+	if ci := message.GetDocumentMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
-	if ci := msg.GetStickerMessage().GetContextInfo(); ci != nil {
+	if ci := message.GetStickerMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
-	if ci := msg.GetAudioMessage().GetContextInfo(); ci != nil {
+	if ci := message.GetAudioMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
-	if ci := msg.GetLocationMessage().GetContextInfo(); ci != nil {
+	if ci := message.GetLocationMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
-	if ci := msg.GetLiveLocationMessage().GetContextInfo(); ci != nil {
+	if ci := message.GetLiveLocationMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
-	if ci := msg.GetContactMessage().GetContextInfo(); ci != nil {
+	if ci := message.GetContactMessage().GetContextInfo(); ci != nil {
 		return ci
 	}
 	return nil
 }
 
 // extractQuoted returns the quoted message text and sender JID, if any.
-func extractQuoted(msg *waE2E.Message) (string, string) {
-	if msg == nil {
+func extractQuoted(message *waE2E.Message) (string, string) {
+	if message == nil {
 		return "", ""
 	}
-	ctxInfo := messageContextInfo(msg)
+	ctxInfo := messageContextInfo(message)
 	if ctxInfo == nil {
 		return "", ""
 	}
@@ -111,88 +111,88 @@ func extractQuoted(msg *waE2E.Message) (string, string) {
 
 // extractStickerMessage unwraps wrapper messages and returns the sticker
 // message, if any.
-func extractStickerMessage(msg *waE2E.Message) *waE2E.StickerMessage {
-	msg = unwrapMessage(msg)
-	if msg == nil {
+func extractStickerMessage(message *waE2E.Message) *waE2E.StickerMessage {
+	message = unwrapMessage(message)
+	if message == nil {
 		return nil
 	}
-	return msg.GetStickerMessage()
+	return message.GetStickerMessage()
 }
 
 // extractImageMessage unwraps wrapper messages and returns the image
 // message, if any.
-func extractImageMessage(msg *waE2E.Message) *waE2E.ImageMessage {
-	msg = unwrapMessage(msg)
-	if msg == nil {
+func extractImageMessage(message *waE2E.Message) *waE2E.ImageMessage {
+	message = unwrapMessage(message)
+	if message == nil {
 		return nil
 	}
-	return msg.GetImageMessage()
+	return message.GetImageMessage()
 }
 
 // extractDocumentMessage unwraps wrapper messages and returns the document
 // message, if any.
-func extractDocumentMessage(msg *waE2E.Message) *waE2E.DocumentMessage {
-	msg = unwrapMessage(msg)
-	if msg == nil {
+func extractDocumentMessage(message *waE2E.Message) *waE2E.DocumentMessage {
+	message = unwrapMessage(message)
+	if message == nil {
 		return nil
 	}
-	return msg.GetDocumentMessage()
+	return message.GetDocumentMessage()
 }
 
 // extractText unwraps wrapper messages and returns the readable text of the
 // payload: conversation/extended text, media captions, poll questions,
 // location/contact labels, and button/list replies. A captionless document
 // yields "" (see extractQuoted for the filename fallback).
-func extractText(msg *waE2E.Message) string {
-	msg = unwrapMessage(msg)
-	if msg == nil {
+func extractText(message *waE2E.Message) string {
+	message = unwrapMessage(message)
+	if message == nil {
 		return ""
 	}
-	if text := msg.GetConversation(); text != "" {
+	if text := message.GetConversation(); text != "" {
 		return text
 	}
-	if ext := msg.GetExtendedTextMessage(); ext != nil {
+	if ext := message.GetExtendedTextMessage(); ext != nil {
 		return ext.GetText()
 	}
-	if img := msg.GetImageMessage(); img != nil {
+	if img := message.GetImageMessage(); img != nil {
 		return img.GetCaption()
 	}
-	if vid := msg.GetVideoMessage(); vid != nil {
+	if vid := message.GetVideoMessage(); vid != nil {
 		return vid.GetCaption()
 	}
-	if doc := msg.GetDocumentMessage(); doc != nil {
+	if doc := message.GetDocumentMessage(); doc != nil {
 		return doc.GetCaption()
 	}
 	for _, poll := range []*waE2E.PollCreationMessage{
-		msg.GetPollCreationMessage(),
-		msg.GetPollCreationMessageV2(),
-		msg.GetPollCreationMessageV3(),
-		msg.GetPollCreationMessageV5(),
-		msg.GetPollCreationMessageV6(),
+		message.GetPollCreationMessage(),
+		message.GetPollCreationMessageV2(),
+		message.GetPollCreationMessageV3(),
+		message.GetPollCreationMessageV5(),
+		message.GetPollCreationMessageV6(),
 	} {
 		if poll != nil {
 			return poll.GetName()
 		}
 	}
-	if loc := msg.GetLocationMessage(); loc != nil {
+	if loc := message.GetLocationMessage(); loc != nil {
 		if name := loc.GetName(); name != "" {
 			return name
 		}
 		return loc.GetAddress()
 	}
-	if live := msg.GetLiveLocationMessage(); live != nil {
+	if live := message.GetLiveLocationMessage(); live != nil {
 		return live.GetCaption()
 	}
-	if contact := msg.GetContactMessage(); contact != nil {
+	if contact := message.GetContactMessage(); contact != nil {
 		return contact.GetDisplayName()
 	}
-	if btn := msg.GetButtonsResponseMessage(); btn != nil {
+	if btn := message.GetButtonsResponseMessage(); btn != nil {
 		return btn.GetSelectedDisplayText()
 	}
-	if list := msg.GetListResponseMessage(); list != nil {
+	if list := message.GetListResponseMessage(); list != nil {
 		return list.GetTitle()
 	}
-	if tmpl := msg.GetTemplateButtonReplyMessage(); tmpl != nil {
+	if tmpl := message.GetTemplateButtonReplyMessage(); tmpl != nil {
 		return tmpl.GetSelectedDisplayText()
 	}
 	return ""

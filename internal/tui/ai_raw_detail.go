@@ -9,8 +9,8 @@ import (
 
 // renderAIRawRow renders one captured entry: selection prefix, timestamp,
 // colored direction (REQ cyan, RES emerald), user, and summary.
-func (m Model) renderAIRawRow(ev AIRawEvent, selected bool, width int) string {
-	dir := sanitizeText(ev.Direction)
+func (model Model) renderAIRawRow(event AIRawEvent, selected bool, width int) string {
+	dir := sanitizeText(event.Direction)
 	if dir == "" {
 		dir = "REQ"
 	}
@@ -21,9 +21,9 @@ func (m Model) renderAIRawRow(ev AIRawEvent, selected bool, width int) string {
 	case "RES":
 		dirStyle = lipgloss.NewStyle().Foreground(cEmerald)
 	}
-	ts := ev.At.Format("15:04:05")
-	user := sanitizeText(ev.User)
-	summary := sanitizeText(ev.Summary)
+	timestamp := event.At.Format("15:04:05")
+	user := sanitizeText(event.User)
+	summary := sanitizeText(event.Summary)
 
 	var prefix string
 	userStyle := lipgloss.NewStyle().Foreground(cText)
@@ -33,7 +33,7 @@ func (m Model) renderAIRawRow(ev AIRawEvent, selected bool, width int) string {
 	} else {
 		prefix = "  "
 	}
-	head := prefix + lipgloss.NewStyle().Foreground(cDim).Render(ts) + " " + dirStyle.Render(dir)
+	head := prefix + lipgloss.NewStyle().Foreground(cDim).Render(timestamp) + " " + dirStyle.Render(dir)
 	headW := lipgloss.Width(head)
 	if width <= 0 || headW >= width {
 		return truncateStyled(head, max(width, 0))

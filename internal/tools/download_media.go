@@ -101,7 +101,7 @@ func NewDownloadMediaTool() Tool {
 			},
 			"required": []string{"media_id"},
 		},
-		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+		Run: func(requestContext context.Context, args json.RawMessage) (string, error) {
 			var in struct {
 				MediaID string `json:"media_id"`
 				Path    string `json:"path"`
@@ -113,11 +113,11 @@ func NewDownloadMediaTool() Tool {
 			if mediaID == "" {
 				return "", fmt.Errorf("media_id is required")
 			}
-			downloader := MediaDownloaderFromContext(ctx)
+			downloader := MediaDownloaderFromContext(requestContext)
 			if downloader == nil {
 				return "", fmt.Errorf("media downloader unavailable")
 			}
-			data, mediaMime, fileName, kind, err := downloader(ctx, mediaID)
+			data, mediaMime, fileName, kind, err := downloader(requestContext, mediaID)
 			if err != nil {
 				return "", err
 			}
@@ -129,7 +129,7 @@ func NewDownloadMediaTool() Tool {
 				}
 				relPath = "incoming/" + safeName
 			}
-			target, err := resolveSandboxPath(UserWorkspaceFromContext(ctx), relPath)
+			target, err := resolveSandboxPath(UserWorkspaceFromContext(requestContext), relPath)
 			if err != nil {
 				return "", err
 			}

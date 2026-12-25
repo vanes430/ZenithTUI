@@ -32,19 +32,19 @@ type persistedMetrics struct {
 	TPSSamples        []tpsSample `json:"tps_samples,omitempty"`
 }
 
-// metricsFilePath returns the metrics persistence path (c.metricsPath when
+// metricsFilePath returns the metrics persistence path (client.metricsPath when
 // set, otherwise data/metrics.json).
-func (c *Client) metricsFilePath() string {
-	if c.metricsPath != "" {
-		return c.metricsPath
+func (client *Client) metricsFilePath() string {
+	if client.metricsPath != "" {
+		return client.metricsPath
 	}
 	return filepath.Join("data", "metrics.json")
 }
 
 // loadMetrics loads the persisted prompt-cache counters into the client. A
 // missing file is not an error: counters simply start at zero.
-func (c *Client) loadMetrics() error {
-	path := c.metricsFilePath()
+func (client *Client) loadMetrics() error {
+	path := client.metricsFilePath()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -56,17 +56,17 @@ func (c *Client) loadMetrics() error {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return fmt.Errorf("wa: parse metrics %s: %w", path, err)
 	}
-	c.metricsMu.Lock()
-	c.requests = m.Requests
-	c.cachedTokens = m.CachedTokens
-	c.promptTokens = m.PromptTokens
-	c.completionTokens = m.CompletionTokens
-	c.totalAIDuration = time.Duration(m.TotalAIDurationNS)
-	c.tpsSamples = append(c.tpsSamples[:0], m.TPSSamples...)
-	if len(c.tpsSamples) > maxTPSSamples {
-		c.tpsSamples = append(c.tpsSamples[:0], c.tpsSamples[len(c.tpsSamples)-maxTPSSamples:]...)
+	client.metricsMu.Lock()
+	client.requests = m.Requests
+	client.cachedTokens = m.CachedTokens
+	client.promptTokens = m.PromptTokens
+	client.completionTokens = m.CompletionTokens
+	client.totalAIDuration = time.Duration(m.TotalAIDurationNS)
+	client.tpsSamples = append(client.tpsSamples[:0], m.TPSSamples...)
+	if len(client.tpsSamples) > maxTPSSamples {
+		client.tpsSamples = append(client.tpsSamples[:0], client.tpsSamples[len(client.tpsSamples)-maxTPSSamples:]...)
 	}
-	c.metricsMu.Unlock()
+	client.metricsMu.Unlock()
 	return nil
 }
 
@@ -74,27 +74,27 @@ func (c *Client) loadMetrics() error {
 // changed since the last save. The counters are snapshotted and the dirty
 // flag cleared under metricsMu; on any write failure the flag is restored so
 // the next tick retries.
-func (c *Client) saveMetricsIfDirty() error {
-	c.metricsMu.Lock()
-	if !c.metricsDirty {
-		c.metricsMu.Unlock()
+func (client *Client) saveMetricsIfDirty() error {
+	client.metricsMu.Lock()
+	if !client.metricsDirty {
+		client.metricsMu.Unlock()
 		return nil
 	}
 	snap := persistedMetrics{
-		Requests:          c.requests,
-		CachedTokens:      c.cachedTokens,
-		PromptTokens:      c.promptTokens,
-		CompletionTokens:  c.completionTokens,
-		TotalAIDurationNS: int64(c.totalAIDuration),
-		TPSSamples:        append([]tpsSample(nil), c.tpsSamples...),
+		Requests:          client.requests,
+		CachedTokens:      client.cachedTokens,
+		PromptTokens:      client.promptTokens,
+		CompletionTokens:  client.completionTokens,
+		TotalAIDurationNS: int64(client.totalAIDuration),
+		TPSSamples:        append([]tpsSample(nil), client.tpsSamples...),
 	}
-	c.metricsDirty = false
-	c.metricsMu.Unlock()
+	client.metricsDirty = false
+	client.metricsMu.Unlock()
 
 	fail := func(err error) error {
-		c.metricsMu.Lock()
-		c.metricsDirty = true
-		c.metricsMu.Unlock()
+		client.metricsMu.Lock()
+		client.metricsDirty = true
+		client.metricsMu.Unlock()
 		return err
 	}
 
@@ -104,7 +104,7 @@ func (c *Client) saveMetricsIfDirty() error {
 	}
 	data = append(data, '\n')
 
-	path := c.metricsFilePath()
+	path := client.metricsFilePath()
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fail(fmt.Errorf("wa: create metrics dir: %w", err))
@@ -139,29 +139,29 @@ func (c *Client) saveMetricsIfDirty() error {
 
 // ResetMetrics zeroes the cumulative prompt-cache counters, persists them
 // immediately, and emits the zeroed values to the TUI.
-func (c *Client) ResetMetrics() error {
-	c.metricsMu.Lock()
-	c.requests = 0
-	c.cachedTokens = 0
-	c.promptTokens = 0
-	c.completionTokens = 0
-	c.totalAIDuration = 0
-	c.tpsSamples = nil
-	c.metricsDirty = true
-	c.metricsMu.Unlock()
-	if err := c.saveMetricsIfDirty(); err != nil {
+func (client *Client) ResetMetrics() error {
+	client.metricsMu.Lock()
+	client.requests = 0
+	client.cachedTokens = 0
+	client.promptTokens = 0
+	client.completionTokens = 0
+	client.totalAIDuration = 0
+	client.tpsSamples = nil
+	client.metricsDirty = true
+	client.metricsMu.Unlock()
+	if err := client.saveMetricsIfDirty(); err != nil {
 		return err
 	}
-	c.emitMetrics()
+	client.emitMetrics()
 	return nil
 }
 
 // rollingAvgTPSLocked computes Avg TPS over the last <=10 request samples
 // (sum of tokens / sum of duration in seconds); 0 when there are no samples
 // or the total duration is not positive. Caller must hold metricsMu.
-func (c *Client) rollingAvgTPSLocked() float64 {
+func (client *Client) rollingAvgTPSLocked() float64 {
 	var tokens, ms int64
-	for _, s := range c.tpsSamples {
+	for _, s := range client.tpsSamples {
 		tokens += s.Tokens
 		ms += s.DurationMs
 	}
@@ -173,52 +173,52 @@ func (c *Client) rollingAvgTPSLocked() float64 {
 
 // recordTPSSampleLocked appends one request sample to the rolling window,
 // trimming it to the last maxTPSSamples entries. Caller must hold metricsMu.
-func (c *Client) recordTPSSampleLocked(tokens int64, d time.Duration) {
-	c.tpsSamples = append(c.tpsSamples, tpsSample{Tokens: tokens, DurationMs: d.Milliseconds()})
-	if len(c.tpsSamples) > maxTPSSamples {
-		c.tpsSamples = append(c.tpsSamples[:0], c.tpsSamples[len(c.tpsSamples)-maxTPSSamples:]...)
+func (client *Client) recordTPSSampleLocked(tokens int64, d time.Duration) {
+	client.tpsSamples = append(client.tpsSamples, tpsSample{Tokens: tokens, DurationMs: d.Milliseconds()})
+	if len(client.tpsSamples) > maxTPSSamples {
+		client.tpsSamples = append(client.tpsSamples[:0], client.tpsSamples[len(client.tpsSamples)-maxTPSSamples:]...)
 	}
 }
 
 // emitMetrics emits the current cumulative prompt-cache counters to the TUI.
-func (c *Client) emitMetrics() {
-	c.metricsMu.Lock()
-	avgTPS := c.rollingAvgTPSLocked()
+func (client *Client) emitMetrics() {
+	client.metricsMu.Lock()
+	avgTPS := client.rollingAvgTPSLocked()
 	ev := tui.CacheMetricsEvent{
-		Requests:         c.requests,
-		CachedTokens:     c.cachedTokens,
-		PromptTokens:     c.promptTokens,
-		CompletionTokens: c.completionTokens,
+		Requests:         client.requests,
+		CachedTokens:     client.cachedTokens,
+		PromptTokens:     client.promptTokens,
+		CompletionTokens: client.completionTokens,
 		AvgTPS:           avgTPS,
 	}
-	c.metricsMu.Unlock()
-	if c.sink != nil {
-		c.sink.Emit(ev)
+	client.metricsMu.Unlock()
+	if client.sink != nil {
+		client.sink.Emit(ev)
 	}
 }
 
 // runMetricsSaver persists dirty prompt-cache counters every 5 seconds until
-// ctx is done, with one final save on shutdown.
-func (c *Client) runMetricsSaver(ctx context.Context) {
+// requestContext is done, with one final save on shutdown.
+func (client *Client) runMetricsSaver(requestContext context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-ctx.Done():
-			if err := c.saveMetricsIfDirty(); err != nil {
-				c.emitMetricsSaveWarn(err)
+		case <-requestContext.Done():
+			if err := client.saveMetricsIfDirty(); err != nil {
+				client.emitMetricsSaveWarn(err)
 			}
 			return
 		case <-ticker.C:
-			if err := c.saveMetricsIfDirty(); err != nil {
-				c.emitMetricsSaveWarn(err)
+			if err := client.saveMetricsIfDirty(); err != nil {
+				client.emitMetricsSaveWarn(err)
 			}
 		}
 	}
 }
 
-func (c *Client) emitMetricsSaveWarn(err error) {
-	if c.sink != nil {
-		c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: save metrics: %v", err), At: time.Now()})
+func (client *Client) emitMetricsSaveWarn(err error) {
+	if client.sink != nil {
+		client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: save metrics: %v", err), At: time.Now()})
 	}
 }

@@ -23,11 +23,11 @@ const defaultUserNamesPath = "data/user_names.json"
 // read lock with no disk I/O, and real changes are flushed asynchronously by
 // a single coalesced goroutine (see Flush for the synchronous path).
 type UserNames struct {
-	mu        sync.RWMutex
-	names     map[string]string
-	path      string
-	dirty     atomic.Bool
-	flushing  atomic.Bool
+	mu         sync.RWMutex
+	names      map[string]string
+	path       string
+	dirty      atomic.Bool
+	flushing   atomic.Bool
 	errHandler func(error)
 }
 
@@ -42,22 +42,22 @@ func NewUserNames(path string) *UserNames {
 
 // SetErrorHandler registers the callback invoked when an asynchronous flush
 // fails; the dirty flag stays set so the next change or Flush retries.
-func (u *UserNames) SetErrorHandler(fn func(error)) {
-	if u != nil {
-		u.errHandler = fn
+func (userNames *UserNames) SetErrorHandler(fn func(error)) {
+	if userNames != nil {
+		userNames.errHandler = fn
 	}
 }
 
 // Load reads the persisted cache from disk. A missing file returns an
 // os.ErrNotExist-wrapped error, which callers can ignore.
-func (u *UserNames) Load() error {
-	if u == nil {
+func (userNames *UserNames) Load() error {
+	if userNames == nil {
 		return nil
 	}
-	path := u.path
+	path := userNames.path
 	if path == "" {
 		path = defaultUserNamesPath
-		u.path = path
+		userNames.path = path
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -76,25 +76,25 @@ func (u *UserNames) Load() error {
 		}
 		names[d] = name
 	}
-	u.mu.Lock()
-	u.names = names
-	u.mu.Unlock()
+	userNames.mu.Lock()
+	userNames.names = names
+	userNames.mu.Unlock()
 	return nil
 }
 
 // Get returns the stored PushName for userDigits (a plain number, a JID, or
 // any key normalizeMemberKey understands), or "" when unknown.
-func (u *UserNames) Get(userDigits string) string {
-	if u == nil {
+func (userNames *UserNames) Get(userDigits string) string {
+	if userNames == nil {
 		return ""
 	}
 	d := normalizeMemberKey(userDigits)
 	if d == "" {
 		return ""
 	}
-	u.mu.RLock()
-	defer u.mu.RUnlock()
-	return u.names[d]
+	userNames.mu.RLock()
+	defer userNames.mu.RUnlock()
+	return userNames.names[d]
 }
 
 // Observe records pushName for userDigits and reports whether the stored
@@ -102,8 +102,8 @@ func (u *UserNames) Get(userDigits string) string {
 // under a read lock (zero write lock, zero disk I/O); a new or changed name
 // updates the map under the write lock, marks the cache dirty, and kicks a
 // coalesced asynchronous flush so the message hot path never blocks on disk.
-func (u *UserNames) Observe(userDigits, pushName string) bool {
-	if u == nil {
+func (userNames *UserNames) Observe(userDigits, pushName string) bool {
+	if userNames == nil {
 		return false
 	}
 	name := strings.TrimSpace(pushName)
@@ -114,38 +114,38 @@ func (u *UserNames) Observe(userDigits, pushName string) bool {
 	if d == "" {
 		return false
 	}
-	u.mu.RLock()
-	current, exists := u.names[d]
-	u.mu.RUnlock()
+	userNames.mu.RLock()
+	current, exists := userNames.names[d]
+	userNames.mu.RUnlock()
 	if exists && current == name {
 		return false
 	}
-	u.mu.Lock()
-	if u.names == nil {
-		u.names = make(map[string]string)
+	userNames.mu.Lock()
+	if userNames.names == nil {
+		userNames.names = make(map[string]string)
 	}
-	if cur, ok := u.names[d]; ok && cur == name {
-		u.mu.Unlock()
+	if cur, ok := userNames.names[d]; ok && cur == name {
+		userNames.mu.Unlock()
 		return false
 	}
-	u.names[d] = name
-	u.mu.Unlock()
-	u.dirty.Store(true)
-	u.kickFlush()
+	userNames.names[d] = name
+	userNames.mu.Unlock()
+	userNames.dirty.Store(true)
+	userNames.kickFlush()
 	return true
 }
 
 // Flush synchronously persists the cache when changes are pending. It is safe
 // to call concurrently with the asynchronous flusher (writes go to unique
 // temp files and land via atomic rename).
-func (u *UserNames) Flush() error {
-	if u == nil {
+func (userNames *UserNames) Flush() error {
+	if userNames == nil {
 		return nil
 	}
-	for u.dirty.Load() {
-		u.dirty.Store(false)
-		if err := u.saveSnapshot(); err != nil {
-			u.dirty.Store(true)
+	for userNames.dirty.Load() {
+		userNames.dirty.Store(false)
+		if err := userNames.saveSnapshot(); err != nil {
+			userNames.dirty.Store(true)
 			return err
 		}
 	}
@@ -153,55 +153,55 @@ func (u *UserNames) Flush() error {
 }
 
 // kickFlush starts the coalesced async flusher unless one is already running.
-func (u *UserNames) kickFlush() {
-	if u == nil || !u.flushing.CompareAndSwap(false, true) {
+func (userNames *UserNames) kickFlush() {
+	if userNames == nil || !userNames.flushing.CompareAndSwap(false, true) {
 		return
 	}
-	go u.flushLoop()
+	go userNames.flushLoop()
 }
 
 // flushLoop persists snapshots while the cache is dirty. On a write failure
 // the dirty flag is restored and the error reported, but no immediate retry
 // happens (the next Observe or Flush retries). A change landing while the
 // loop exits is picked up by the final dirty recheck.
-func (u *UserNames) flushLoop() {
+func (userNames *UserNames) flushLoop() {
 	failed := false
-	for u.dirty.Load() {
-		u.dirty.Store(false)
-		if err := u.saveSnapshot(); err != nil {
-			u.dirty.Store(true)
+	for userNames.dirty.Load() {
+		userNames.dirty.Store(false)
+		if err := userNames.saveSnapshot(); err != nil {
+			userNames.dirty.Store(true)
 			failed = true
-			if u.errHandler != nil {
-				u.errHandler(err)
+			if userNames.errHandler != nil {
+				userNames.errHandler(err)
 			}
 			break
 		}
 	}
-	u.flushing.Store(false)
-	if !failed && u.dirty.Load() {
-		u.kickFlush()
+	userNames.flushing.Store(false)
+	if !failed && userNames.dirty.Load() {
+		userNames.kickFlush()
 	}
 }
 
 // saveSnapshot copies the cache under a read lock and writes it atomically
 // without holding the lock during disk I/O.
-func (u *UserNames) saveSnapshot() error {
-	u.mu.RLock()
-	snap := make(map[string]string, len(u.names))
-	for d, name := range u.names {
+func (userNames *UserNames) saveSnapshot() error {
+	userNames.mu.RLock()
+	snap := make(map[string]string, len(userNames.names))
+	for d, name := range userNames.names {
 		snap[d] = name
 	}
-	u.mu.RUnlock()
-	return u.writeSnapshot(snap)
+	userNames.mu.RUnlock()
+	return userNames.writeSnapshot(snap)
 }
 
 // writeSnapshot atomically persists names: temp file in the same directory,
 // Sync, then Rename (same pattern as member_labels.go).
-func (u *UserNames) writeSnapshot(names map[string]string) error {
-	path := u.path
+func (userNames *UserNames) writeSnapshot(names map[string]string) error {
+	path := userNames.path
 	if path == "" {
 		path = defaultUserNamesPath
-		u.path = path
+		userNames.path = path
 	}
 	data, err := json.MarshalIndent(names, "", "  ")
 	if err != nil {
@@ -243,22 +243,22 @@ func (u *UserNames) writeSnapshot(names map[string]string) error {
 // UserName returns the stored PushName for a user ID: either a plain user ID
 // ('6281276274398', possibly a JID) or a group-scoped history key
 // ('<groupDigits>__<userDigits>'), whose user part is extracted first.
-func (c *Client) UserName(userID string) string {
-	if c == nil || c.userNames == nil {
+func (client *Client) UserName(userID string) string {
+	if client == nil || client.userNames == nil {
 		return ""
 	}
 	id := strings.TrimSpace(userID)
 	if idx := strings.LastIndex(id, "__"); idx >= 0 {
 		id = id[idx+2:]
 	}
-	return c.userNames.Get(id)
+	return client.userNames.Get(id)
 }
 
 // observeUserName reconciles a sender's PushName into the user-names cache;
 // unaffected by empty names and safe when the cache is not configured.
-func (c *Client) observeUserName(userDigits, pushName string) {
-	if c == nil || c.userNames == nil {
+func (client *Client) observeUserName(userDigits, pushName string) {
+	if client == nil || client.userNames == nil {
 		return
 	}
-	c.userNames.Observe(userDigits, pushName)
+	client.userNames.Observe(userDigits, pushName)
 }
