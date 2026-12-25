@@ -134,8 +134,11 @@ type Model struct {
 	activeTab Tab
 
 	// AI Raw tab state: bounded ring of captured raw AI requests/responses.
-	// aiRawFocus indexes aiRawEvents (oldest first); aiRawScroll scrolls the
-	// left list; aiRawDetailScroll scrolls the selected payload.
+	// aiRawFocus indexes filteredAIRawEvents() (oldest first within the
+	// filtered view); aiRawScroll scrolls the left list; aiRawDetailScroll
+	// scrolls the selected payload. aiRawFilter is the direction filter
+	// ("all", "req", or "res"); aiRawSearch is the live search query and
+	// aiRawSearching is true while it is being typed.
 	aiRawEvents          []AIRawEvent
 	aiRawFocus           int
 	aiRawScroll          int
@@ -143,6 +146,9 @@ type Model struct {
 	aiRawStatus          string
 	aiRawStatusErr       bool
 	aiRawCopyNoticeUntil time.Time
+	aiRawFilter          string
+	aiRawSearch          string
+	aiRawSearching       bool
 
 	// Prompts tab state. The file list is loaded lazily when the tab is
 	// opened; edits are made to promptsLines and written atomically on Save.
@@ -213,6 +219,7 @@ func NewModel(events EventChannel, maxLogs int) Model {
 		startedAt:    time.Now(),
 		expandedLogs: make(map[int]bool),
 		logFilter:    "all",
+		aiRawFilter:  "all",
 		cmdHistIdx:   -1,
 	}
 }
@@ -1239,7 +1246,7 @@ func (m Model) footerText() string {
 	case TabPrompts:
 		return "Alt+1..5 tabs  ·  Tab file  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
 	case TabAIRaw:
-		return "Alt+1..5 tabs  ·  ↑/↓ select  ·  PgUp/PgDn scroll  ·  Alt+C copy  ·  c clear  ·  Ctrl+C quit"
+		return "Alt+1..5 tabs  ·  ↑/↓ select  ·  PgUp/PgDn scroll  ·  f filter  ·  / search  ·  Alt+C copy  ·  c clear  ·  Ctrl+C quit"
 	default:
 		return "Alt+1..5 tabs  ·  Alt+F filter  ·  Ctrl+F search  ·  PgUp/PgDn scroll  ·  ↑/↓ history  ·  Ctrl+C quit"
 	}

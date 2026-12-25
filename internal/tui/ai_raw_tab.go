@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -42,40 +43,98 @@ func (m *Model) appendAIRawEvent(e AIRawEvent) {
 	e.Payload = strings.ReplaceAll(e.Payload, "\r\n", "\n")
 	e.Payload = strings.ReplaceAll(e.Payload, "\r", "\n")
 
-	following := len(m.aiRawEvents) == 0 || m.aiRawFocus == len(m.aiRawEvents)-1
+	// "Following" is tracked in filtered-view index space: the selection
+	// sits on the newest entry passing the active filter/search (or the
+	// filtered list is empty).
+	filteredBefore := m.filteredAIRawEvents()
+	following := len(filteredBefore) == 0 || m.aiRawFocus == len(filteredBefore)-1
 	m.aiRawEvents = append(m.aiRawEvents, e)
 	if len(m.aiRawEvents) > maxAIRawEvents {
 		drop := len(m.aiRawEvents) - maxAIRawEvents
+		// Keep the selection on the same event: shift it left by the
+		// number of dropped entries visible in the filtered view.
+		droppedVisible := 0
+		for _, old := range m.aiRawEvents[:drop] {
+			if m.aiRawEventMatches(old) {
+				droppedVisible++
+			}
+		}
 		m.aiRawEvents = m.aiRawEvents[drop:]
 		if !following {
-			m.aiRawFocus -= drop
+			m.aiRawFocus -= droppedVisible
 			if m.aiRawFocus < 0 {
 				m.aiRawFocus = 0
 			}
 		}
 	}
 	if following {
-		m.aiRawFocus = len(m.aiRawEvents) - 1
+		if n := len(m.filteredAIRawEvents()); n > 0 {
+			m.aiRawFocus = n - 1
+		} else {
+			m.aiRawFocus = 0
+		}
 		m.aiRawScroll = 0
 		m.aiRawDetailScroll = 0
 	}
 	m.clampAIRawState()
 }
 
+// aiRawEventMatches reports whether e passes the active direction
+// filter (case-insensitive) and live search (case-insensitive substring
+// over User, Model, Summary, Direction, and Payload).
+func (m Model) aiRawEventMatches(e AIRawEvent) bool {
+	dir := strings.ToLower(strings.TrimSpace(m.aiRawFilter))
+	if dir != "" && dir != "all" {
+		if !strings.EqualFold(e.Direction, dir) {
+			return false
+		}
+	}
+	q := strings.ToLower(strings.TrimSpace(m.aiRawSearch))
+	if q == "" {
+		return true
+	}
+	hay := strings.ToLower(e.User + " " + e.Model + " " + e.Summary + " " + e.Direction + " " + e.Payload)
+	return strings.Contains(hay, q)
+}
+
+// filteredAIRawEvents returns m.aiRawEvents filtered by aiRawFilter and
+// aiRawSearch, in storage order (oldest first).
+func (m Model) filteredAIRawEvents() []AIRawEvent {
+	if strings.TrimSpace(m.aiRawSearch) == "" &&
+		(m.aiRawFilter == "" || strings.EqualFold(m.aiRawFilter, "all")) {
+		return m.aiRawEvents
+	}
+	out := make([]AIRawEvent, 0, len(m.aiRawEvents))
+	for _, e := range m.aiRawEvents {
+		if m.aiRawEventMatches(e) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// resetAIRawSelection clears focus and scroll offsets when the filter/search changes.
+func (m *Model) resetAIRawSelection() {
+	m.aiRawFocus = 0
+	m.aiRawScroll = 0
+	m.aiRawDetailScroll = 0
+}
+
 // selectedAIRawEvent returns the highlighted captured event, if any.
-// aiRawFocus indexes aiRawEvents in storage order (oldest first).
+// aiRawFocus indexes filteredAIRawEvents() in storage order (oldest first).
 func (m Model) selectedAIRawEvent() (AIRawEvent, bool) {
-	if m.aiRawFocus < 0 || m.aiRawFocus >= len(m.aiRawEvents) {
+	filtered := m.filteredAIRawEvents()
+	if m.aiRawFocus < 0 || m.aiRawFocus >= len(filtered) {
 		return AIRawEvent{}, false
 	}
-	return m.aiRawEvents[m.aiRawFocus], true
+	return filtered[m.aiRawFocus], true
 }
 
 // clampAIRawState keeps the focus and scroll offsets within bounds. It does
 // not snap the list scroll to the focus: wheel scrolling may move away from
 // the selected entry (keyboard navigation re-ensures visibility instead).
 func (m *Model) clampAIRawState() {
-	n := len(m.aiRawEvents)
+	n := len(m.filteredAIRawEvents())
 	if n == 0 {
 		m.aiRawFocus = 0
 		m.aiRawScroll = 0
@@ -104,7 +163,7 @@ func (m *Model) clampAIRawState() {
 // ensureAIRawFocusVisible adjusts the list scroll so the selected entry
 // (displayed newest-at-top) stays inside the visible window.
 func (m *Model) ensureAIRawFocusVisible() {
-	n := len(m.aiRawEvents)
+	n := len(m.filteredAIRawEvents())
 	if n == 0 {
 		return
 	}
@@ -121,7 +180,7 @@ func (m *Model) ensureAIRawFocusVisible() {
 // press of Up moves toward newer entries (storage +1) and Down toward older
 // entries (storage -1); callers map keys accordingly.
 func (m *Model) moveAIRawFocus(delta int) {
-	n := len(m.aiRawEvents)
+	n := len(m.filteredAIRawEvents())
 	if n == 0 {
 		return
 	}
@@ -160,15 +219,77 @@ func (m Model) copySelectedAIRawPayload() (tea.Model, tea.Cmd) {
 
 // handleAIRawKey handles key presses while the AI Raw tab is active: ↑/↓
 // (and k/j detail scroll) navigate, PgUp/PgDn scroll the payload, Alt+C /
-// Ctrl+Y copies the selected payload, and c clears the capture ring.
+// Ctrl+Y copies the selected payload, c clears the capture ring, f cycles
+// the direction filter (all -> req -> res -> all), and / enters live
+// search input mode.
 func (m Model) handleAIRawKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// isCopyKey must be checked before the plain "c" clear below: String()
 	// hides the Alt modifier on Alt+C presses (see isCopyKey in model.go).
 	if isCopyKey(msg) {
 		return m.copySelectedAIRawPayload()
 	}
+	// While searching, printable chars edit the query; Enter keeps the
+	// filter active, Esc clears it (see below when not searching).
+	if m.aiRawSearching {
+		switch msg.String() {
+		case "enter":
+			m.aiRawSearching = false
+			return m, nil
+		case "esc":
+			m.aiRawSearch = ""
+			m.aiRawSearching = false
+			m.resetAIRawSelection()
+			return m, nil
+		case "backspace":
+			if r := []rune(m.aiRawSearch); len(r) > 0 {
+				m.aiRawSearch = string(r[:len(r)-1])
+				m.resetAIRawSelection()
+			}
+			return m, nil
+		}
+		if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+			text := msg.Text
+			if text == "" {
+				// Fall back to String() for messages carrying only Code.
+				if msg.String() == "space" {
+					text = " "
+				} else if rs := []rune(msg.String()); len(rs) == 1 {
+					text = msg.String()
+				}
+			}
+			var b strings.Builder
+			for _, r := range text {
+				if !unicode.IsControl(r) {
+					b.WriteRune(r)
+				}
+			}
+			if b.Len() > 0 {
+				m.aiRawSearch += b.String()
+				m.resetAIRawSelection()
+			}
+		}
+		return m, nil
+	}
 	l := m.aiRawLayout()
 	switch msg.String() {
+	case "f":
+		switch strings.ToLower(strings.TrimSpace(m.aiRawFilter)) {
+		case "all", "":
+			m.aiRawFilter = "req"
+		case "req":
+			m.aiRawFilter = "res"
+		default:
+			m.aiRawFilter = "all"
+		}
+		m.resetAIRawSelection()
+	case "/":
+		m.aiRawSearching = true
+		return m, nil
+	case "esc":
+		if m.aiRawSearch != "" {
+			m.aiRawSearch = ""
+			m.resetAIRawSelection()
+		}
 	case "up":
 		// Newest at top: Up selects the newer entry (storage +1).
 		m.moveAIRawFocus(1)
@@ -223,7 +344,8 @@ func (m Model) handleAIRawMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 	if msg.X < l.leftX || msg.X >= l.leftX+l.leftW {
 		return m, nil
 	}
-	n := len(m.aiRawEvents)
+	filtered := m.filteredAIRawEvents()
+	n := len(filtered)
 	if n == 0 {
 		return m, nil
 	}
@@ -271,7 +393,7 @@ func (m Model) handleAIRawWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
 		m.scrollAIRawDetail(delta)
 	} else if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
-		m.aiRawScroll = clampInt(m.aiRawScroll+delta, 0, max(0, len(m.aiRawEvents)-l.listH))
+		m.aiRawScroll = clampInt(m.aiRawScroll+delta, 0, max(0, len(m.filteredAIRawEvents())-l.listH))
 	}
 	return m, nil
 }
@@ -393,6 +515,7 @@ func (m Model) renderAIRaw(g *grid, x, y, w, h int) {
 
 	// Status pill on the top-right border (like Manage), or the transient
 	// "✓ Copied!" notice right after a copy.
+	topLeftLimit := x + w - 1
 	statusText := m.aiRawStatus
 	statusErr := m.aiRawStatusErr
 	if statusText == "" && time.Now().Before(m.aiRawCopyNoticeUntil) {
@@ -411,6 +534,40 @@ func (m Model) renderAIRaw(g *grid, x, y, w, h int) {
 			}
 			if sx := x + w - 1 - lipgloss.Width(pill); sx >= x+1 {
 				g.put(sx, y, pill)
+				topLeftLimit = sx - 1
+			}
+		}
+	}
+	// Live-search pill on the top border while searching or while the
+	// query stays active.
+	if m.aiRawSearching || m.aiRawSearch != "" {
+		label := "/ " + sanitizeText(m.aiRawSearch)
+		if m.aiRawSearching {
+			label += "█"
+		}
+		searchPill := renderPill(cCyan, cBg, true, label)
+		// Leave one border cell between the search bar and the status pill.
+		if maxW := topLeftLimit - (x + 2) - 1; maxW > 0 {
+			if lipgloss.Width(searchPill) > maxW {
+				searchPill = truncateStyled(searchPill, maxW)
+			}
+			g.put(x+2, y, searchPill)
+			topLeftLimit = x + 2 + lipgloss.Width(searchPill)
+		}
+	}
+	// Subtle direction-filter indicator pill on the top border when a
+	// non-"all" filter is active, right-aligned before the status pill.
+	filterNorm := strings.ToLower(strings.TrimSpace(m.aiRawFilter))
+	if filterNorm != "" && filterNorm != "all" {
+		filterPill := renderPill(cPillBg, cMuted, false, " "+strings.ToUpper(filterNorm)+" ")
+		pw := lipgloss.Width(filterPill)
+		if maxW := topLeftLimit - (x + 2); maxW > 0 {
+			if pw > maxW {
+				filterPill = truncateStyled(filterPill, maxW)
+				pw = lipgloss.Width(filterPill)
+			}
+			if sx := topLeftLimit - pw; sx >= x+2 {
+				g.put(sx, y, filterPill)
 			}
 		}
 	}
@@ -420,7 +577,15 @@ func (m Model) renderAIRaw(g *grid, x, y, w, h int) {
 	}
 
 	// Headers.
-	g.put(l.leftX, l.iy, sectionDivider(fmt.Sprintf("Captured · %d", len(m.aiRawEvents)), l.leftW))
+	filtered := m.filteredAIRawEvents()
+	leftTitle := fmt.Sprintf("Captured · %d", len(m.aiRawEvents))
+	if len(filtered) != len(m.aiRawEvents) {
+		leftTitle = fmt.Sprintf("Captured · %d/%d", len(filtered), len(m.aiRawEvents))
+	}
+	if fn := strings.ToLower(strings.TrimSpace(m.aiRawFilter)); fn != "" && fn != "all" {
+		leftTitle += " [" + strings.ToUpper(fn) + "]"
+	}
+	g.put(l.leftX, l.iy, sectionDivider(leftTitle, l.leftW))
 	ev, has := m.selectedAIRawEvent()
 	rightTitle := "Payload"
 	if has {
@@ -442,10 +607,14 @@ func (m Model) renderAIRaw(g *grid, x, y, w, h int) {
 	g.put(l.rightX, l.iy, sectionDivider(rightTitle, l.rightW))
 
 	// Left pane: newest entry at the top.
-	n := len(m.aiRawEvents)
+	n := len(filtered)
 	if n == 0 {
 		if l.listH > 0 {
-			g.put(l.leftX, l.listY, fitStyled(dimHint.Render("no captured AI traffic yet"), l.leftW))
+			msg := "no captured AI traffic yet"
+			if len(m.aiRawEvents) > 0 {
+				msg = "no matching AI traffic"
+			}
+			g.put(l.leftX, l.listY, fitStyled(dimHint.Render(msg), l.leftW))
 		}
 	} else {
 		scroll := clampInt(m.aiRawScroll, 0, max(0, n-l.listH))
@@ -455,7 +624,7 @@ func (m Model) renderAIRaw(g *grid, x, y, w, h int) {
 				break
 			}
 			storageIdx := n - 1 - displayIdx
-			line := m.renderAIRawRow(m.aiRawEvents[storageIdx], storageIdx == m.aiRawFocus, l.leftW)
+			line := m.renderAIRawRow(filtered[storageIdx], storageIdx == m.aiRawFocus, l.leftW)
 			g.put(l.leftX, l.listY+row, fitStyled(line, l.leftW))
 		}
 	}
