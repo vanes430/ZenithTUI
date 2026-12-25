@@ -186,3 +186,23 @@ func SandboxLimitsFromContext(ctx context.Context) SandboxLimits {
 	}
 	return limits
 }
+
+// MediaDownloader downloads a pending incoming media item (registered by
+// the WhatsApp layer under a short media ID) for the current user. It
+// returns the raw bytes plus the item's mime type, original file name (if
+// any), and kind ("image" | "sticker" | "document").
+type MediaDownloader func(ctx context.Context, mediaID string) (data []byte, mime, fileName, kind string, err error)
+
+type mediaDownloaderKey struct{}
+
+// WithMediaDownloader returns a context carrying fn as the media downloader.
+func WithMediaDownloader(ctx context.Context, fn MediaDownloader) context.Context {
+	return context.WithValue(ctx, mediaDownloaderKey{}, fn)
+}
+
+// MediaDownloaderFromContext returns the media downloader carried by ctx,
+// if any.
+func MediaDownloaderFromContext(ctx context.Context) MediaDownloader {
+	fn, _ := ctx.Value(mediaDownloaderKey{}).(MediaDownloader)
+	return fn
+}

@@ -105,6 +105,12 @@ type Client struct {
 	sandboxMu                sync.Mutex
 	sandboxMaxMBValue        int
 	sandboxTempTTLHoursValue int
+
+	// mediaMu guards pendingMedia and mediaSeq (on-demand downloadable
+	// incoming media, keyed by short ID; see media_store.go).
+	mediaMu      sync.Mutex
+	pendingMedia map[string]pendingMedia
+	mediaSeq     uint64
 }
 
 // NewClient creates a WhatsApp client. dbPath is the SQLite file backing the

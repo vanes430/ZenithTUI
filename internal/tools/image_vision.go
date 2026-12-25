@@ -11,18 +11,19 @@ import (
 )
 
 // NewImageVisionTool creates an image-only vision tool. It reads a local
-// image strictly inside data/temp/, detects its MIME type, and delegates the
-// analysis to analyze.
+// image from the caller's user sandbox (e.g. saved via download_media),
+// falling back to data/temp/ for backward compatibility, detects its MIME
+// type, and delegates the analysis to analyze.
 func NewImageVisionTool(analyze func(ctx context.Context, data []byte, mime, prompt string) (string, error)) Tool {
 	return Tool{
 		Name:        "image_vision",
-		Description: "Inspect and analyze an image saved in data/temp/.",
+		Description: "Inspect and analyze an image inside your user sandbox (e.g. downloaded via download_media from an incoming <media> tag). Legacy paths inside data/temp/ are also accepted.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"path": map[string]any{
 					"type":        "string",
-					"description": "Local image path inside data/temp/ (from <image path=...>)",
+					"description": "Local image path inside the user sandbox (e.g. from download_media), or a legacy path inside data/temp/",
 				},
 				"prompt": map[string]any{
 					"type":        "string",
@@ -46,18 +47,11 @@ func NewImageVisionTool(analyze func(ctx context.Context, data []byte, mime, pro
 			if clean == "." || clean == "" {
 				return "", fmt.Errorf("path is required")
 			}
-			tempRoot, err := filepath.Abs(filepath.Join("data", "temp"))
+			absPath, resolved, err := resolveImagePath(ctx, clean)
 			if err != nil {
-				return "", fmt.Errorf("resolve temp root: %w", err)
+				return "", err
 			}
-			absPath, err := filepath.Abs(clean)
-			if err != nil {
-				return "", fmt.Errorf("resolve path: %w", err)
-			}
-			rel, err := filepath.Rel(tempRoot, absPath)
-			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-				return "", fmt.Errorf("path must be inside data/temp/")
-			}
+			_ = resolved
 			data, err := os.ReadFile(absPath)
 			if err != nil {
 				return "", fmt.Errorf("read image file: %w", err)
@@ -69,6 +63,42 @@ func NewImageVisionTool(analyze func(ctx context.Context, data []byte, mime, pro
 			return analyze(ctx, data, mime, in.Prompt)
 		},
 	}
+}
+
+// resolveImagePath resolves clean first inside the caller's user sandbox
+// (via resolveSandboxPath) and falls back to a path strictly inside
+// data/temp/ for backward compatibility.
+func resolveImagePath(ctx context.Context, clean string) (string, bool, error) {
+	if root := UserWorkspaceFromContext(ctx); root != "" {
+		if abs, err := resolveSandboxPath(root, clean); err == nil {
+			return abs, true, nil
+		}
+	}
+	tempRoot, err := filepath.Abs(filepath.Join("data", "temp"))
+	if err != nil {
+		return "", false, fmt.Errorf("resolve temp root: %w", err)
+	}
+	if filepath.IsAbs(clean) {
+		absPath, err := filepath.Abs(clean)
+		if err != nil {
+			return "", false, fmt.Errorf("resolve path: %w", err)
+		}
+		rel, err := filepath.Rel(tempRoot, absPath)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return "", false, fmt.Errorf("path must be inside the user sandbox or data/temp/")
+		}
+		return absPath, false, nil
+	}
+	// Relative paths are tried inside data/temp/ as a fallback.
+	absPath, err := filepath.Abs(filepath.Join(tempRoot, clean))
+	if err != nil {
+		return "", false, fmt.Errorf("resolve path: %w", err)
+	}
+	rel, err := filepath.Rel(tempRoot, absPath)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", false, fmt.Errorf("path must be inside the user sandbox or data/temp/")
+	}
+	return absPath, false, nil
 }
 
 func detectImageMIME(path string, data []byte) (string, bool) {

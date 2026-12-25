@@ -432,6 +432,9 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 		replyCtx = tools.WithReminderCanceller(replyCtx, func(sctx context.Context, id string) (bool, error) {
 			return c.cancelReminder(replyToChat, id)
 		})
+		replyCtx = tools.WithMediaDownloader(replyCtx, func(dctx context.Context, mediaID string) ([]byte, string, string, string, error) {
+			return c.downloadPendingMedia(dctx, userID, mediaID)
+		})
 		replyCtx = tools.WithSandboxLimits(replyCtx, tools.SandboxLimits{MaxMB: c.sandboxMaxMB(), TempTTLHours: c.sandboxTempTTLHours()})
 		isPrivate := replyTo.Server != types.GroupServer
 		if isPrivate {
