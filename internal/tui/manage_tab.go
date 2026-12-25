@@ -1022,7 +1022,7 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, w
 		prefix = "  "
 	}
 	metaStyle := lipgloss.NewStyle().Foreground(cMuted)
-	metaRendered := metaStyle.Render(fmt.Sprintf("%d msgs · ~%s", u.Messages, formatEstTokens(u.EstTokens)))
+	metaRendered := metaStyle.Render(fmt.Sprintf("u:%d b:%d · ~%s", u.UserMsgs, u.BotMsgs, formatEstTokens(u.EstTokens)))
 	if u.HasMemory {
 		metaRendered += " " + lipgloss.NewStyle().Foreground(cEmerald).Render("[mem]")
 	}
