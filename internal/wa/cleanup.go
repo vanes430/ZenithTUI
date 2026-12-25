@@ -86,7 +86,7 @@ func (c *Client) cleanupOnce() {
 			continue
 		}
 		userDir := filepath.Join(workspacesRoot, u.Name())
-		total, err := dirSize(userDir)
+		total, err := directorySize(userDir)
 		if err != nil {
 			c.emitCleanupLog(fmt.Sprintf("sandbox cleanup: size %s: %v", userDir, err))
 			continue
@@ -128,8 +128,8 @@ func (c *Client) cleanupDir(dir string, cutoff time.Time, pruneRoot bool) (freed
 	return freed, count
 }
 
-// dirSize returns the total size of regular files under dir.
-func dirSize(dir string) (int64, error) {
+// directorySize returns the total size of regular files under dir.
+func directorySize(dir string) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

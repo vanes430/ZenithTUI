@@ -134,14 +134,14 @@ func sectionDivider(title string, width int) string {
 	return titleStyle.Render(t) + " " + ruleStyle.Render(strings.Repeat("─", ruleW))
 }
 
-// osc8Link wraps label in an OSC 8 terminal hyperlink to url.
-func osc8Link(url, label string) string {
+// hyperlink wraps label in an OSC 8 terminal hyperlink to url.
+func hyperlink(url, label string) string {
 	return "\x1b]8;;" + url + "\x1b\\" + label + "\x1b]8;;\x1b\\"
 }
 
-// osc8Target returns the URI of an OSC 8 hyperlink sequence and whether seq
+// hyperlinkTarget returns the URI of an OSC 8 hyperlink sequence and whether seq
 // is an OSC 8 sequence. An empty URI denotes a close sequence.
-func osc8Target(seq string) (string, bool) {
+func hyperlinkTarget(seq string) (string, bool) {
 	if !strings.HasPrefix(seq, "\x1b]8;") {
 		return "", false
 	}

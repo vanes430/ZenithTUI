@@ -62,8 +62,8 @@ func (m Model) handleMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// selBounds returns the selection endpoints normalized in reading order.
-func (m Model) selBounds() (startX, startY, endX, endY int) {
+// selectionBounds returns the selection endpoints normalized in reading order.
+func (m Model) selectionBounds() (startX, startY, endX, endY int) {
 	startX, startY, endX, endY = m.selAnchorX, m.selAnchorY, m.selEndX, m.selEndY
 	if startY > endY || (startY == endY && startX > endX) {
 		startX, endX = endX, startX
@@ -85,7 +85,7 @@ func (m Model) selectedLogText() string {
 	}
 	layout := m.layoutLogs(lx+1, ly+1, lw-3, lh-2)
 	textW := iw
-	startX, startY, endX, endY := m.selBounds()
+	startX, startY, endX, endY := m.selectionBounds()
 	startY = clampInt(startY, 0, ih-1)
 	endY = clampInt(endY, 0, ih-1)
 	var out []string

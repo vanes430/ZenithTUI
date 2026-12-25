@@ -151,16 +151,16 @@ func NewBrowserFetchTool(apiKey string, cleaner func(ctx context.Context, query,
 					}
 					clean, err := cleaner(ctx, query, raw)
 					if err == nil && strings.TrimSpace(clean) != "" {
-						return capChars(clean, 12000), nil
+						return truncateToMaxCharacters(clean, 12000), nil
 					}
 				}
 			}
-			return capChars(raw, 12000), nil
+			return truncateToMaxCharacters(raw, 12000), nil
 		},
 	}
 }
 
-func capChars(s string, max int) string {
+func truncateToMaxCharacters(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}

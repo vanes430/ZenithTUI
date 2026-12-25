@@ -33,11 +33,11 @@ func (m Model) aiRawPanelBounds() (x, y, w, h int) {
 	if h <= 0 {
 		h = 40
 	}
-	h -= tabH + m.footerHeight()
+	h -= tabHeight + m.footerHeight()
 	if h < 0 {
 		h = 0
 	}
-	return 0, tabH, w, h
+	return 0, tabHeight, w, h
 }
 
 // aiRawLayout computes the ~30/70 master-detail inner layout, reserving the
@@ -258,71 +258,4 @@ func (m Model) renderAIRaw(g *grid, x, y, w, h int) {
 		}
 		g.put(l.rightX, l.detailY+row, fitStyled(textStyle.Render(lines[idx]), l.rightW))
 	}
-}
-
-// renderAIRawRow renders one captured entry: selection prefix, timestamp,
-// colored direction (REQ cyan, RES emerald), user, and summary.
-func (m Model) renderAIRawRow(ev AIRawEvent, selected bool, width int) string {
-	dir := sanitizeText(ev.Direction)
-	if dir == "" {
-		dir = "REQ"
-	}
-	dirStyle := lipgloss.NewStyle().Foreground(cMuted)
-	switch strings.ToUpper(dir) {
-	case "REQ":
-		dirStyle = lipgloss.NewStyle().Foreground(cCyan)
-	case "RES":
-		dirStyle = lipgloss.NewStyle().Foreground(cEmerald)
-	}
-	ts := ev.At.Format("15:04:05")
-	user := sanitizeText(ev.User)
-	summary := sanitizeText(ev.Summary)
-
-	var prefix string
-	userStyle := lipgloss.NewStyle().Foreground(cText)
-	if selected {
-		prefix = lipgloss.NewStyle().Foreground(cIndigo).Render("▌ ")
-		userStyle = lipgloss.NewStyle().Foreground(cBright)
-	} else {
-		prefix = "  "
-	}
-	head := prefix + lipgloss.NewStyle().Foreground(cDim).Render(ts) + " " + dirStyle.Render(dir)
-	headW := lipgloss.Width(head)
-	if width <= 0 || headW >= width {
-		return truncateStyled(head, max(width, 0))
-	}
-	// Remaining room for " user summary" (one separator space before user,
-	// one before summary).
-	room := width - headW - 1
-	if room <= 0 {
-		return truncateStyled(head, width)
-	}
-	userShown := user
-	if lipgloss.Width(userShown) > room {
-		if room == 1 {
-			userShown = ansi.Truncate(userShown, room, "")
-		} else {
-			userShown = ansi.Truncate(userShown, room, "…")
-		}
-		summary = ""
-	} else if summary != "" {
-		sumRoom := room - lipgloss.Width(userShown) - 1
-		if sumRoom <= 0 {
-			summary = ""
-		} else if lipgloss.Width(summary) > sumRoom {
-			if sumRoom == 1 {
-				summary = ansi.Truncate(summary, sumRoom, "")
-			} else {
-				summary = ansi.Truncate(summary, sumRoom, "…")
-			}
-		}
-	}
-	line := head
-	if userShown != "" {
-		line += " " + userStyle.Render(userShown)
-	}
-	if summary != "" {
-		line += " " + lipgloss.NewStyle().Foreground(cMuted).Render(summary)
-	}
-	return truncateStyled(line, width)
 }

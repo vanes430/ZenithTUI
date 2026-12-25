@@ -178,10 +178,10 @@ func promptCursorVisualRow(rows []promptVisualRow, cursorRow, cursorCol int) (in
 	return 0, 0
 }
 
-// promptColAtDisplay maps a target display cell within a logical line to
+// promptColumnAtDisplay maps a target display cell within a logical line to
 // the nearest rune-column boundary in [start, end]. Clicking past the last
 // cell lands at end; clicking inside a tab lands at its trailing edge.
-func promptColAtDisplay(runes []rune, start, end, targetDisp int) int {
+func promptColumnAtDisplay(runes []rune, start, end, targetDisp int) int {
 	if targetDisp < 0 {
 		targetDisp = 0
 	}

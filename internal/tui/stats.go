@@ -60,29 +60,29 @@ func barWithColor(pct float64, width int, col color.Color) string {
 		dimStyle.Render(strings.Repeat("░", width-filled))
 }
 
-// formatCompact renders n in compact K/M/B notation with one decimal place,
+// formatCompactNumber renders n in compact K/M/B notation with one decimal place,
 // trimming a trailing ".0" (e.g. 540, 1.2K, 15K, 2.4M, 1.1B).
-func formatCompact(n int64) string {
+func formatCompactNumber(n int64) string {
 	switch {
 	case n < 1_000:
 		return fmt.Sprintf("%d", n)
 	case n < 1_000_000:
-		return trimZero(fmt.Sprintf("%.1fK", float64(n)/1_000))
+		return trimTrailingZero(fmt.Sprintf("%.1fK", float64(n)/1_000))
 	case n < 1_000_000_000:
-		return trimZero(fmt.Sprintf("%.1fM", float64(n)/1_000_000))
+		return trimTrailingZero(fmt.Sprintf("%.1fM", float64(n)/1_000_000))
 	default:
-		return trimZero(fmt.Sprintf("%.1fB", float64(n)/1_000_000_000))
+		return trimTrailingZero(fmt.Sprintf("%.1fB", float64(n)/1_000_000_000))
 	}
 }
 
-// trimZero removes a trailing ".0" from a formatted compact number.
-func trimZero(s string) string {
+// trimTrailingZero removes a trailing ".0" from a formatted compact number.
+func trimTrailingZero(s string) string {
 	return strings.TrimSuffix(s, ".0")
 }
 
-// kvRow renders a dim label + bright value pair padded to width. The value is
+// keyValueRow renders a dim label + bright value pair padded to width. The value is
 // truncated so the row never exceeds width.
-func kvRow(label, value string, width int) string {
+func keyValueRow(label, value string, width int) string {
 	if width <= 0 {
 		return ""
 	}
@@ -155,16 +155,16 @@ func threadStatus(busy bool) string {
 	return lipgloss.NewStyle().Foreground(cEmerald).Render("○ IDLE")
 }
 
-// fifoStatus renders the FIFO queue depth as colored text.
-func fifoStatus(queued int) string {
+// queueStatus renders the FIFO queue depth as colored text.
+func queueStatus(queued int) string {
 	if queued > 0 {
 		return lipgloss.NewStyle().Foreground(cCyan).Render(fmt.Sprintf("queue %d", queued))
 	}
 	return lipgloss.NewStyle().Foreground(cIndigo).Render("0")
 }
 
-// pctText renders a percentage in threshold-colored plain text.
-func pctText(pct float64, col color.Color) string {
+// percentText renders a percentage in threshold-colored plain text.
+func percentText(pct float64, col color.Color) string {
 	return lipgloss.NewStyle().Foreground(col).Render(fmt.Sprintf("%.0f%%", pct))
 }
 
@@ -195,14 +195,14 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 	put(coloredDivider("HOST", iw, cIndigo))
 	if st.hostRAMTotalMB > 0 {
 		ramBg := thresholdColor(st.hostRAMPct)
-		put(kvRow("RAM", pctText(st.hostRAMPct, ramBg)+" "+
+		put(keyValueRow("RAM", percentText(st.hostRAMPct, ramBg)+" "+
 			kvLabel.Render(fmt.Sprintf("%d/%d MB", st.hostRAMUsedMB, st.hostRAMTotalMB)), iw))
 		put("  " + colorBar(st.hostRAMPct, min(iw-4, 24)))
 	} else {
-		put(kvRow("RAM", "n/a", iw))
+		put(keyValueRow("RAM", "n/a", iw))
 	}
-	put(kvRow("Load", colored(fmt.Sprintf("%.2f %.2f %.2f", st.load1, st.load5, st.load15), cAmber), iw))
-	put(kvRow("Uptime", colored(formatDuration(st.uptime()), cCyan), iw))
+	put(keyValueRow("Load", colored(fmt.Sprintf("%.2f %.2f %.2f", st.load1, st.load5, st.load15), cAmber), iw))
+	put(keyValueRow("Uptime", colored(formatDuration(st.uptime()), cCyan), iw))
 	blank()
 
 	// --- Bot section ---
@@ -213,20 +213,20 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 		botNum = "-"
 		botNumCol = cRose
 	}
-	put(kvRow("Bot Number", colored(botNum, botNumCol), iw))
+	put(keyValueRow("Bot Number", colored(botNum, botNumCol), iw))
 	procRAMPct := 0.0
 	if st.procSysMB > 0 {
 		procRAMPct = float64(st.procAllocMB) / float64(st.procSysMB) * 100
 	}
 	procRAMBg := thresholdColor(procRAMPct)
-	put(kvRow("Process RAM", pctText(procRAMPct, procRAMBg)+" "+
+	put(keyValueRow("Process RAM", percentText(procRAMPct, procRAMBg)+" "+
 		kvLabel.Render(fmt.Sprintf("%d/%d MB", st.procAllocMB, st.procSysMB)), iw))
 	put("  " + colorBar(procRAMPct, min(iw-4, 24)))
-	put(kvRow("Goroutines", colored(fmt.Sprintf("%d", st.goroutines), cViolet), iw))
-	put(kvRow("Sessions", colored(fmt.Sprintf("%d active", len(m.sessions)), cIndigo), iw))
-	put(kvRow("Thread 1", threadStatus(m.workerBusy >= 1), iw))
-	put(kvRow("Thread 2", threadStatus(m.workerBusy >= 2), iw))
-	put(kvRow("FIFO", fifoStatus(m.workerQueued), iw))
+	put(keyValueRow("Goroutines", colored(fmt.Sprintf("%d", st.goroutines), cViolet), iw))
+	put(keyValueRow("Sessions", colored(fmt.Sprintf("%d active", len(m.sessions)), cIndigo), iw))
+	put(keyValueRow("Thread 1", threadStatus(m.workerBusy >= 1), iw))
+	put(keyValueRow("Thread 2", threadStatus(m.workerBusy >= 2), iw))
+	put(keyValueRow("FIFO", queueStatus(m.workerQueued), iw))
 	blank()
 
 	// --- Cache section ---
@@ -239,17 +239,17 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 	case hit >= 20:
 		hitBg = cAmber
 	}
-	put(kvRow("Cache Hit", pctText(hit, hitBg), iw))
+	put(keyValueRow("Cache Hit", percentText(hit, hitBg), iw))
 	put("  " + cacheHitColorBar(hit, min(iw-4, 24)))
-	put(kvRow("Requests", colored(fmt.Sprintf("%d", m.requests), cIndigo), iw))
-	put(kvRow("Input", colored(formatCompact(m.promptTokens), cCyan), iw))
-	put(kvRow("Output", colored(formatCompact(m.completionTokens), cEmerald), iw))
-	put(kvRow("Cached", colored(formatCompact(m.cachedTokens), cAmber), iw))
+	put(keyValueRow("Requests", colored(fmt.Sprintf("%d", m.requests), cIndigo), iw))
+	put(keyValueRow("Input", colored(formatCompactNumber(m.promptTokens), cCyan), iw))
+	put(keyValueRow("Output", colored(formatCompactNumber(m.completionTokens), cEmerald), iw))
+	put(keyValueRow("Cached", colored(formatCompactNumber(m.cachedTokens), cAmber), iw))
 	tpsText := colored("-", cRose)
 	if m.avgTPS > 0 {
 		tpsText = colored(fmt.Sprintf("%.1f tok/s", m.avgTPS), cEmerald)
 	}
-	put(kvRow("Avg TPS", tpsText, iw))
+	put(keyValueRow("Avg TPS", tpsText, iw))
 
 	// QR pairing card while pairing.
 	if m.qrLink != "" && row+4 < ih {
@@ -260,7 +260,7 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 			BorderForeground(cAmber).
 			Padding(0, 1)
 		cardText := dimHint.Render("Scan to link a device") + "\n" +
-			osc8Link(m.qrLink, clickHereStyle.Render("[ Click Here ]"))
+			hyperlink(m.qrLink, clickHereStyle.Render("[ Click Here ]"))
 		lines := strings.Split(card.Render(cardText), "\n")
 		for _, ln := range lines {
 			if row >= ih {

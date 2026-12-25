@@ -212,7 +212,7 @@ func (m Model) handleManageWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 type manageButton struct {
 	action   string
 	rendered string
-	hit      btnHit
+	hit      buttonHit
 }
 
 // manageButtons returns the capsule buttons at the bottom of both columns,
@@ -249,7 +249,7 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 		buttons = append(buttons, manageButton{
 			action:   d.action,
 			rendered: rendered,
-			hit:      btnHit{x: cursor, y: l.btnY, w: pw},
+			hit:      buttonHit{x: cursor, y: l.btnY, w: pw},
 		})
 		cursor += pw + 1
 	}
@@ -270,7 +270,7 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 		buttons = append(buttons, manageButton{
 			action:   "toggle",
 			rendered: rendered,
-			hit:      btnHit{x: x, y: l.btnY, w: pw},
+			hit:      buttonHit{x: x, y: l.btnY, w: pw},
 		})
 	}
 	return buttons

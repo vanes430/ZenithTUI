@@ -1,11 +1,9 @@
 package tui
 
 import (
-	"image/color"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 )
 
 // handlePromptsRightClick copies the current prompt when right-clicking
@@ -51,7 +49,7 @@ func (m Model) promptsEditorPosAt(x, y int) (row, col int, ok bool) {
 	vr := rows[visRow]
 	targetDisp := clampInt(x-(l.rightX+gw), 0, textW)
 	runes := []rune(m.promptsLines[vr.lineIdx])
-	return vr.lineIdx, clampInt(promptColAtDisplay(runes, vr.start, vr.end, targetDisp), 0, len(runes)), true
+	return vr.lineIdx, clampInt(promptColumnAtDisplay(runes, vr.start, vr.end, targetDisp), 0, len(runes)), true
 }
 
 // handlePromptsMouseClick anchors a potential Prompts drag selection on a
@@ -115,9 +113,9 @@ func (m Model) handlePromptsMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.
 	return m, nil
 }
 
-// promptsSelBounds returns the Prompts selection endpoints normalized in
+// promptsSelectionBounds returns the Prompts selection endpoints normalized in
 // reading order (start <= end by logical line, then column).
-func (m Model) promptsSelBounds() (startRow, startCol, endRow, endCol int) {
+func (m Model) promptsSelectionBounds() (startRow, startCol, endRow, endCol int) {
 	startRow, startCol = m.promptsSelAnchorRow, m.promptsSelAnchorCol
 	endRow, endCol = m.promptsSelEndRow, m.promptsSelEndCol
 	if startRow > endRow || (startRow == endRow && startCol > endCol) {
@@ -136,7 +134,7 @@ func (m Model) promptsSelectedText() string {
 	if len(m.promptsLines) == 0 {
 		return ""
 	}
-	startRow, startCol, endRow, endCol := m.promptsSelBounds()
+	startRow, startCol, endRow, endCol := m.promptsSelectionBounds()
 	startRow = clampInt(startRow, 0, len(m.promptsLines)-1)
 	endRow = clampInt(endRow, 0, len(m.promptsLines)-1)
 	var out []string
@@ -224,7 +222,7 @@ func (m Model) handlePromptsMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) 
 // motion maps to the same vertical visual scroll because long lines now
 // soft-wrap instead of scrolling sideways.
 func (m Model) handlePromptsWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if msg.Y < tabH {
+	if msg.Y < tabHeight {
 		return m, nil
 	}
 	l := m.promptsLayout()
@@ -252,60 +250,4 @@ func (m Model) handlePromptsWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
-}
-
-// promptPill is one action pill on the Prompts panel's bottom border.
-type promptPill struct {
-	action   string
-	rendered string
-	hit      btnHit
-}
-
-// promptsPills renders the Save and Reload pills right-aligned on the Prompts
-// panel's bottom border and returns their exact screen hit boxes.
-func (m Model) promptsPills() []promptPill {
-	x, y, w, h := m.promptsPanelBounds()
-	if w < 2 || h < 2 {
-		return nil
-	}
-	saveFg := cDim
-	if m.promptsDirty {
-		saveFg = cEmerald
-	}
-	defs := []struct {
-		label  string
-		action string
-		fg     color.Color
-	}{
-		{"[Ctrl+S] Save", "save", saveFg},
-		{"Reload", "reload", cIndigo},
-	}
-	rendered := make([]string, len(defs))
-	total := 0
-	for i, d := range defs {
-		rendered[i] = renderPill(cPillBg, d.fg, false, d.label)
-		total += lipgloss.Width(rendered[i])
-		if i > 0 {
-			total++
-		}
-	}
-	by := y + h - 1
-	cursor := x + w - 1 - total
-	if cursor < x+1 {
-		cursor = x + 1
-	}
-	var pills []promptPill
-	for i, d := range defs {
-		pw := lipgloss.Width(rendered[i])
-		if cursor+pw > x+w-1 {
-			continue
-		}
-		pills = append(pills, promptPill{
-			action:   d.action,
-			rendered: rendered[i],
-			hit:      btnHit{x: cursor, y: by, w: pw},
-		})
-		cursor += pw + 1
-	}
-	return pills
 }

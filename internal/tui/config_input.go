@@ -180,7 +180,7 @@ func (m Model) handleConfigMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 
 // handleConfigWheel scrolls the Config form with the mouse wheel.
 func (m Model) handleConfigWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
-	if msg.Y < tabH {
+	if msg.Y < tabHeight {
 		return m, nil
 	}
 	switch msg.Button {

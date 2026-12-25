@@ -103,7 +103,7 @@ func (c *Client) reactToMessage(ctx context.Context, info types.MessageInfo, emo
 // resolveWhitelistTarget resolves /whitelist add|del's argument to a
 // digits-only phone number, falling back to ContextInfo mentioned JIDs.
 func (c *Client) resolveWhitelistTarget(ctx context.Context, arg string, evt *events.Message) string {
-	if p := c.resolveWhitelistPhoneArg(ctx, arg); p != "" {
+	if p := c.resolveWhitelistPhoneArgument(ctx, arg); p != "" {
 		return p
 	}
 	if evt == nil || evt.Message == nil {
@@ -119,7 +119,7 @@ func (c *Client) resolveWhitelistTarget(ctx context.Context, arg string, evt *ev
 			continue
 		}
 		if j.Server == types.HiddenUserServer {
-			if p := c.lidToPN(ctx, j.User); p != "" {
+			if p := c.resolveLIDToPhoneNumber(ctx, j.User); p != "" {
 				return p
 			}
 		}
@@ -130,9 +130,9 @@ func (c *Client) resolveWhitelistTarget(ctx context.Context, arg string, evt *ev
 	return ""
 }
 
-// resolveWhitelistPhoneArg parses a whitelist command argument (phone number,
+// resolveWhitelistPhoneArgument parses a whitelist command argument (phone number,
 // @mention or JID) into a digits-only phone number.
-func (c *Client) resolveWhitelistPhoneArg(ctx context.Context, arg string) string {
+func (c *Client) resolveWhitelistPhoneArgument(ctx context.Context, arg string) string {
 	s := strings.TrimSpace(arg)
 	if s == "" {
 		return ""
@@ -144,7 +144,7 @@ func (c *Client) resolveWhitelistPhoneArg(ctx context.Context, arg string) strin
 	if strings.Contains(s, "@") {
 		if j, err := types.ParseJID(s); err == nil && !j.IsEmpty() {
 			if j.Server == types.HiddenUserServer {
-				if p := c.lidToPN(ctx, j.User); p != "" {
+				if p := c.resolveLIDToPhoneNumber(ctx, j.User); p != "" {
 					return p
 				}
 			}
@@ -154,7 +154,7 @@ func (c *Client) resolveWhitelistPhoneArg(ctx context.Context, arg string) strin
 		}
 		return digitsOnly(s)
 	}
-	if p := c.lidToPN(ctx, s); p != "" {
+	if p := c.resolveLIDToPhoneNumber(ctx, s); p != "" {
 		return p
 	}
 	if num, err := phonenumbers.Parse("+"+s, ""); err == nil && phonenumbers.IsValidNumber(num) {
@@ -165,9 +165,9 @@ func (c *Client) resolveWhitelistPhoneArg(ctx context.Context, arg string) strin
 	return digitsOnly(s)
 }
 
-// lidToPN resolves a LID user part to its digits-only phone number via the
+// resolveLIDToPhoneNumber resolves a LID user part to its digits-only phone number via the
 // whatsmeow LID store, returning "" when unresolvable.
-func (c *Client) lidToPN(ctx context.Context, user string) string {
+func (c *Client) resolveLIDToPhoneNumber(ctx context.Context, user string) string {
 	d := digitsOnly(user)
 	if d == "" {
 		return ""

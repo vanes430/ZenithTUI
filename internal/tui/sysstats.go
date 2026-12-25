@@ -36,13 +36,13 @@ func sampleStats() hostStats {
 	s.procSysMB = int64(ms.Sys) / (1024 * 1024)
 	s.goroutines = runtime.NumGoroutine()
 
-	s.sampleMeminfo()
-	s.sampleLoadavg()
+	s.sampleMemoryInfo()
+	s.sampleLoadAverage()
 	return s
 }
 
-// sampleMeminfo parses /proc/meminfo for MemTotal/MemAvailable.
-func (s *hostStats) sampleMeminfo() {
+// sampleMemoryInfo parses /proc/meminfo for MemTotal/MemAvailable.
+func (s *hostStats) sampleMemoryInfo() {
 	f, err := os.Open("/proc/meminfo")
 	if err != nil {
 		return
@@ -89,8 +89,8 @@ func parseMeminfoKB(line string) int64 {
 	return v
 }
 
-// sampleLoadavg parses /proc/loadavg for the 1/5/15 minute averages.
-func (s *hostStats) sampleLoadavg() {
+// sampleLoadAverage parses /proc/loadavg for the 1/5/15 minute averages.
+func (s *hostStats) sampleLoadAverage() {
 	data, err := os.ReadFile("/proc/loadavg")
 	if err != nil {
 		return

@@ -3,127 +3,13 @@ package wa
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
-	"github.com/nyaruka/phonenumbers/v2"
 	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
 
 	"zenith-tui/internal/tui"
 )
-
-// mentionPattern matches @<digits> mention tokens in message text.
-var mentionPattern = regexp.MustCompile(`@(\d+)`)
-
-// resolveMentions rewrites @<digits> tokens in text: the bot's own LID/PN
-// becomes the bot number, known LIDs are resolved to their phone number, valid
-// international phone numbers are kept as-is, and anything else is annotated
-// as plain text.
-func (c *Client) resolveMentions(ctx context.Context, text string) string {
-	if text == "" || !strings.Contains(text, "@") {
-		return text
-	}
-	return mentionPattern.ReplaceAllStringFunc(text, func(match string) string {
-		digits := match[1:]
-		// Step 1: the bot's own LID/PN.
-		if c.cli != nil && c.cli.Store != nil {
-			store := c.cli.Store
-			if (store.LID.User != "" && digits == store.LID.User) ||
-				(store.ID != nil && digits == store.ID.User) {
-				return "@" + c.botNumber() + " (Zenith)"
-			}
-			// Step 2: resolve a LID to its real phone number.
-			if store.LIDs != nil {
-				pn, err := store.LIDs.GetPNForLID(ctx, types.NewJID(digits, types.HiddenUserServer))
-				if err == nil && !pn.IsEmpty() && pn.User != "" {
-					return "@" + pn.User
-				}
-			}
-		}
-		// Step 3: keep genuine phone number mentions.
-		if num, err := phonenumbers.Parse("+"+digits, ""); err == nil && phonenumbers.IsValidNumber(num) {
-			return match
-		}
-		// Step 4: not a LID or valid phone number.
-		return "@" + digits + " (bukan mention orang, hanya teks @ dan angka)"
-	})
-}
-
-// detectGroupTrigger reports how a group message addresses the bot: "tag"
-// when mentioned, "reply" when it replies to the bot, "reply+tag" for both,
-// or "" when the bot is not addressed.
-func (c *Client) detectGroupTrigger(evt *events.Message) string {
-	if evt == nil || evt.Message == nil {
-		return ""
-	}
-	if c.cli == nil || c.cli.Store == nil || c.cli.Store.ID == nil {
-		return ""
-	}
-	botJID := c.cli.Store.ID.ToNonAD()
-	lidJID := c.cli.Store.LID.ToNonAD()
-	matches := func(j types.JID) bool {
-		n := j.ToNonAD()
-		if botJID.User != "" && n.User == botJID.User {
-			return true
-		}
-		if lidJID.User != "" && n.User == lidJID.User {
-			return true
-		}
-		return false
-	}
-	ctxInfo := messageContextInfo(evt.Message)
-	if ctxInfo == nil {
-		return ""
-	}
-	tagged := false
-	for _, raw := range ctxInfo.GetMentionedJID() {
-		if j, err := types.ParseJID(raw); err == nil && matches(j) {
-			tagged = true
-			break
-		}
-	}
-	replied := false
-	if ctxInfo.GetParticipant() != "" {
-		if j, err := types.ParseJID(ctxInfo.GetParticipant()); err == nil && matches(j) {
-			replied = true
-		}
-	}
-	switch {
-	case tagged && replied:
-		return "reply+tag"
-	case tagged:
-		return "tag"
-	case replied:
-		return "reply"
-	default:
-		return ""
-	}
-}
-
-// isBotJID reports whether rawJID, parsed and normalized with ToNonAD, has a
-// User part matching the bot's own ID or LID.
-func (c *Client) isBotJID(rawJID string) bool {
-	if rawJID == "" || c.cli == nil || c.cli.Store == nil || c.cli.Store.ID == nil {
-		return false
-	}
-	j, err := types.ParseJID(rawJID)
-	if err != nil {
-		return false
-	}
-	u := j.ToNonAD().User
-	if u == "" {
-		return false
-	}
-	if id := c.cli.Store.ID.ToNonAD(); id.User != "" && u == id.User {
-		return true
-	}
-	if lid := c.cli.Store.LID.ToNonAD(); lid.User != "" && u == lid.User {
-		return true
-	}
-	return false
-}
 
 // groupDisplayName resolves and caches the display name of a group chat.
 // Returns "" when the client is unavailable, the lookup fails, or the name is

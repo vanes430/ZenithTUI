@@ -50,7 +50,7 @@ func NewListFilesTool() Tool {
 					}
 					return "", fmt.Errorf("stat workspace root: %w", err)
 				}
-				return listSandboxDir(ctx, absRoot, absRoot)
+				return listSandboxDirectory(ctx, absRoot, absRoot)
 			}
 
 			target, err := resolveSandboxPath(root, wanted)
@@ -68,15 +68,15 @@ func NewListFilesTool() Tool {
 			if !info.IsDir() {
 				return "", fmt.Errorf("path is not a directory: %s", filepath.Clean(wanted))
 			}
-			return listSandboxDir(ctx, target, absRoot)
+			return listSandboxDirectory(ctx, target, absRoot)
 		},
 	}
 }
 
-// listSandboxDir walks dir recursively, returning one sorted line per entry.
+// listSandboxDirectory walks dir recursively, returning one sorted line per entry.
 // File lines are "<relpath> (<size> bytes)"; directory lines end with "/".
 // Output is capped at 200 entries and ends with a one-line sandbox summary.
-func listSandboxDir(ctx context.Context, dir, root string) (string, error) {
+func listSandboxDirectory(ctx context.Context, dir, root string) (string, error) {
 	type entry struct {
 		rel  string
 		line string

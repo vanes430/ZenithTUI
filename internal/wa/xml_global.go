@@ -56,8 +56,8 @@ type incomingXMLData struct {
 	Text         string
 }
 
-// writeXMLAttr appends ` key="escaped"` to b when val is non-empty.
-func writeXMLAttr(b *strings.Builder, key, val string) {
+// writeXMLAttribute appends ` key="escaped"` to b when val is non-empty.
+func writeXMLAttribute(b *strings.Builder, key, val string) {
 	if val == "" {
 		return
 	}
@@ -68,15 +68,15 @@ func writeXMLAttr(b *strings.Builder, key, val string) {
 	b.WriteString(`"`)
 }
 
-// writeIncomingBaseAttrs writes the opening <incoming_message> tag and the
+// writeIncomingBaseAttributes writes the opening <incoming_message> tag and the
 // attributes shared by private and group messages.
-func writeIncomingBaseAttrs(b *strings.Builder, msgType string, d incomingXMLData) {
+func writeIncomingBaseAttributes(b *strings.Builder, msgType string, d incomingXMLData) {
 	b.WriteString(`<incoming_message`)
-	writeXMLAttr(b, "type", msgType)
-	writeXMLAttr(b, "time", d.At.In(wibLocation()).Format("Monday, 2006-01-02 15:04:05 WIB"))
-	writeXMLAttr(b, "number", d.Number)
-	writeXMLAttr(b, "name", d.Name)
-	writeXMLAttr(b, "trigger", d.Trigger)
+	writeXMLAttribute(b, "type", msgType)
+	writeXMLAttribute(b, "time", d.At.In(wibLocation()).Format("Monday, 2006-01-02 15:04:05 WIB"))
+	writeXMLAttribute(b, "number", d.Number)
+	writeXMLAttribute(b, "name", d.Name)
+	writeXMLAttribute(b, "trigger", d.Trigger)
 }
 
 // writeIncomingBody writes the child elements and closing tag of an incoming
@@ -86,25 +86,25 @@ func writeIncomingBody(b *strings.Builder, d incomingXMLData) {
 	if d.QuotedText != "" {
 		b.WriteString(`  <reply_on_message`)
 		if d.QuotedIsSelf {
-			writeXMLAttr(b, "from", "self")
+			writeXMLAttribute(b, "from", "self")
 		}
-		writeXMLAttr(b, "number", d.QuotedNumber)
-		writeXMLAttr(b, "name", d.QuotedName)
+		writeXMLAttribute(b, "number", d.QuotedNumber)
+		writeXMLAttribute(b, "name", d.QuotedName)
 		b.WriteString(`>`)
 		b.WriteString(html.EscapeString(d.QuotedText))
 		b.WriteString("</reply_on_message>\n")
 	}
 	if d.MediaID != "" {
 		b.WriteString(`  <media`)
-		writeXMLAttr(b, "id", d.MediaID)
-		writeXMLAttr(b, "kind", d.MediaKind)
-		writeXMLAttr(b, "mime", d.MediaMime)
-		writeXMLAttr(b, "name", d.MediaName)
+		writeXMLAttribute(b, "id", d.MediaID)
+		writeXMLAttribute(b, "kind", d.MediaKind)
+		writeXMLAttribute(b, "mime", d.MediaMime)
+		writeXMLAttribute(b, "name", d.MediaName)
 		if d.MediaSizeSet {
-			writeXMLAttr(b, "size", strconv.FormatUint(d.MediaSize, 10))
+			writeXMLAttribute(b, "size", strconv.FormatUint(d.MediaSize, 10))
 		}
 		if d.MediaQuoted {
-			writeXMLAttr(b, "quoted", "true")
+			writeXMLAttribute(b, "quoted", "true")
 		}
 		b.WriteString(" />\n")
 	}

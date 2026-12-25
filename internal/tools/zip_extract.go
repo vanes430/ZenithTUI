@@ -150,7 +150,7 @@ func runZipExtract(ctx context.Context, zipRel, destRel string, overwrite bool) 
 			}
 			joinedRel := filepath.Join(destDisplay, filepath.FromSlash(dirRel))
 			// destDisplay "." handling: filepath.Join(".", "a/b") = "a/b"
-			if _, err := ensureSandboxDir(root, joinedRel); err != nil {
+			if _, err := ensureSandboxDirectory(root, joinedRel); err != nil {
 				return "", err
 			}
 			continue
@@ -231,7 +231,7 @@ func validateZipEntryName(name string) error {
 	return nil
 }
 
-func ensureSandboxDir(root, relSlash string) (string, error) {
+func ensureSandboxDirectory(root, relSlash string) (string, error) {
 	// relSlash may be "." when dest is root and entry is root-level dir.
 	if relSlash == "" || relSlash == "." {
 		absRoot, err := filepath.Abs(root)

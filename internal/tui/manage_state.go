@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -102,81 +101,6 @@ func (m Model) handleManageData(msg manageDataMsg) (tea.Model, tea.Cmd) {
 		m.setManageStatus("", false)
 	}
 	return m, nil
-}
-
-// sortManageUsers orders the Manage Users list in place: DMs first
-// (Messages descending, UserID ascending on ties), then group-scoped users
-// clustered by group ID. Groups are ordered by entry count descending,
-// then total Messages descending, then group name (via groups) / group ID
-// ascending; within a group, users sort by Messages descending, then
-// UserID ascending. Group membership is resolved from the sanitized
-// UserID's prefix before the last "__", exactly as filtering/rendering do.
-func sortManageUsers(users []ManageUserItem, groups []ManageGroupItem) {
-	groupStats := make(map[string]struct {
-		count, msgs int
-	})
-	type annotated struct {
-		user  ManageUserItem
-		group string
-	}
-	ann := make([]annotated, len(users))
-	for i, u := range users {
-		raw := sanitizeText(u.UserID)
-		gid := ""
-		if idx := strings.LastIndex(raw, "__"); idx >= 0 {
-			gid = raw[:idx]
-		}
-		ann[i] = annotated{user: u, group: gid}
-		if gid != "" {
-			st := groupStats[gid]
-			st.count++
-			st.msgs += u.Messages
-			groupStats[gid] = st
-		}
-	}
-	groupName := func(gid string) string {
-		keyID := gid
-		if i := strings.Index(keyID, "@"); i >= 0 {
-			keyID = keyID[:i]
-		}
-		for _, g := range groups {
-			jidID := g.JID
-			if i := strings.Index(jidID, "@"); i >= 0 {
-				jidID = jidID[:i]
-			}
-			if g.JID == gid || jidID == keyID {
-				return strings.ToLower(sanitizeText(g.Name))
-			}
-		}
-		return ""
-	}
-	sort.SliceStable(ann, func(i, j int) bool {
-		a, b := ann[i], ann[j]
-		if (a.group == "") != (b.group == "") {
-			return a.group == ""
-		}
-		if a.group != "" && b.group != "" && a.group != b.group {
-			sa, sb := groupStats[a.group], groupStats[b.group]
-			if sa.count != sb.count {
-				return sa.count > sb.count
-			}
-			if sa.msgs != sb.msgs {
-				return sa.msgs > sb.msgs
-			}
-			na, nb := groupName(a.group), groupName(b.group)
-			if na != nb {
-				return na < nb
-			}
-			return a.group < b.group
-		}
-		if a.user.Messages != b.user.Messages {
-			return a.user.Messages > b.user.Messages
-		}
-		return a.user.UserID < b.user.UserID
-	})
-	for i := range ann {
-		users[i] = ann[i].user
-	}
 }
 
 // handleManageToggle applies a completed group lock toggle.
@@ -309,68 +233,8 @@ func (m Model) selectedManageGroup() (ManageGroupItem, bool) {
 	return groups[m.manageGroupFocus], true
 }
 
-// activateManageButton runs one Manage tab capsule button.
-func (m Model) activateManageButton(action string) (tea.Model, tea.Cmd) {
-	switch action {
-	case "refresh":
-		return m, m.startManageRefresh()
-	case "compact":
-		user, ok := m.selectedManageUser()
-		if !ok {
-			m.setManageStatus("✗ no user selected", true)
-			return m, nil
-		}
-		if m.onCompact == nil {
-			m.setManageStatus("✗ compact handler not configured", true)
-			return m, nil
-		}
-		fn := m.onCompact
-		id := user.UserID
-		m.setManageStatus("… compacting "+sanitizeText(id), false)
-		return m, func() tea.Msg {
-			out, err := fn(id)
-			return manageActionResultMsg{action: "compact", user: id, out: out, err: err}
-		}
-	case "delete":
-		user, ok := m.selectedManageUser()
-		if !ok {
-			m.setManageStatus("✗ no user selected", true)
-			return m, nil
-		}
-		if m.onReset == nil {
-			m.setManageStatus("✗ delete handler not configured", true)
-			return m, nil
-		}
-		fn := m.onReset
-		id := user.UserID
-		m.setManageStatus("… deleting "+sanitizeText(id), false)
-		return m, func() tea.Msg {
-			out, err := fn(id)
-			return manageActionResultMsg{action: "delete", user: id, out: out, err: err}
-		}
-	case "toggle":
-		group, ok := m.selectedManageGroup()
-		if !ok {
-			m.setManageStatus("✗ no group selected", true)
-			return m, nil
-		}
-		if m.onToggleGroup == nil {
-			m.setManageStatus("✗ toggle handler not configured", true)
-			return m, nil
-		}
-		fn := m.onToggleGroup
-		jid := group.JID
-		m.setManageStatus("… updating group", false)
-		return m, func() tea.Msg {
-			unlocked, err := fn(jid)
-			return manageToggleMsg{jid: jid, unlocked: unlocked, err: err}
-		}
-	}
-	return m, nil
-}
-
-// manageLast4 returns the last 4 characters of s before any '@'.
-func manageLast4(s string) string {
+// manageLastFour returns the last 4 characters of s before any '@'.
+func manageLastFour(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.Index(s, "@"); i >= 0 {
 		s = s[:i]
@@ -404,7 +268,7 @@ func (m Model) manageGroupLabelForKey(groupKey string) string {
 			break
 		}
 	}
-	if last := manageLast4(groupKey); last != "" {
+	if last := manageLastFour(groupKey); last != "" {
 		return "#" + last
 	}
 	return ""

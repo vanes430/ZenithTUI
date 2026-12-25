@@ -6,10 +6,10 @@ import "strings"
 // including the group ID, sender role and sender label attributes.
 func formatGroupXML(d incomingXMLData) string {
 	var b strings.Builder
-	writeIncomingBaseAttrs(&b, "group", d)
-	writeXMLAttr(&b, "group_id", d.GroupID)
-	writeXMLAttr(&b, "label", d.SenderLabel)
-	writeXMLAttr(&b, "role", d.SenderRole)
+	writeIncomingBaseAttributes(&b, "group", d)
+	writeXMLAttribute(&b, "group_id", d.GroupID)
+	writeXMLAttribute(&b, "label", d.SenderLabel)
+	writeXMLAttribute(&b, "role", d.SenderRole)
 	writeIncomingBody(&b, d)
 	return b.String()
 }

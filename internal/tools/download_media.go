@@ -13,8 +13,8 @@ import (
 
 var downloadMediaUnsafeChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// mimeToExt maps a media mime type to a fallback file extension.
-func mimeToExt(mimeType string) string {
+// mimeTypeToExtension maps a media mime type to a fallback file extension.
+func mimeTypeToExtension(mimeType string) string {
 	mt := strings.ToLower(strings.TrimSpace(strings.SplitN(mimeType, ";", 2)[0]))
 	switch mt {
 	case "image/jpeg", "image/jpg":
@@ -123,9 +123,9 @@ func NewDownloadMediaTool() Tool {
 			}
 			relPath := strings.TrimSpace(in.Path)
 			if relPath == "" {
-				safeName := sanitizeMediaFileName(fileName, mimeToExt(mediaMime))
+				safeName := sanitizeMediaFileName(fileName, mimeTypeToExtension(mediaMime))
 				if safeName == "" {
-					safeName = mediaID + mimeToExt(mediaMime)
+					safeName = mediaID + mimeTypeToExtension(mediaMime)
 				}
 				relPath = "incoming/" + safeName
 			}

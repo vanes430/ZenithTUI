@@ -1,13 +1,10 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
-	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // switchTab activates tab, triggering the same lazy load as clicking its
@@ -253,45 +250,6 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handlePaste routes bracketed-paste text to the active tab: the focused
-// Config field, the Prompts editor cursor, or the Dashboard console input.
-func (m Model) handlePaste(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
-	switch m.activeTab {
-	case TabConfig:
-		return m.handleConfigPaste(msg.Content)
-	case TabPrompts:
-		return m.handlePromptsPaste(msg.Content)
-	case TabManage, TabAIRaw:
-		return m, nil
-	default:
-		flat := flattenPaste(msg.Content)
-		if flat == "" {
-			return m, nil
-		}
-		m.input = append(m.input, []rune(flat)...)
-		return m, nil
-	}
-}
-
-// flattenPaste turns pasted text into a single line: ANSI/control runes are
-// stripped and every newline (CRLF, CR, or LF) and tab becomes one space.
-func flattenPaste(s string) string {
-	s = ansi.Strip(s)
-	s = strings.ReplaceAll(s, "\r\n", " ")
-	s = strings.ReplaceAll(s, "\r", " ")
-	s = strings.ReplaceAll(s, "\n", " ")
-	s = strings.ReplaceAll(s, "\t", " ")
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		if unicode.IsControl(r) {
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
 // isCopyKey reports whether msg is the copy shortcut (alt+c or ctrl+y).
 // Keystroke() is used because String() returns the plain text ("c") for
 // Alt+letter presses, hiding the modifier. ctrl+c is never matched here:
@@ -310,51 +268,6 @@ func isCopyKey(msg tea.KeyPressMsg) bool {
 		if msg.Code == 'y' || msg.Code == 'Y' || msg.Text == "y" || msg.Text == "Y" {
 			return true
 		}
-	}
-	return false
-}
-
-// guardBusyAction reports whether a disruptive action may proceed now.
-// While workers are busy it defers the first attempt, logging a warning and
-// allowing the same action to force through when triggered again within 5s.
-func (m *Model) guardBusyAction(action string) bool {
-	if m.workerBusy == 0 && m.workerQueued == 0 {
-		m.pendingConfirmAction = ""
-		return true
-	}
-	if m.pendingConfirmAction == action && time.Now().Before(m.pendingConfirmUntil) {
-		m.pendingConfirmAction = ""
-		return true
-	}
-	m.pendingConfirmAction = action
-	m.pendingConfirmUntil = time.Now().Add(5 * time.Second)
-	m.addLog("warn", fmt.Sprintf("⚠ %d worker(s) busy (%d queued) — trigger %s again within 5s to force", m.workerBusy, m.workerQueued, action))
-	return false
-}
-
-// guardDiscardUnsaved reports whether an action that would discard unsaved
-// Config or Prompts edits may proceed now. When the active tab is dirty it
-// defers the first attempt with a warning status on that tab, allowing the
-// same action to force through when triggered again within 5s (mirroring
-// guardBusyAction).
-func (m *Model) guardDiscardUnsaved(action string) bool {
-	dirty := (m.activeTab == TabConfig && m.configDirty) ||
-		(m.activeTab == TabPrompts && m.promptsDirty)
-	if !dirty {
-		return true
-	}
-	if m.pendingConfirmAction == action && time.Now().Before(m.pendingConfirmUntil) {
-		m.pendingConfirmAction = ""
-		return true
-	}
-	m.pendingConfirmAction = action
-	m.pendingConfirmUntil = time.Now().Add(5 * time.Second)
-	if m.activeTab == TabConfig {
-		m.configStatus = "⚠ Unsaved changes — repeat within 5s to discard"
-		m.configStatusErr = true
-	} else {
-		m.promptsStatus = "⚠ Unsaved changes — repeat within 5s to discard"
-		m.promptsStatusErr = true
 	}
 	return false
 }

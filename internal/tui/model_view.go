@@ -5,14 +5,14 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// btnHit is the screen rectangle of one rendered action button.
-type btnHit struct {
+// buttonHit is the screen rectangle of one rendered action button.
+type buttonHit struct {
 	x, y, w int
 }
 
-// minRightW is the narrowest right column that still fits the compact
+// minRightWidth is the narrowest right column that still fits the compact
 // action buttons (25 inner cells) and the stats rows without overflow.
-const minRightW = 27
+const minRightWidth = 27
 
 // footerHeight is the height reserved for the bottom keybinding bar:
 // 1 row when the terminal is at least 10 rows tall, otherwise 0.
@@ -31,7 +31,7 @@ func (m Model) footerHeight() int {
 // the reserved footer row. Non-Dashboard panels use it so the footer never
 // overlaps them and their mouse hit boxes stay aligned with rendering.
 func (m Model) contentHeight(h int) int {
-	h -= tabH + m.footerHeight()
+	h -= tabHeight + m.footerHeight()
 	if h < 0 {
 		h = 0
 	}
@@ -53,9 +53,9 @@ func (m Model) layoutDims() (w, h, leftW, rightW, bottomH, mainH int) {
 	}
 	leftW, rightW = splitWidths(w)
 	bottomH = 4
-	mainH = h - tabH - bottomH - m.footerHeight()
+	mainH = h - tabHeight - bottomH - m.footerHeight()
 	if mainH < 4 {
-		mainH = h - tabH - m.footerHeight()
+		mainH = h - tabHeight - m.footerHeight()
 		if mainH < 0 {
 			mainH = 0
 		}
@@ -66,17 +66,17 @@ func (m Model) layoutDims() (w, h, leftW, rightW, bottomH, mainH int) {
 
 // splitWidths splits the terminal width into the left Logs panel and the
 // right Stats/Actions column (~78%/22%), clamping the right column to
-// minRightW so stats and all four action buttons fit cleanly.
+// minRightWidth so stats and all four action buttons fit cleanly.
 func splitWidths(w int) (leftW, rightW int) {
 	leftW = w * 78 / 100
 	rightW = w - leftW
-	if rightW >= minRightW {
+	if rightW >= minRightWidth {
 		return leftW, rightW
 	}
-	if w <= minRightW {
+	if w <= minRightWidth {
 		return w, 0
 	}
-	return w - minRightW, minRightW
+	return w - minRightWidth, minRightWidth
 }
 
 // --- View -------------------------------------------------------------------
@@ -94,26 +94,26 @@ func (m Model) View() tea.View {
 	m.renderTabBar(g)
 
 	if m.activeTab == TabConfig {
-		m.renderConfig(g, 0, tabH, w, m.contentHeight(h))
+		m.renderConfig(g, 0, tabHeight, w, m.contentHeight(h))
 	} else if m.activeTab == TabManage {
-		m.renderManage(g, 0, tabH, w, m.contentHeight(h))
+		m.renderManage(g, 0, tabHeight, w, m.contentHeight(h))
 	} else if m.activeTab == TabPrompts {
-		m.renderPrompts(g, 0, tabH, w, m.contentHeight(h))
+		m.renderPrompts(g, 0, tabHeight, w, m.contentHeight(h))
 	} else if m.activeTab == TabAIRaw {
-		m.renderAIRaw(g, 0, tabH, w, m.contentHeight(h))
+		m.renderAIRaw(g, 0, tabHeight, w, m.contentHeight(h))
 	} else {
 		// Top-left: live logs.
-		m.renderLogs(g, 0, tabH, leftW, mainH)
+		m.renderLogs(g, 0, tabHeight, leftW, mainH)
 
 		if rightW > 0 {
 			// Top-right: system & bot performance.
-			m.renderStats(g, leftW, tabH, rightW, mainH)
+			m.renderStats(g, leftW, tabHeight, rightW, mainH)
 			// Bottom-right: action buttons.
-			m.renderButtons(g, leftW, tabH+mainH, rightW, bottomH)
+			m.renderButtons(g, leftW, tabHeight+mainH, rightW, bottomH)
 		}
 		if bottomH > 0 {
 			// Bottom-left: console input.
-			m.renderInput(g, 0, tabH+mainH, leftW, bottomH)
+			m.renderInput(g, 0, tabHeight+mainH, leftW, bottomH)
 		}
 	}
 	m.renderFooter(g)
@@ -124,7 +124,7 @@ func (m Model) View() tea.View {
 	if m.activeTab == TabDashboard && bottomH > 0 {
 		// "❯ " prompt (2 cols) + 1 col border padding + input width.
 		cursorX := 3 + lipgloss.Width(string(m.input))
-		v.Cursor = tea.NewCursor(cursorX, tabH+mainH+1)
+		v.Cursor = tea.NewCursor(cursorX, tabHeight+mainH+1)
 	}
 	return v
 }
@@ -133,7 +133,7 @@ func (m Model) View() tea.View {
 type tabPill struct {
 	tab      Tab
 	rendered string
-	hit      btnHit
+	hit      buttonHit
 }
 
 // layoutTabs computes the rendered Dashboard/Config tabs and their hit boxes.
@@ -161,7 +161,7 @@ func (m Model) layoutTabs() []tabPill {
 		pills = append(pills, tabPill{
 			tab:      d.tab,
 			rendered: rendered,
-			hit:      btnHit{x: x, y: 0, w: pw},
+			hit:      buttonHit{x: x, y: 0, w: pw},
 		})
 		x += pw + 1
 	}

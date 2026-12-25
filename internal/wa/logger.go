@@ -20,19 +20,19 @@ type sinkLogger struct {
 // newSinkLogger returns a waLog.Logger that emits every log line to sink.
 func newSinkLogger(sink tui.EventChannel) waLog.Logger { return &sinkLogger{sink: sink} }
 
-// logf emits one formatted log line to the TUI sink at level.
-func (l *sinkLogger) logf(level, format string, args ...any) {
+// logFormatted emits one formatted log line to the TUI sink at level.
+func (l *sinkLogger) logFormatted(level, format string, args ...any) {
 	l.sink.Emit(tui.LogEvent{Level: level, Message: fmt.Sprintf(format, args...), At: time.Now()})
 }
 
 // Errorf logs an error-level message.
-func (l *sinkLogger) Errorf(format string, args ...any) { l.logf("error", format, args...) }
+func (l *sinkLogger) Errorf(format string, args ...any) { l.logFormatted("error", format, args...) }
 
 // Warnf logs a warning-level message.
-func (l *sinkLogger) Warnf(format string, args ...any) { l.logf("warn", format, args...) }
+func (l *sinkLogger) Warnf(format string, args ...any) { l.logFormatted("warn", format, args...) }
 
 // Infof logs an info-level message.
-func (l *sinkLogger) Infof(format string, args ...any) { l.logf("info", format, args...) }
+func (l *sinkLogger) Infof(format string, args ...any) { l.logFormatted("info", format, args...) }
 
 // Debugf logs a humanized debug-level message, dropping pure noise.
 func (l *sinkLogger) Debugf(format string, args ...any) {
@@ -40,7 +40,7 @@ func (l *sinkLogger) Debugf(format string, args ...any) {
 	if !ok {
 		return
 	}
-	l.logf("debug", "%s", msg)
+	l.logFormatted("debug", "%s", msg)
 }
 
 // collectionNameRe captures the collection name attribute in app-state sync XML.
