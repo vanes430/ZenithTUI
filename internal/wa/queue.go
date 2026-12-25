@@ -409,6 +409,18 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 		replyCtx = tools.WithReminderSetter(replyCtx, func(sctx context.Context, dueAt time.Time, message string) error {
 			return c.addReminder(replyToChat, display, dueAt, message)
 		})
+		replyCtx = tools.WithReminderLister(replyCtx, func(sctx context.Context) ([]tools.Reminder, error) {
+			items := c.listReminders(replyToChat)
+			out := make([]tools.Reminder, 0, len(items))
+			for _, r := range items {
+				out = append(out, tools.Reminder{ID: r.ID, DueAt: r.DueAt, Message: r.Message})
+			}
+			return out, nil
+		})
+		replyCtx = tools.WithReminderCanceller(replyCtx, func(sctx context.Context, id string) (bool, error) {
+			return c.cancelReminder(replyToChat, id)
+		})
+		replyCtx = tools.WithSandboxLimits(replyCtx, tools.SandboxLimits{MaxMB: c.sandboxMaxMB(), TempTTLHours: c.sandboxTempTTLHours()})
 		isPrivate := replyTo.Server != types.GroupServer
 		if isPrivate {
 			// Private-chat mid-turn steering: messages arriving while

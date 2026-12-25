@@ -46,11 +46,11 @@ func NewListFilesTool() Tool {
 				}
 				if _, err := os.Stat(absRoot); err != nil {
 					if os.IsNotExist(err) {
-						return "no files in sandbox", nil
+						return "no files in sandbox (" + sandboxSummaryText(ctx, absRoot) + ")", nil
 					}
 					return "", fmt.Errorf("stat workspace root: %w", err)
 				}
-				return listSandboxDir(absRoot, absRoot)
+				return listSandboxDir(ctx, absRoot, absRoot)
 			}
 
 			target, err := resolveSandboxPath(root, wanted)
@@ -68,21 +68,22 @@ func NewListFilesTool() Tool {
 			if !info.IsDir() {
 				return "", fmt.Errorf("path is not a directory: %s", filepath.Clean(wanted))
 			}
-			return listSandboxDir(target, absRoot)
+			return listSandboxDir(ctx, target, absRoot)
 		},
 	}
 }
 
 // listSandboxDir walks dir recursively, returning one sorted line per entry.
 // File lines are "<relpath> (<size> bytes)"; directory lines end with "/".
-// Output is capped at 200 entries.
-func listSandboxDir(dir, root string) (string, error) {
+// Output is capped at 200 entries and ends with a one-line sandbox summary.
+func listSandboxDir(ctx context.Context, dir, root string) (string, error) {
 	type entry struct {
 		rel  string
 		line string
 	}
 	var entries []entry
 	total := 0
+	totalBytes := int64(0)
 
 	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -105,6 +106,7 @@ func listSandboxDir(dir, root string) (string, error) {
 			if err != nil {
 				return fmt.Errorf("stat entry %s: %w", rel, err)
 			}
+			totalBytes += info.Size()
 			line = fmt.Sprintf("%s (%d bytes)", rel, info.Size())
 		}
 		total++
@@ -117,7 +119,7 @@ func listSandboxDir(dir, root string) (string, error) {
 		return "", fmt.Errorf("list files: %w", err)
 	}
 	if len(entries) == 0 {
-		return "no files in sandbox", nil
+		return "no files in sandbox (" + sandboxSummaryText(ctx, root) + ")", nil
 	}
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].rel < entries[j].rel })
@@ -132,5 +134,46 @@ func listSandboxDir(dir, root string) (string, error) {
 	if total > 200 {
 		b.WriteString("\n... (truncated at 200 entries)")
 	}
+	b.WriteString("\n" + sandboxSummaryText(ctx, root))
 	return b.String(), nil
+}
+
+// sandboxSummaryText renders the one-line sandbox quota summary appended to
+// list_files output, e.g. "sandbox: 1.4 MB / 10 MB (14%) · files >24h
+// auto-cleaned when over 10 MB". Sizes are formatted with formatSize.
+func sandboxSummaryText(ctx context.Context, root string) string {
+	limits := SandboxLimitsFromContext(ctx)
+	var used int64
+	root = strings.TrimSpace(root)
+	if root != "" {
+		_ = filepath.WalkDir(root, func(_ string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if info, err := d.Info(); err == nil {
+				used += info.Size()
+			}
+			return nil
+		})
+	}
+	maxBytes := int64(limits.MaxMB) * 1024 * 1024
+	pct := 0
+	if maxBytes > 0 {
+		pct = int(used * 100 / maxBytes)
+	}
+	return fmt.Sprintf("sandbox: %s / %s (%d%%) · files >%dh auto-cleaned when over %d MB", formatSize(used), formatSize(maxBytes), pct, limits.TempTTLHours, limits.MaxMB)
+}
+
+// formatSize renders a byte count compactly: "0 B", "512 B", "1.4 MB", ...
+func formatSize(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	if n < 1024*1024 {
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	}
+	if n < 1024*1024*1024 {
+		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
+	}
+	return fmt.Sprintf("%.1f GB", float64(n)/(1024*1024*1024))
 }

@@ -110,3 +110,79 @@ func ReminderSetterFromContext(ctx context.Context) ReminderSetter {
 	fn, _ := ctx.Value(reminderSetterKey{}).(ReminderSetter)
 	return fn
 }
+
+// Reminder is one active reminder in the current chat, as listed by the
+// reminder tool.
+type Reminder struct {
+	ID      string
+	DueAt   time.Time
+	Message string
+}
+
+// ReminderLister lists the active reminders in the current chat.
+type ReminderLister func(ctx context.Context) ([]Reminder, error)
+
+type reminderListerKey struct{}
+
+// WithReminderLister returns a context carrying fn as the reminder lister.
+func WithReminderLister(ctx context.Context, fn ReminderLister) context.Context {
+	return context.WithValue(ctx, reminderListerKey{}, fn)
+}
+
+// ReminderListerFromContext returns the reminder lister carried by ctx, if any.
+func ReminderListerFromContext(ctx context.Context) ReminderLister {
+	fn, _ := ctx.Value(reminderListerKey{}).(ReminderLister)
+	return fn
+}
+
+// ReminderCanceller cancels one reminder by ID in the current chat. It
+// returns false (no error) when no active reminder has that ID.
+type ReminderCanceller func(ctx context.Context, id string) (bool, error)
+
+type reminderCancellerKey struct{}
+
+// WithReminderCanceller returns a context carrying fn as the reminder canceller.
+func WithReminderCanceller(ctx context.Context, fn ReminderCanceller) context.Context {
+	return context.WithValue(ctx, reminderCancellerKey{}, fn)
+}
+
+// ReminderCancellerFromContext returns the reminder canceller carried by ctx,
+// if any.
+func ReminderCancellerFromContext(ctx context.Context) ReminderCanceller {
+	fn, _ := ctx.Value(reminderCancellerKey{}).(ReminderCanceller)
+	return fn
+}
+
+// SandboxLimits carries the per-user sandbox size quota and the temp-file /
+// sandbox auto-cleanup age threshold.
+type SandboxLimits struct {
+	MaxMB        int
+	TempTTLHours int
+}
+
+// Default sandbox limits, applied when a limit is unset (<= 0).
+const (
+	DefaultSandboxMaxMB        = 10
+	DefaultSandboxTempTTLHours = 24
+)
+
+type sandboxLimitsKey struct{}
+
+// WithSandboxLimits returns a context carrying limits as the sandbox limits.
+// Non-positive fields fall back to the defaults in SandboxLimitsFromContext.
+func WithSandboxLimits(ctx context.Context, limits SandboxLimits) context.Context {
+	return context.WithValue(ctx, sandboxLimitsKey{}, limits)
+}
+
+// SandboxLimitsFromContext returns the sandbox limits carried by ctx, with
+// any non-positive field replaced by its default (10 MB / 24h).
+func SandboxLimitsFromContext(ctx context.Context) SandboxLimits {
+	limits, _ := ctx.Value(sandboxLimitsKey{}).(SandboxLimits)
+	if limits.MaxMB <= 0 {
+		limits.MaxMB = DefaultSandboxMaxMB
+	}
+	if limits.TempTTLHours <= 0 {
+		limits.TempTTLHours = DefaultSandboxTempTTLHours
+	}
+	return limits
+}

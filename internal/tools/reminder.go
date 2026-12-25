@@ -1,0 +1,128 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// NewReminderTool returns a compact multi-action reminder tool for the
+// current chat: action='set' (default) schedules a one-time reminder, action='list'
+// lists the active reminders, and action='cancel' removes one by ID.
+func NewReminderTool() Tool {
+	return Tool{
+		Name:        "reminder",
+		Description: "Manage one-time reminders for this chat. action='set' (default) requires 'at' in exact local 'YYYY-MM-DD HH:MM' format (date, hour, minute only, no seconds) in the future and 'message'; due reminders are checked and delivered every minute. action='list' lists the active reminders (ID, due time, message). action='cancel' requires 'id' and cancels that reminder in this chat.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action": map[string]any{
+					"type":        "string",
+					"description": "Reminder action: 'set' (default), 'list', or 'cancel'",
+					"enum":        []string{"set", "list", "cancel"},
+				},
+				"at": map[string]any{
+					"type":        "string",
+					"description": "Exact local date and time in 'YYYY-MM-DD HH:MM' format (date, hour, minute only, no seconds), e.g. '2026-12-25 09:30' (required for action='set')",
+				},
+				"message": map[string]any{
+					"type":        "string",
+					"description": "Reminder text to deliver when due (required for action='set')",
+				},
+				"id": map[string]any{
+					"type":        "string",
+					"description": "Active reminder ID to cancel, as shown by action='list' (required for action='cancel')",
+				},
+			},
+		},
+		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+			var in struct {
+				Action  string `json:"action"`
+				At      string `json:"at"`
+				Message string `json:"message"`
+				ID      string `json:"id"`
+			}
+			if err := json.Unmarshal(args, &in); err != nil {
+				return "", fmt.Errorf("parse reminder args: %w", err)
+			}
+			action := strings.TrimSpace(in.Action)
+			if action == "" {
+				action = "set"
+			}
+			switch action {
+			case "set":
+				msg := strings.TrimSpace(in.Message)
+				if msg == "" {
+					return "", fmt.Errorf("message is required")
+				}
+				due, err := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(in.At), time.Local)
+				if err != nil {
+					return "", fmt.Errorf("parse at %q: want 'YYYY-MM-DD HH:MM': %w", in.At, err)
+				}
+				if !due.After(time.Now().Truncate(time.Minute)) {
+					return "", fmt.Errorf("at %q is in the past", due.Format("2006-01-02 15:04"))
+				}
+				set := ReminderSetterFromContext(ctx)
+				if set == nil {
+					return "", fmt.Errorf("reminder setter unavailable")
+				}
+				if err := set(ctx, due, msg); err != nil {
+					return "", err
+				}
+				return fmt.Sprintf("reminder set for %s: %s", due.Format("2006-01-02 15:04"), msg), nil
+			case "list":
+				list := ReminderListerFromContext(ctx)
+				if list == nil {
+					return "", fmt.Errorf("reminder lister unavailable")
+				}
+				items, err := list(ctx)
+				if err != nil {
+					return "", err
+				}
+				if len(items) == 0 {
+					return "no active reminders in this chat", nil
+				}
+				sort.Slice(items, func(i, j int) bool {
+					if !items[i].DueAt.Equal(items[j].DueAt) {
+						return items[i].DueAt.Before(items[j].DueAt)
+					}
+					return items[i].ID < items[j].ID
+				})
+				var b strings.Builder
+				b.WriteString(fmt.Sprintf("active reminders (%d):", len(items)))
+				for _, r := range items {
+					fmt.Fprintf(&b, "\n%s — %s — %s", r.ID, r.DueAt.Format("2006-01-02 15:04"), r.Message)
+				}
+				return b.String(), nil
+			case "cancel":
+				id := strings.TrimSpace(in.ID)
+				if id == "" {
+					return "", fmt.Errorf("id is required")
+				}
+				cancel := ReminderCancellerFromContext(ctx)
+				if cancel == nil {
+					return "", fmt.Errorf("reminder canceller unavailable")
+				}
+				ok, err := cancel(ctx, id)
+				if err != nil {
+					return "", err
+				}
+				if !ok {
+					return "", fmt.Errorf("no active reminder with id %q in this chat", id)
+				}
+				return fmt.Sprintf("reminder %s cancelled", id), nil
+			default:
+				return "", fmt.Errorf("unknown action %q: want 'set', 'list', or 'cancel'", action)
+			}
+		},
+	}
+}
+
+// NewSetReminderTool is kept as an alias for NewReminderTool: the tool was
+// renamed from set_reminder to the unified reminder tool.
+func NewSetReminderTool() Tool {
+	return NewReminderTool()
+}

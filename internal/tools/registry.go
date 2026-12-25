@@ -96,6 +96,6 @@ func DefaultTools() []Tool {
 		NewReadFileTool(),
 		NewListFilesTool(),
 		NewZipFilesTool(),
-		NewSetReminderTool(),
+		NewReminderTool(),
 	}
 }

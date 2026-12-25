@@ -95,10 +95,16 @@ type Client struct {
 	memberLabelsPath string
 
 	// reminderMu guards reminders, remindersPath and reminderSeq.
-	reminderMu sync.Mutex
-	reminders  []reminder
+	reminderMu    sync.Mutex
+	reminders     []reminder
 	remindersPath string
 	reminderSeq   int64
+
+	// sandboxMu guards sandboxMaxMBValue and sandboxTempTTLHoursValue
+	// (0 means the 10 MB / 24h defaults).
+	sandboxMu                sync.Mutex
+	sandboxMaxMBValue        int
+	sandboxTempTTLHoursValue int
 }
 
 // NewClient creates a WhatsApp client. dbPath is the SQLite file backing the
@@ -151,6 +157,7 @@ func (c *Client) Run(ctx context.Context) error {
 	c.reconnectMu.Unlock()
 
 	go c.runReminderScheduler(ctx)
+	go c.runSandboxCleanup(ctx)
 
 	c.cli.AddEventHandler(c.handleEvent)
 

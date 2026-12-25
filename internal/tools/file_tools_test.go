@@ -410,21 +410,23 @@ func TestListFilesEmptyAndNested(t *testing.T) {
 	ctx := WithUserWorkspace(context.Background(), root)
 	list := NewListFilesTool()
 
-	// Nonexistent sandbox root -> friendly empty message, not an error.
+	// Nonexistent sandbox root -> friendly empty message plus sandbox
+	// summary, not an error.
+	wantEmpty := "no files in sandbox (sandbox: 0 B / 10.0 MB (0%) · files >24h auto-cleaned when over 10 MB)"
 	out, err := runFileTool(t, list, ctx, map[string]any{})
 	if err != nil {
 		t.Fatalf("list_files on nonexistent root: %v", err)
 	}
-	if out != "no files in sandbox" {
-		t.Fatalf("nonexistent root output = %q, want %q", out, "no files in sandbox")
+	if out != wantEmpty {
+		t.Fatalf("nonexistent root output = %q, want %q", out, wantEmpty)
 	}
 	// Explicit '.' behaves the same.
 	out, err = runFileTool(t, list, ctx, map[string]any{"path": "."})
 	if err != nil {
 		t.Fatalf("list_files on '.': %v", err)
 	}
-	if out != "no files in sandbox" {
-		t.Fatalf("'.' output = %q, want %q", out, "no files in sandbox")
+	if out != wantEmpty {
+		t.Fatalf("'.' output = %q, want %q", out, wantEmpty)
 	}
 
 	// Seed a nested tree.
@@ -451,6 +453,7 @@ func TestListFilesEmptyAndNested(t *testing.T) {
 		"notes/deep/",
 		"notes/deep/b.txt (2 bytes)",
 		"notes/hello.txt (5 bytes)",
+		"sandbox: 12 B / 10.0 MB (0%) · files >24h auto-cleaned when over 10 MB",
 	}
 	gotLines := strings.Split(out, "\n")
 	if len(gotLines) != len(wantLines) {
@@ -471,6 +474,7 @@ func TestListFilesEmptyAndNested(t *testing.T) {
 		"notes/deep/",
 		"notes/deep/b.txt (2 bytes)",
 		"notes/hello.txt (5 bytes)",
+		"sandbox: 12 B / 10.0 MB (0%) · files >24h auto-cleaned when over 10 MB",
 	}
 	gotLines = strings.Split(out, "\n")
 	if len(gotLines) != len(wantLines) {

@@ -161,6 +161,7 @@ func run(configPath string) error {
 		return err
 	}
 	waClient.SetCompaction(cfg.History.CompactThresholdTokens, cfg.History.CompactKeepTokens)
+	waClient.SetSandboxLimits(cfg.Sandbox.MaxMB, cfg.Sandbox.TempTTLHours)
 	if cfg.Media.BaseURL != "" && cfg.Media.Model != "" {
 		mediaPrompt, err := loadOptionalPrompt(filepath.Join(promptsDir, "media_analyzer.md"))
 		if err != nil {

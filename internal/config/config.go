@@ -22,6 +22,14 @@ type Config struct {
 	Search      Search
 	Tinyfish    Tinyfish
 	Media       Media
+	Sandbox     Sandbox
+}
+
+// Sandbox configures sandbox workspace quota and auto-cleanup. The whole
+// section is optional: omitted values default to 10 MB / 24h.
+type Sandbox struct {
+	MaxMB        int
+	TempTTLHours int
 }
 
 type CommandCode struct {
@@ -138,6 +146,10 @@ func Load(path string) (*Config, error) {
 			APIKey:  cfg.GetString("media.api_key"),
 			Model:   cfg.GetString("media.model"),
 		},
+		Sandbox: Sandbox{
+			MaxMB:        hoconIntDefault(cfg, "sandbox.max_mb", 10),
+			TempTTLHours: hoconIntDefault(cfg, "sandbox.temp_ttl_hours", 24),
+		},
 	}
 
 	if err := c.validate(); err != nil {
@@ -146,7 +158,7 @@ func Load(path string) (*Config, error) {
 	return c, nil
 }
 
-// Save validates c, formats a clean HOCON file with all five sections, and
+// Save validates c, formats a clean HOCON file with all sections, and
 // writes it atomically to path (temp file in the same directory, fsync, then
 // rename).
 func Save(path string, c *Config) error {
@@ -244,6 +256,18 @@ func formatHOCON(c *Config) string {
 	fmt.Fprintf(&b, "  base_url = %s\n", strconv.Quote(c.Media.BaseURL))
 	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(c.Media.APIKey))
 	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(c.Media.Model))
+	b.WriteString("}\n\n")
+
+	b.WriteString("sandbox {\n")
+	sandbox := c.Sandbox
+	if sandbox.MaxMB <= 0 {
+		sandbox.MaxMB = 10
+	}
+	if sandbox.TempTTLHours <= 0 {
+		sandbox.TempTTLHours = 24
+	}
+	fmt.Fprintf(&b, "  max_mb = %d\n", sandbox.MaxMB)
+	fmt.Fprintf(&b, "  temp_ttl_hours = %d\n", sandbox.TempTTLHours)
 	b.WriteString("}\n")
 	return b.String()
 }
@@ -311,6 +335,14 @@ func (c *Config) validate() error {
 	}
 	if c.TUI.MaxLogs < 1 {
 		return fmt.Errorf("config: tui.max_logs must be >= 1")
+	}
+	// Sandbox values are optional (omitted -> defaults in Load); an explicit
+	// negative is still rejected.
+	if c.Sandbox.MaxMB < 0 {
+		return fmt.Errorf("config: sandbox.max_mb must be >= 0")
+	}
+	if c.Sandbox.TempTTLHours < 0 {
+		return fmt.Errorf("config: sandbox.temp_ttl_hours must be >= 0")
 	}
 	return nil
 }

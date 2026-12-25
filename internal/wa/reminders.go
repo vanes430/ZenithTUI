@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"go.mau.fi/whatsmeow/types"
@@ -105,6 +106,54 @@ func (c *Client) saveRemindersLocked() error {
 		return fmt.Errorf("wa: rename temp reminders: %w", err)
 	}
 	return nil
+}
+
+// listReminders returns copies of the persisted reminders for chatJID,
+// sorted by due time then ID. They remain active until delivered.
+func (c *Client) listReminders(chatJID types.JID) []reminder {
+	c.reminderMu.Lock()
+	defer c.reminderMu.Unlock()
+	var out []reminder
+	for _, r := range c.reminders {
+		if r.ChatJID == chatJID.String() {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].DueAt.Equal(out[j].DueAt) {
+			return out[i].DueAt.Before(out[j].DueAt)
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// cancelReminder removes the reminder with the given ID from chatJID and
+// persists the remainder atomically. It reports false when no such active
+// reminder exists in that chat.
+func (c *Client) cancelReminder(chatJID types.JID, id string) (bool, error) {
+	c.reminderMu.Lock()
+	defer c.reminderMu.Unlock()
+	idx := -1
+	chat := chatJID.String()
+	for i, r := range c.reminders {
+		if r.ID == id && r.ChatJID == chat {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false, nil
+	}
+	removed := c.reminders[idx]
+	c.reminders = append(c.reminders[:idx], c.reminders[idx+1:]...)
+	if err := c.saveRemindersLocked(); err != nil {
+		c.reminders = append(c.reminders, reminder{})
+		copy(c.reminders[idx+1:], c.reminders[idx:])
+		c.reminders[idx] = removed
+		return false, err
+	}
+	return true, nil
 }
 
 // addReminder appends a reminder for chatJID and persists it atomically.
