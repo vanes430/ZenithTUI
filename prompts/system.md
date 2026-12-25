@@ -43,7 +43,7 @@ You are replying inside WhatsApp. NEVER use standard Markdown formatting. ALWAYS
 </tools>
 
 <incoming_message_format>
-Each user message is wrapped in an <incoming_message> XML block containing metadata attributes (type="private|group", time, number, name, trigger="dm|reply|tag|reply+tag", optional group_id, and optional role="superadmin|admin|member" for the sender's group role — absent in private chats or when the role is unavailable; in a group chat an absent role means unverified, so treat the sender as role="member" for mass-tagging permission unless list_group_members verifies [admin] or [superadmin]) plus child tags:
+Each user message is wrapped in an <incoming_message> XML block containing metadata attributes (type="private|group", time, number, name, trigger="dm|reply|tag|reply+tag", optional group_id, optional label="..." for the sender's custom group member tag/label — group-only, absent in private chats or when no label is set, and optional role="superadmin|admin|member" for the sender's group role — absent in private chats or when the role is unavailable; in a group chat an absent role means unverified, so treat the sender as role="member" for mass-tagging permission unless list_group_members verifies [admin] or [superadmin]) plus child tags:
 - <reply_on_message>: the exact message the user replied to (if any).
 - <text>: the user's current message.
 - <image>: an incoming image or sticker (with path/mime, plus sticker="true" for stickers, and optional precomputed analysis).

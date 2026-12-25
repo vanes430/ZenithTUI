@@ -5,6 +5,7 @@ package wa
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -82,6 +83,12 @@ type Client struct {
 	groupWhitelist   map[string]struct{}
 	whitelistEnabled bool
 	whitelistPath    string
+
+	// memberLabelsMu guards memberLabels (group digits -> user digits -> label)
+	// and memberLabelsPath.
+	memberLabelsMu   sync.Mutex
+	memberLabels     map[string]map[string]string
+	memberLabelsPath string
 }
 
 // NewClient creates a WhatsApp client. dbPath is the SQLite file backing the
@@ -101,17 +108,24 @@ func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiCl
 		return nil, fmt.Errorf("wa: get device: %w", err)
 	}
 	cli := whatsmeow.NewClient(device, newSinkLogger(sink))
-	return &Client{
-		debounce:   time.Duration(debounceMS) * time.Millisecond,
-		ai:         aiClient,
-		hist:       hist,
-		sink:       sink,
-		cli:        cli,
-		container:  container,
-		pending:    make(map[string]*pendingUser),
-		aiSem:      make(chan struct{}, 2),
-		userQueues: make(map[string]*userQueue),
-	}, nil
+	c := &Client{
+		debounce:         time.Duration(debounceMS) * time.Millisecond,
+		ai:               aiClient,
+		hist:             hist,
+		sink:             sink,
+		cli:              cli,
+		container:        container,
+		pending:          make(map[string]*pendingUser),
+		aiSem:            make(chan struct{}, 2),
+		userQueues:       make(map[string]*userQueue),
+		memberLabels:     make(map[string]map[string]string),
+		memberLabelsPath: filepath.Join("data", "member_labels.json"),
+	}
+	if err := c.loadMemberLabels(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_ = container.Close()
+		return nil, fmt.Errorf("wa: load member labels: %w", err)
+	}
+	return c, nil
 }
 
 // Run connects (pairing via QR if needed) and serves events until ctx is
@@ -282,5 +296,31 @@ func (c *Client) handleEvent(evt any) {
 		c.sink.Emit(tui.LogEvent{Level: "error", Message: "pair error: " + e.Error.Error()})
 	case *events.Message:
 		c.handleMessage(e)
+	case *events.HistorySync:
+		if e.Data == nil {
+			break
+		}
+		updates := make(map[string]map[string]string)
+		for _, conv := range e.Data.GetConversations() {
+			if conv == nil {
+				continue
+			}
+			group := conv.GetID()
+			if group == "" {
+				continue
+			}
+			for _, p := range conv.GetParticipant() {
+				if p == nil {
+					continue
+				}
+				if label := p.GetMemberLabel().GetLabel(); label != "" {
+					if updates[group] == nil {
+						updates[group] = make(map[string]string)
+					}
+					updates[group][p.GetUserJID()] = label
+				}
+			}
+		}
+		c.setMemberLabelsBatch(updates)
 	}
 }

@@ -214,8 +214,9 @@ func extractQuoted(msg *waE2E.Message) (string, string) {
 
 // formatIncomingXML builds the XML-wrapped incoming message context passed to
 // the AI and stored in history. senderRole is empty for private chats or when
-// the group sender's role could not be resolved.
-func formatIncomingXML(msgType string, at time.Time, number, name, trigger, groupID, senderRole, quotedText, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime string, isSticker bool, text string) string {
+// the group sender's role could not be resolved. senderLabel is the sender's
+// custom group member label, emitted only for group messages.
+func formatIncomingXML(msgType string, at time.Time, number, name, trigger, groupID, senderRole, senderLabel, quotedText, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime string, isSticker bool, text string) string {
 	var b strings.Builder
 	b.WriteString(`<incoming_message type="`)
 	b.WriteString(html.EscapeString(msgType))
@@ -232,6 +233,11 @@ func formatIncomingXML(msgType string, at time.Time, number, name, trigger, grou
 		b.WriteString(` group_id="`)
 		b.WriteString(html.EscapeString(groupID))
 		b.WriteString(`"`)
+		if senderLabel != "" {
+			b.WriteString(` label="`)
+			b.WriteString(html.EscapeString(senderLabel))
+			b.WriteString(`"`)
+		}
 	}
 	if senderRole != "" {
 		b.WriteString(` role="`)
@@ -327,6 +333,15 @@ func (c *Client) handleMessage(evt *events.Message) {
 		ctx = context.Background()
 	}
 	phone, historyKey, displayUser := c.senderDisplayUser(ctx, info)
+	if evt.Message != nil && info.IsGroup {
+		if pm := evt.Message.GetProtocolMessage(); pm != nil && pm.GetType() == waE2E.ProtocolMessage_GROUP_MEMBER_LABEL_CHANGE {
+			c.updateMemberLabel(info, phone, pm.GetMemberLabel().GetLabel())
+			return
+		}
+		if label := messageContextInfo(evt.Message).GetMemberLabel().GetLabel(); label != "" {
+			c.updateMemberLabel(info, phone, label)
+		}
+	}
 	if evt.Message != nil {
 		cmdText := strings.TrimSpace(extractText(evt.Message))
 		lower := strings.ToLower(cmdText)
@@ -467,10 +482,14 @@ func (c *Client) handleMessage(evt *events.Message) {
 		msgTime = time.Now()
 	}
 	senderRole := c.senderGroupRole(ctx, info, phone)
+	senderLabel := ""
+	if info.IsGroup {
+		senderLabel = c.getMemberLabel(info.Chat.String(), info.Sender.User, info.SenderAlt.User, phone)
+	}
 	resolvedText := c.resolveMentions(ctx, text)
 	resolvedQuoted := c.resolveMentions(ctx, quotedText)
 	quotedNumber, quotedName := c.resolveJIDNumberAndName(ctx, quotedSender, groupID)
-	wrapped := formatIncomingXML(msgType, msgTime, number, name, trigger, groupID, senderRole, resolvedQuoted, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime, isSticker, resolvedText)
+	wrapped := formatIncomingXML(msgType, msgTime, number, name, trigger, groupID, senderRole, senderLabel, resolvedQuoted, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime, isSticker, resolvedText)
 
 	replyTo := chat
 	quotedID := string(info.ID)
@@ -483,6 +502,24 @@ func (c *Client) handleMessage(evt *events.Message) {
 		return
 	}
 	c.enqueueUser(historyKey, displayUser, replyTo, wrapped, quotedID, replyQuotedSender, quotedMsg)
+}
+
+// updateMemberLabel records a member label for the group sender under all known
+// identifiers (Sender, SenderAlt, resolved phone) and persists it atomically.
+func (c *Client) updateMemberLabel(info types.MessageInfo, phone, label string) {
+	if !info.IsGroup {
+		return
+	}
+	users := make(map[string]string)
+	for _, key := range []string{info.Sender.User, info.SenderAlt.User, phone} {
+		if u := normalizeMemberKey(key); u != "" {
+			users[u] = label
+		}
+	}
+	if len(users) == 0 {
+		return
+	}
+	c.setMemberLabelsBatch(map[string]map[string]string{info.Chat.String(): users})
 }
 
 // senderGroupRole resolves the sender's role in a group chat from GetGroupInfo.
