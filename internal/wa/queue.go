@@ -280,23 +280,35 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 			older, keep := history.SplitForCompaction(hist, c.compactKeep)
 			if len(older) > 0 {
 				c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacting %s (%d estimated tokens > %d)...", userID, est, c.compactThreshold), At: time.Now()})
-				newMem, cerr := c.ai.Compact(ctx, memory, older)
-				if cerr == nil && strings.TrimSpace(newMem) != "" {
-					if err := c.hist.SaveMemoryLocked(userID, newMem); err != nil {
-						c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction save memory for %s failed: %v", userID, err), At: time.Now()})
-					} else if err := c.hist.ReplaceLocked(userID, keep); err != nil {
-						c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction replace history for %s failed: %v", userID, err), At: time.Now()})
+				func() {
+					if c.cli != nil && quotedID != "" {
+						if _, err := c.cli.SendMessage(ctx, replyTo, c.cli.BuildReaction(replyTo, quotedSender, types.MessageID(quotedID), "⏳")); err != nil {
+							c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction reaction for %s failed: %v", userID, err), At: time.Now()})
+						}
+						defer func() {
+							if _, err := c.cli.SendMessage(ctx, replyTo, c.cli.BuildReaction(replyTo, quotedSender, types.MessageID(quotedID), "")); err != nil {
+								c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction reaction clear for %s failed: %v", userID, err), At: time.Now()})
+							}
+						}()
+					}
+					newMem, cerr := c.ai.Compact(ctx, memory, older)
+					if cerr == nil && strings.TrimSpace(newMem) != "" {
+						if err := c.hist.SaveMemoryLocked(userID, newMem); err != nil {
+							c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction save memory for %s failed: %v", userID, err), At: time.Now()})
+						} else if err := c.hist.ReplaceLocked(userID, keep); err != nil {
+							c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction replace history for %s failed: %v", userID, err), At: time.Now()})
+						} else {
+							memory = newMem
+							inMem = append(keep, userMsg)
+							c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacted %s: summarized %d turns into memory, kept %d recent turns (~%dk tokens)", userID, len(older), len(keep), c.compactKeep/1000), At: time.Now()})
+						}
 					} else {
-						memory = newMem
-						inMem = append(keep, userMsg)
-						c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacted %s: summarized %d turns into memory, kept %d recent turns (~%dk tokens)", userID, len(older), len(keep), c.compactKeep/1000), At: time.Now()})
+						if cerr == nil {
+							cerr = fmt.Errorf("empty memory returned")
+						}
+						c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction for %s failed: %v", userID, cerr), At: time.Now()})
 					}
-				} else {
-					if cerr == nil {
-						cerr = fmt.Errorf("empty memory returned")
-					}
-					c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction for %s failed: %v", userID, cerr), At: time.Now()})
-				}
+				}()
 			}
 		}
 		t0 := time.Now()
