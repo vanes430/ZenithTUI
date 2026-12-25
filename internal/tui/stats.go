@@ -242,19 +242,19 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 	}
 
 	// Brand + WhatsApp status pills at the bottom of the right panel.
-	var statusFg color.Color
+	var statusBg color.Color
 	var statusLabel string
 	switch m.status {
 	case StatusConnected:
-		statusFg, statusLabel = cEmerald, "● CONNECTED"
+		statusBg, statusLabel = cEmerald, "● CONNECTED"
 	case StatusPairing:
-		statusFg, statusLabel = cAmber, "◌ PAIRING"
+		statusBg, statusLabel = cAmber, "◌ PAIRING"
 	default:
-		statusFg, statusLabel = cRose, "○ DISCONNECTED"
+		statusBg, statusLabel = cRose, "○ DISCONNECTED"
 	}
 	blank()
 	brand := lipgloss.NewStyle().Foreground(cMuted).Render("ZENITH")
-	put(brand + " " + renderPill(cPillBg, statusFg, false, statusLabel))
+	put(brand + " " + renderPill(statusBg, cBg, true, statusLabel))
 }
 
 // formatDuration renders d as HH:MM:SS.

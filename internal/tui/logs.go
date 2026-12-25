@@ -204,7 +204,7 @@ func layoutLogFilters(x, y, w int, title, active string) []logFilterPill {
 		titleW = maxW
 	}
 	startX := x + offset + titleW + 1
-	bottomW := lipgloss.Width(renderPill(cActivePillBg, cText, false, bottomPillLabel))
+	bottomW := lipgloss.Width(renderPill(cCyan, cBg, true, bottomPillLabel))
 	// Leave one border cell between the filters and the bottom pill.
 	rightLimit := x + w - 1 - bottomW - 1
 	if active == "" {
@@ -214,9 +214,9 @@ func layoutLogFilters(x, y, w int, title, active string) []logFilterPill {
 	for _, f := range logFilterDefs {
 		var rendered string
 		if f.key == active {
-			rendered = renderPill(cActivePillBg, cText, true, f.label)
+			rendered = renderPill(cIndigo, cBg, true, f.label)
 		} else {
-			rendered = renderPill(cPillBg, cMuted, false, f.label)
+			rendered = renderPill(cPillBg, cText, false, f.label)
 		}
 		pw := lipgloss.Width(rendered)
 		if pw <= 0 || startX+pw > rightLimit {
@@ -297,7 +297,7 @@ func (m Model) logBottomPill() (rendered string, hit btnHit, ok bool) {
 	if w < 2 || h < 2 {
 		return "", btnHit{}, false
 	}
-	rendered = renderPill(cActivePillBg, cText, false, bottomPillLabel)
+	rendered = renderPill(cCyan, cBg, true, bottomPillLabel)
 	pw := lipgloss.Width(rendered)
 	if pw > w-2 {
 		return "", btnHit{}, false
@@ -469,7 +469,7 @@ func (m Model) renderLogs(g *grid, x, y, w, h int) {
 		g.put(bottomHit.x, bottomHit.y, bottomRendered)
 	}
 	if time.Now().Before(m.copyNoticeUntil) {
-		notice := renderPill(cPillBg, cEmerald, false, "✓ Copied!")
+		notice := renderPill(cEmerald, cBg, true, "✓ Copied!")
 		nw := lipgloss.Width(notice)
 		right := x + w - 1
 		if bottomOK {

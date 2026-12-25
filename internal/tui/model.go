@@ -766,9 +766,9 @@ func (m Model) layoutTabs() []tabPill {
 	pills := make([]tabPill, 0, len(defs))
 	x := 1
 	for _, d := range defs {
-		bg, fg, bold := cPillBg, cMuted, false
+		bg, fg, bold := cPillBg, cText, false
 		if m.activeTab == d.tab {
-			bg, fg, bold = cActivePillBg, cIndigo, true
+			bg, fg, bold = cIndigo, cBg, true
 		}
 		rendered := renderPill(bg, fg, bold, d.label)
 		pw := lipgloss.Width(rendered)
