@@ -3,6 +3,8 @@ package wa
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -168,6 +170,18 @@ func (c *Client) processJobWithSlot(ctx context.Context, job userJob) {
 	c.processUser(ctx, job.historyKey, job.displayUser, job.replyTo, job.text, job.quotedID, job.quotedSender, job.quotedMsg)
 }
 
+var workspaceUnsafeChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+// sanitizeWorkspaceUser maps a user ID to a safe single directory name for the
+// per-user file sandbox.
+func sanitizeWorkspaceUser(userID string) string {
+	name := workspaceUnsafeChars.ReplaceAllString(strings.TrimSpace(userID), "")
+	if name == "" || name == "." || name == ".." {
+		return "default"
+	}
+	return name
+}
+
 // processUser serializes the AI turn per user via the history store lock:
 // append user message → call AI → append assistant reply → send → metrics.
 func (c *Client) processUser(ctx context.Context, userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
@@ -226,6 +240,7 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 		replyCtx = tools.WithToolObserver(replyCtx, func(name, args, result string) {
 			c.sink.Emit(tui.LogEvent{Level: "ai", Message: fmt.Sprintf("tool %s(%s) => %s", name, strings.TrimSpace(args), result), At: time.Now()})
 		})
+		replyCtx = tools.WithUserWorkspace(replyCtx, filepath.Join("data", "workspaces", sanitizeWorkspaceUser(userID)))
 		replyCtx = tools.WithGroupMemberLister(replyCtx, func(lctx context.Context) ([]tools.GroupMember, error) {
 			if replyTo.Server != types.GroupServer {
 				return nil, fmt.Errorf("list_group_members is only available in group chats")

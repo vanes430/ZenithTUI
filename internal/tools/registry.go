@@ -89,5 +89,8 @@ func DefaultTools() []Tool {
 	return []Tool{
 		NewSendProgressTool(),
 		NewListGroupMembersTool(),
+		NewCreateFileTool(),
+		NewEditFileTool(),
+		NewDeleteFileTool(),
 	}
 }

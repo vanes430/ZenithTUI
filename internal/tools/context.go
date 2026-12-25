@@ -59,3 +59,17 @@ func GroupMemberListerFromContext(ctx context.Context) GroupMemberLister {
 	fn, _ := ctx.Value(groupMemberListerKey{}).(GroupMemberLister)
 	return fn
 }
+
+type userWorkspaceKey struct{}
+
+// WithUserWorkspace returns a context carrying rootDir as the caller's isolated
+// file sandbox root.
+func WithUserWorkspace(ctx context.Context, rootDir string) context.Context {
+	return context.WithValue(ctx, userWorkspaceKey{}, rootDir)
+}
+
+// UserWorkspaceFromContext returns the file sandbox root carried by ctx, if any.
+func UserWorkspaceFromContext(ctx context.Context) string {
+	root, _ := ctx.Value(userWorkspaceKey{}).(string)
+	return root
+}
