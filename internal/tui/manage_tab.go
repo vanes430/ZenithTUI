@@ -17,6 +17,7 @@ type ManageUserItem struct {
 	UserID    string
 	Name      string // stored PushName for the user, "" when unknown
 	Messages  int
+	EstTokens int // estimated context tokens (system prompt + memory + tools + history)
 	HasMemory bool
 	UpdatedAt string
 }
@@ -928,8 +929,8 @@ func (m Model) manageGroupLabelForKey(groupKey string) string {
 	return ""
 }
 
-// renderManageUserRow renders one selectable user row with message count
-// and memory indicator right-aligned to width. Composite keys
+// renderManageUserRow renders one selectable user row with message count,
+// estimated tokens, and memory indicator right-aligned to width. Composite keys
 // "<groupJID>__<phone>" show the phone part as primary text with a group
 // sub-label next to it; a known PushName is shown as
 // "<userDigits> (<Name>) @DM" / "<userDigits> (<Name>) @<Group>".
@@ -972,7 +973,7 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, w
 		prefix = "  "
 	}
 	metaStyle := lipgloss.NewStyle().Foreground(cMuted)
-	metaRendered := metaStyle.Render(fmt.Sprintf("%d msgs", u.Messages))
+	metaRendered := metaStyle.Render(fmt.Sprintf("%d msgs · ~%s", u.Messages, formatEstTokens(u.EstTokens)))
 	if u.HasMemory {
 		metaRendered += " " + lipgloss.NewStyle().Foreground(cEmerald).Render("[mem]")
 	}
@@ -999,6 +1000,18 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool, w
 		gap = 1
 	}
 	return prefix + left + strings.Repeat(" ", gap) + metaRendered
+}
+
+// formatEstTokens renders an estimated token count compactly with one
+// decimal place: "850" below 1000, "30.9k" at or above 1000 (e.g. 30900).
+func formatEstTokens(n int) string {
+	if n < 1000 {
+		if n < 0 {
+			n = 0
+		}
+		return fmt.Sprintf("%d", n)
+	}
+	return fmt.Sprintf("%.1fk", float64(n)/1000)
 }
 
 // manageUserLabel joins the user digits, optional " (<Name>)", and the

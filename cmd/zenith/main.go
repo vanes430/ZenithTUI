@@ -242,10 +242,15 @@ func run(configPath string) error {
 			if err != nil {
 				return nil, nil, err
 			}
+			histMsgs, err := hist.Load(s.UserID)
+			if err != nil {
+				return nil, nil, err
+			}
 			users = append(users, tui.ManageUserItem{
 				UserID:    s.UserID,
 				Name:      waClient.UserName(s.UserID),
 				Messages:  s.Messages,
+				EstTokens: aiClient.EstimateContextTokens(memory, histMsgs),
 				HasMemory: strings.TrimSpace(memory) != "",
 				UpdatedAt: s.UpdatedAt.Format("2006-01-02 15:04:05"),
 			})
