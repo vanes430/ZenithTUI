@@ -247,6 +247,24 @@ func rawObserverFromContext(ctx context.Context) RawObserver {
 	return fn
 }
 
+// SteerDrainer returns any pending mid-turn user messages (private-chat
+// steering) buffered since the last round, in arrival order.
+type SteerDrainer func() []string
+
+type steerDrainerKey struct{}
+
+// WithSteerDrainer returns a context carrying fn as the mid-turn steer
+// drainer consulted by Reply between tool rounds.
+func WithSteerDrainer(ctx context.Context, fn SteerDrainer) context.Context {
+	return context.WithValue(ctx, steerDrainerKey{}, fn)
+}
+
+// steerDrainerFromContext returns the steer drainer carried by ctx, if any.
+func steerDrainerFromContext(ctx context.Context) SteerDrainer {
+	fn, _ := ctx.Value(steerDrainerKey{}).(SteerDrainer)
+	return fn
+}
+
 // prettyJSON pretty-prints raw JSON with two-space indent. It returns the
 // trimmed raw string unchanged when raw is not valid JSON (or is empty).
 func prettyJSON(raw string) string {
@@ -338,6 +356,17 @@ func (c *Client) Reply(ctx context.Context, userID, memory string, hist []histor
 				obs(tc.Function.Name, tc.Function.Arguments, result)
 			}
 			messages = append(messages, openai.ToolMessage(result, tc.ID))
+		}
+		// Private-chat mid-turn steering: surface any user messages that
+		// arrived while this turn was running tools so the model adapts
+		// immediately on the next round.
+		if drain := steerDrainerFromContext(ctx); drain != nil {
+			for _, msg := range drain() {
+				if strings.TrimSpace(msg) == "" {
+					continue
+				}
+				messages = append(messages, openai.UserMessage(msg))
+			}
 		}
 	}
 }

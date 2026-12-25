@@ -46,10 +46,29 @@ type userJob struct {
 }
 
 // userQueue is a user's strict FIFO queue of pending AI jobs and whether a
-// drain goroutine is currently running.
+// drain goroutine is currently running. steer holds mid-turn user messages
+// (private chats only) buffered while an AI turn is actively running; they
+// are drained into the running turn (see processUser) or, if never drained,
+// re-enqueued as a normal next turn so no message is dropped.
 type userQueue struct {
-	jobs    []userJob
-	running bool
+	jobs       []userJob
+	running    bool
+	turnActive bool
+	steer      []steerJob
+	steerSeq   int64
+	steerSeen  int64
+}
+
+// steerJob is one mid-turn steered user message buffered for a running
+// private-chat AI turn.
+type steerJob struct {
+	text         string
+	displayUser  string
+	replyTo      types.JID
+	historyKey   string
+	quotedID     string
+	quotedSender types.JID
+	quotedMsg    *waE2E.Message
 }
 
 // enqueueDebounced accumulates rapid-fire messages per user and flushes them
@@ -86,13 +105,25 @@ func (c *Client) enqueueDebounced(userID, displayUser string, replyTo types.JID,
 }
 
 // enqueueUser appends a job to the user's strict FIFO queue, starting one
-// drain goroutine if the user's queue is idle.
+// drain goroutine if the user's queue is idle. For private chats whose AI
+// turn is actively running, the message is instead buffered as a mid-turn
+// steer (see processUser) so the model sees it immediately on the next tool
+// round; group chats always use strict FIFO.
 func (c *Client) enqueueUser(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
 	c.queueMu.Lock()
 	q, ok := c.userQueues[userID]
 	if !ok {
 		q = &userQueue{}
 		c.userQueues[userID] = q
+	}
+	if replyTo.Server != types.GroupServer && q.running && q.turnActive {
+		q.steerSeq++
+		q.steer = append(q.steer, steerJob{text: text, displayUser: displayUser, replyTo: replyTo, historyKey: userID, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
+		q.steerSeen = q.steerSeq
+		c.queueMu.Unlock()
+		c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("wa: steered private message for %s into running turn", userID), At: time.Now()})
+		c.emitWorkerStatus()
+		return
 	}
 	q.jobs = append(q.jobs, userJob{historyKey: userID, displayUser: displayUser, replyTo: replyTo, text: text, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
 	if !q.running {
@@ -158,21 +189,60 @@ func (c *Client) drainUserQueue(userID string, q *userQueue) {
 		c.queueMu.Unlock()
 		c.emitWorkerStatus()
 
-		c.processJobWithSlot(ctx, job)
+		// processJobWithSlot owns the turnActive flag for this job.
+		c.processJobWithSlot(userID, q, ctx, job)
 	}
 }
 
 // processJobWithSlot runs one AI turn while holding an acquired aiSem slot and
-// always releases the slot on return.
-func (c *Client) processJobWithSlot(ctx context.Context, job userJob) {
+// always releases the slot on return. For private chats it marks the turn as
+// active (so enqueueUser steers into it) and, once the turn finishes,
+// re-enqueues any undrained steer buffer as normal FIFO jobs so no user
+// message is ever dropped.
+func (c *Client) processJobWithSlot(userID string, q *userQueue, ctx context.Context, job userJob) {
+	isPrivate := job.replyTo.Server != types.GroupServer
+	if isPrivate {
+		c.queueMu.Lock()
+		if c.userQueues[userID] == q {
+			q.turnActive = true
+		}
+		c.queueMu.Unlock()
+	}
 	defer func() {
 		<-c.aiSem
 		c.queueMu.Lock()
 		c.activeWorkers--
+		if isPrivate && c.userQueues[userID] == q {
+			q.turnActive = false
+			// Undrained steer messages (e.g. arrived after the last
+			// tool round) become normal next-turn jobs.
+			for _, s := range q.steer {
+				q.jobs = append(q.jobs, userJob{historyKey: s.historyKey, displayUser: s.displayUser, replyTo: s.replyTo, text: s.text, quotedID: s.quotedID, quotedSender: s.quotedSender, quotedMsg: s.quotedMsg})
+			}
+			q.steer = nil
+		}
 		c.queueMu.Unlock()
 		c.emitWorkerStatus()
 	}()
 	c.processUser(ctx, job.historyKey, job.displayUser, job.replyTo, job.text, job.quotedID, job.quotedSender, job.quotedMsg)
+}
+
+// drainSteer returns the texts of all currently buffered steer messages for
+// userID and clears the buffer. It is the SteerDrainer wired into the AI turn
+// for private chats.
+func (c *Client) drainSteer(userID string) []string {
+	c.queueMu.Lock()
+	defer c.queueMu.Unlock()
+	q, ok := c.userQueues[userID]
+	if !ok || len(q.steer) == 0 {
+		return nil
+	}
+	out := make([]string, len(q.steer))
+	for i, s := range q.steer {
+		out[i] = s.text
+	}
+	q.steer = nil
+	return out
 }
 
 var workspaceUnsafeChars = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -194,6 +264,7 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 		displayUser = userID
 	}
 	var reply string
+	var steered []string
 	err := c.hist.WithUserLock(userID, func() error {
 		memory, err := c.hist.LoadMemory(userID)
 		if err != nil {
@@ -333,12 +404,38 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 			c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: content, Timestamp: time.Now()})
 			return nil
 		})
+		replyToChat := replyTo
+		display := displayUser
+		replyCtx = tools.WithReminderSetter(replyCtx, func(sctx context.Context, dueAt time.Time, message string) error {
+			return c.addReminder(replyToChat, display, dueAt, message)
+		})
+		isPrivate := replyTo.Server != types.GroupServer
+		if isPrivate {
+			// Private-chat mid-turn steering: messages arriving while
+			// tools run are drained here and handed to the next tool
+			// round. They are also collected so they can be appended
+			// to history cleanly after the reply. Any leftovers are
+			// re-enqueued as a normal turn by processJobWithSlot.
+			replyCtx = ai.WithSteerDrainer(replyCtx, func() []string {
+				msgs := c.drainSteer(userID)
+				steered = append(steered, msgs...)
+				return msgs
+			})
+		}
 		res, err := c.ai.Reply(replyCtx, userID, memory, inMem)
 		if err != nil {
 			return err
 		}
 		if err := c.hist.AppendPairLocked(userID, text, res.Reply); err != nil {
 			return err
+		}
+		// Steered mid-turn user messages were already seen by the model
+		// this turn; append them cleanly as their own user turns after
+		// the pair so they are never lost from history.
+		for _, smsg := range steered {
+			if err := c.hist.AppendTurnLocked(userID, "user", smsg); err != nil {
+				return err
+			}
 		}
 		reply = res.Reply
 		c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: res.Reply, Timestamp: time.Now()})

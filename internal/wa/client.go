@@ -93,6 +93,12 @@ type Client struct {
 	memberLabelsMu   sync.Mutex
 	memberLabels     map[string]map[string]string
 	memberLabelsPath string
+
+	// reminderMu guards reminders, remindersPath and reminderSeq.
+	reminderMu sync.Mutex
+	reminders  []reminder
+	remindersPath string
+	reminderSeq   int64
 }
 
 // NewClient creates a WhatsApp client. dbPath is the SQLite file backing the
@@ -120,6 +126,7 @@ func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiCl
 		cli:              cli,
 		container:        container,
 		pending:          make(map[string]*pendingUser),
+		remindersPath:    filepath.Join("data", "reminders.json"),
 		aiSem:            make(chan struct{}, 2),
 		userQueues:       make(map[string]*userQueue),
 		memberLabels:     make(map[string]map[string]string),
@@ -128,6 +135,10 @@ func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiCl
 	if err := c.loadMemberLabels(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		_ = container.Close()
 		return nil, fmt.Errorf("wa: load member labels: %w", err)
+	}
+	if err := c.loadReminders(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_ = container.Close()
+		return nil, fmt.Errorf("wa: load reminders: %w", err)
 	}
 	return c, nil
 }
@@ -138,6 +149,8 @@ func (c *Client) Run(ctx context.Context) error {
 	c.reconnectMu.Lock()
 	c.runCtx = ctx
 	c.reconnectMu.Unlock()
+
+	go c.runReminderScheduler(ctx)
 
 	c.cli.AddEventHandler(c.handleEvent)
 

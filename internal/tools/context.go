@@ -1,6 +1,9 @@
 package tools
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // ProgressSender delivers a short intermediate progress message to the user
 // while the current AI turn continues running.
@@ -88,5 +91,22 @@ func WithFileSender(ctx context.Context, fn FileSender) context.Context {
 // FileSenderFromContext returns the file sender carried by ctx, if any.
 func FileSenderFromContext(ctx context.Context) FileSender {
 	fn, _ := ctx.Value(fileSenderKey{}).(FileSender)
+	return fn
+}
+
+// ReminderSetter schedules a one-time reminder due at dueAt with the given
+// message text in the current chat.
+type ReminderSetter func(ctx context.Context, dueAt time.Time, message string) error
+
+type reminderSetterKey struct{}
+
+// WithReminderSetter returns a context carrying fn as the reminder setter.
+func WithReminderSetter(ctx context.Context, fn ReminderSetter) context.Context {
+	return context.WithValue(ctx, reminderSetterKey{}, fn)
+}
+
+// ReminderSetterFromContext returns the reminder setter carried by ctx, if any.
+func ReminderSetterFromContext(ctx context.Context) ReminderSetter {
+	fn, _ := ctx.Value(reminderSetterKey{}).(ReminderSetter)
 	return fn
 }
