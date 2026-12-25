@@ -277,6 +277,22 @@ func logMatchesFilter(l LogEvent, filter string) bool {
 	}
 }
 
+// logMatchesSearch reports whether l matches the live Logs search query: a
+// case-insensitive substring match on Level + Message.
+func logMatchesSearch(l LogEvent, query string) bool {
+	if query == "" {
+		return true
+	}
+	haystack := strings.ToLower(l.Level + " " + l.Message)
+	return strings.Contains(haystack, strings.ToLower(query))
+}
+
+// logVisible reports whether l passes both the Logs filter and the live
+// search query.
+func (m Model) logVisible(l LogEvent) bool {
+	return logMatchesFilter(l, m.logFilter) && logMatchesSearch(l, m.logSearch)
+}
+
 // containsLogWord reports whether s contains word as a whole token.
 func containsLogWord(s, word string) bool {
 	for _, field := range strings.FieldsFunc(s, func(r rune) bool {
@@ -362,7 +378,7 @@ func (m Model) logEntries(iw int) ([]logEntryLayout, int) {
 	entries := make([]logEntryLayout, 0, len(m.logs))
 	totalLines := 0
 	for _, l := range m.logs {
-		if !logMatchesFilter(l, m.logFilter) {
+		if !m.logVisible(l) {
 			continue
 		}
 		var lines []string
@@ -470,14 +486,26 @@ func (m Model) renderLogs(g *grid, x, y, w, h int) {
 	if bottomOK {
 		g.put(bottomHit.x, bottomHit.y, bottomRendered)
 	}
+	// Live-search pill on the top border while searching or while a filter
+	// stays active; it sits left of the [ ↓ Bottom ] pill, and the copy
+	// notice stacks left of it.
+	rightLimit := x + w - 1
+	if bottomOK {
+		rightLimit = bottomHit.x - 1
+	}
+	if m.logSearching || m.logSearch != "" {
+		searchPill := renderPill(cCyan, cBg, true, "/ "+m.logSearch+"█")
+		searchW := lipgloss.Width(searchPill)
+		searchX := rightLimit - searchW
+		if searchX >= x+2 && searchW <= w-4 {
+			g.put(searchX, y, searchPill)
+			rightLimit = searchX - 1
+		}
+	}
 	if time.Now().Before(m.copyNoticeUntil) {
 		notice := renderPill(cEmerald, cBg, true, "✓ Copied!")
 		nw := lipgloss.Width(notice)
-		right := x + w - 1
-		if bottomOK {
-			right = bottomHit.x - 1
-		}
-		nx := right - nw
+		nx := rightLimit - nw
 		if nx >= x+2 && nw <= w-4 {
 			g.put(nx, y, notice)
 		}

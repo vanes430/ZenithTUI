@@ -226,13 +226,17 @@ func (m Model) handlePromptsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.savePromptAndReport()
 		return m, nil
 	case "tab":
-		if len(m.promptsFiles) > 0 {
-			m.loadPromptFile((m.promptsFocus + 1) % len(m.promptsFiles))
+		if len(m.promptsFiles) > 0 && (m.promptsFocus+1)%len(m.promptsFiles) != m.promptsFocus {
+			if m.guardDiscardUnsaved("switch-file") {
+				m.loadPromptFile((m.promptsFocus + 1) % len(m.promptsFiles))
+			}
 		}
 		return m, nil
 	case "shift+tab":
-		if len(m.promptsFiles) > 0 {
-			m.loadPromptFile((m.promptsFocus - 1 + len(m.promptsFiles)) % len(m.promptsFiles))
+		if len(m.promptsFiles) > 0 && (m.promptsFocus-1+len(m.promptsFiles))%len(m.promptsFiles) != m.promptsFocus {
+			if m.guardDiscardUnsaved("switch-file") {
+				m.loadPromptFile((m.promptsFocus - 1 + len(m.promptsFiles)) % len(m.promptsFiles))
+			}
 		}
 		return m, nil
 	case "up":
@@ -566,7 +570,9 @@ func (m Model) handlePromptsMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) 
 		if msg.Y == p.hit.y && msg.X >= p.hit.x && msg.X < p.hit.x+p.hit.w {
 			switch p.action {
 			case "reload":
-				m.loadPrompts()
+				if m.guardDiscardUnsaved("reload") {
+					m.loadPrompts()
+				}
 			case "save":
 				m.savePromptAndReport()
 			}
@@ -583,8 +589,10 @@ func (m Model) handlePromptsMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) 
 	if msg.X >= l.leftX && msg.X < l.leftX+l.leftW {
 		row := msg.Y - l.bodyY
 		idx := m.promptsListScroll + row
-		if idx >= 0 && idx < len(m.promptsFiles) {
-			m.loadPromptFile(idx)
+		if idx >= 0 && idx < len(m.promptsFiles) && idx != m.promptsFocus {
+			if m.guardDiscardUnsaved("switch-file") {
+				m.loadPromptFile(idx)
+			}
 		}
 	}
 	return m, nil

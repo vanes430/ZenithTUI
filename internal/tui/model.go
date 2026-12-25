@@ -111,6 +111,12 @@ type Model struct {
 	// "all", "ai", "wa", or "err".
 	logFilter string
 
+	// logSearch is the live Logs search query (Ctrl+F); logSearching is true
+	// while the query is being typed. The filter stays applied after Enter
+	// until Esc clears it.
+	logSearch    string
+	logSearching bool
+
 	// Mouse drag selection inside the Logs inner text area. Anchor/end are
 	// zero-based cells relative to the Logs inner origin (lx+1, ly+1).
 	selActive   bool
@@ -330,6 +336,9 @@ func (m Model) switchTab(tab Tab) (tea.Model, tea.Cmd) {
 	if m.activeTab == tab {
 		return m, nil
 	}
+	if !m.guardDiscardUnsaved("switch-tab") {
+		return m, nil
+	}
 	m.activeTab = tab
 	m.configRevealSecret = false
 	switch tab {
@@ -442,6 +451,60 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	// Ctrl+F toggles live Logs search input mode (Keystroke() plus Mod+Code,
+	// like the Alt+F filter above).
+	isLogSearchKey := msg.Keystroke() == "ctrl+f" ||
+		(msg.Mod&tea.ModCtrl != 0 && msg.Mod&tea.ModAlt == 0 &&
+			(msg.Code == 'f' || msg.Code == 'F' || msg.Text == "f" || msg.Text == "F"))
+	if isLogSearchKey {
+		m.logSearching = true
+		return m, nil
+	}
+
+	// While searching, printable characters edit the query; Enter keeps the
+	// filter active, Esc clears it (see below when not searching).
+	if m.logSearching {
+		switch key {
+		case "enter":
+			m.logSearching = false
+			return m, nil
+		case "esc":
+			m.logSearch = ""
+			m.logSearching = false
+			return m, nil
+		case "backspace":
+			if r := []rune(m.logSearch); len(r) > 0 {
+				m.logSearch = string(r[:len(r)-1])
+				m.logScroll = 0
+				m.logPaused = false
+			}
+			return m, nil
+		}
+		if msg.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+			text := msg.Text
+			if text == "" {
+				// Fall back to String() for messages carrying only Code.
+				if key == "space" {
+					text = " "
+				} else if rs := []rune(key); len(rs) == 1 {
+					text = key
+				}
+			}
+			var b strings.Builder
+			for _, r := range text {
+				if !unicode.IsControl(r) {
+					b.WriteRune(r)
+				}
+			}
+			if b.Len() > 0 {
+				m.logSearch += b.String()
+				m.logScroll = 0
+				m.logPaused = false
+			}
+		}
+		return m, nil
+	}
+
 	switch key {
 	case "enter":
 		return m.runCommand()
@@ -451,6 +514,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "esc":
+		if m.logSearch != "" {
+			m.logSearch = ""
+			m.logScroll = 0
+			m.logPaused = false
+			return m, nil
+		}
 		m.input = nil
 		return m, nil
 	case "up":
@@ -814,6 +883,33 @@ func (m *Model) guardBusyAction(action string) bool {
 	return false
 }
 
+// guardDiscardUnsaved reports whether an action that would discard unsaved
+// Config or Prompts edits may proceed now. When the active tab is dirty it
+// defers the first attempt with a warning status on that tab, allowing the
+// same action to force through when triggered again within 5s (mirroring
+// guardBusyAction).
+func (m *Model) guardDiscardUnsaved(action string) bool {
+	dirty := (m.activeTab == TabConfig && m.configDirty) ||
+		(m.activeTab == TabPrompts && m.promptsDirty)
+	if !dirty {
+		return true
+	}
+	if m.pendingConfirmAction == action && time.Now().Before(m.pendingConfirmUntil) {
+		m.pendingConfirmAction = ""
+		return true
+	}
+	m.pendingConfirmAction = action
+	m.pendingConfirmUntil = time.Now().Add(5 * time.Second)
+	if m.activeTab == TabConfig {
+		m.configStatus = "⚠ Unsaved changes — repeat within 5s to discard"
+		m.configStatusErr = true
+	} else {
+		m.promptsStatus = "⚠ Unsaved changes — repeat within 5s to discard"
+		m.promptsStatusErr = true
+	}
+	return false
+}
+
 // doReconnect logs and invokes the registered reconnect handler, if any.
 func (m *Model) doReconnect() {
 	m.addLog("info", "reconnect requested via TUI")
@@ -951,7 +1047,7 @@ func (m *Model) appendLog(entry LogEvent) {
 			}
 			// Collapsed entries stay one visual line; only an expanded
 			// entry whose suffix wraps onto a new line moves the scroll.
-			if before > 0 && logMatchesFilter(*last, m.logFilter) {
+			if before > 0 && m.logVisible(*last) {
 				lines, _, _ := m.expandedLogLayout(*last, iw)
 				if len(lines) > before {
 					m.logScroll += len(lines) - before
@@ -964,7 +1060,7 @@ func (m *Model) appendLog(entry LogEvent) {
 	m.nextLogID++
 	entry.Repeat = 0
 	m.logs = append(m.logs, entry)
-	if m.logPaused && logMatchesFilter(entry, m.logFilter) {
+	if m.logPaused && m.logVisible(entry) {
 		if iw, _ := m.logInnerSize(); iw > 0 {
 			added := 1
 			if m.expandedLogs[entry.ID] {
@@ -1135,7 +1231,7 @@ func (m Model) footerText() string {
 	case TabAIRaw:
 		return "Alt+1..5 tabs  ·  ↑/↓ select  ·  PgUp/PgDn scroll  ·  Alt+C copy  ·  c clear  ·  Ctrl+C quit"
 	default:
-		return "Alt+1..5 tabs  ·  Alt+F filter  ·  PgUp/PgDn scroll  ·  ↑/↓ history  ·  Ctrl+C quit"
+		return "Alt+1..5 tabs  ·  Alt+F filter  ·  Ctrl+F search  ·  PgUp/PgDn scroll  ·  ↑/↓ history  ·  Ctrl+C quit"
 	}
 }
 

@@ -513,7 +513,9 @@ func (m Model) handleConfigMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 		if msg.Y == p.hit.y && msg.X >= p.hit.x && msg.X < p.hit.x+p.hit.w {
 			switch p.action {
 			case "reload":
-				m.loadConfig()
+				if m.guardDiscardUnsaved("reload") {
+					m.loadConfig()
+				}
 			case "save":
 				m.saveConfigAndReport()
 			case "restart":
