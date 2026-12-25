@@ -3,6 +3,8 @@ package tui
 import (
 	"fmt"
 	"image/color"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -19,6 +21,50 @@ const maxAIRawEvents = 100
 func (m *Model) setAIRawStatus(msg string, isErr bool) {
 	m.aiRawStatus = msg
 	m.aiRawStatusErr = isErr
+}
+
+// aiRawExportedMsg carries the async result of exporting a payload snapshot.
+type aiRawExportedMsg struct {
+	path string
+	err  error
+}
+
+// startAIRawExport launches an async write of the selected entry's payload
+// to data/exports/ai_raw_<timestamp>_<direction>.json so Update never
+// blocks on disk I/O.
+func (m *Model) startAIRawExport() tea.Cmd {
+	ev, ok := m.selectedAIRawEvent()
+	if !ok {
+		m.aiRawStatus = "no entry selected"
+		m.aiRawStatusErr = true
+		return nil
+	}
+	m.aiRawStatus = "exporting…"
+	m.aiRawStatusErr = false
+	dir := filepath.Join("data", "exports")
+	path := filepath.Join(dir, fmt.Sprintf("ai_raw_%s_%s.json", ev.At.Format("20060102_150405"), strings.ToLower(ev.Direction)))
+	payload := ev.Payload
+	return func() tea.Msg {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return aiRawExportedMsg{err: err}
+		}
+		if err := writeFileAtomic(path, []byte(payload)); err != nil {
+			return aiRawExportedMsg{err: err}
+		}
+		return aiRawExportedMsg{path: path}
+	}
+}
+
+// handleAIRawExported applies a completed async payload export.
+func (m Model) handleAIRawExported(msg aiRawExportedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.aiRawStatus = "✗ " + msg.err.Error()
+		m.aiRawStatusErr = true
+		return m, nil
+	}
+	m.aiRawStatus = "✓ Saved " + msg.path
+	m.aiRawStatusErr = false
+	return m, nil
 }
 
 // appendAIRawEvent stores one captured raw AI event in the bounded ring.
@@ -219,9 +265,9 @@ func (m Model) copySelectedAIRawPayload() (tea.Model, tea.Cmd) {
 
 // handleAIRawKey handles key presses while the AI Raw tab is active: ↑/↓
 // (and k/j detail scroll) navigate, PgUp/PgDn scroll the payload, Alt+C /
-// Ctrl+Y copies the selected payload, c clears the capture ring, f cycles
-// the direction filter (all -> req -> res -> all), and / enters live
-// search input mode.
+// Ctrl+Y copies the selected payload, e exports the selected payload
+// snapshot, c clears the capture ring, f cycles the direction filter
+// (all -> req -> res -> all), and / enters live search input mode.
 func (m Model) handleAIRawKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// isCopyKey must be checked before the plain "c" clear below: String()
 	// hides the Alt modifier on Alt+C presses (see isCopyKey in model.go).
@@ -285,6 +331,8 @@ func (m Model) handleAIRawKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "/":
 		m.aiRawSearching = true
 		return m, nil
+	case "e":
+		return m, m.startAIRawExport()
 	case "esc":
 		if m.aiRawSearch != "" {
 			m.aiRawSearch = ""

@@ -323,6 +323,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handlePromptFile(msg)
 	case promptSavedMsg:
 		return m.handlePromptSaved(msg)
+	case aiRawExportedMsg:
+		return m.handleAIRawExported(msg)
 	case tea.WindowSizeMsg:
 		if msg.Width > 0 {
 			m.width = msg.Width
@@ -1246,7 +1248,7 @@ func (m Model) footerText() string {
 	case TabPrompts:
 		return "Alt+1..5 tabs  ·  Tab file  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
 	case TabAIRaw:
-		return "Alt+1..5 tabs  ·  ↑/↓ select  ·  PgUp/PgDn scroll  ·  f filter  ·  / search  ·  Alt+C copy  ·  c clear  ·  Ctrl+C quit"
+		return "Alt+1..5 tabs  ·  ↑/↓ select  ·  PgUp/PgDn scroll  ·  f filter  ·  / search  ·  Alt+C copy  ·  e export  ·  c clear  ·  Ctrl+C quit"
 	default:
 		return "Alt+1..5 tabs  ·  Alt+F filter  ·  Ctrl+F search  ·  PgUp/PgDn scroll  ·  ↑/↓ history  ·  Ctrl+C quit"
 	}
