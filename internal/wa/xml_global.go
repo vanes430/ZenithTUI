@@ -21,6 +21,7 @@ type incomingXMLData struct {
 	QuotedText    string
 	QuotedNumber  string
 	QuotedName    string
+	QuotedIsSelf  bool
 	ImageAnalysis string
 	ImagePath     string
 	ImageMime     string
@@ -62,6 +63,9 @@ func writeIncomingBody(b *strings.Builder, d incomingXMLData) {
 	b.WriteString(">\n")
 	if d.QuotedText != "" {
 		b.WriteString(`  <reply_on_message`)
+		if d.QuotedIsSelf {
+			writeXMLAttr(b, "from", "self")
+		}
 		writeXMLAttr(b, "number", d.QuotedNumber)
 		writeXMLAttr(b, "name", d.QuotedName)
 		b.WriteString(`>`)

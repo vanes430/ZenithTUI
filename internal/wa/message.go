@@ -338,6 +338,29 @@ func (c *Client) detectGroupTrigger(evt *events.Message) string {
 	}
 }
 
+// isBotJID reports whether rawJID, parsed and normalized with ToNonAD, has a
+// User part matching the bot's own ID or LID.
+func (c *Client) isBotJID(rawJID string) bool {
+	if rawJID == "" || c.cli == nil || c.cli.Store == nil || c.cli.Store.ID == nil {
+		return false
+	}
+	j, err := types.ParseJID(rawJID)
+	if err != nil {
+		return false
+	}
+	u := j.ToNonAD().User
+	if u == "" {
+		return false
+	}
+	if id := c.cli.Store.ID.ToNonAD(); id.User != "" && u == id.User {
+		return true
+	}
+	if lid := c.cli.Store.LID.ToNonAD(); lid.User != "" && u == lid.User {
+		return true
+	}
+	return false
+}
+
 // messageContextInfo returns the context info from text, image, sticker, or
 // document messages (including wrapped ephemeral/view-once messages).
 func messageContextInfo(msg *waE2E.Message) *waE2E.ContextInfo {
@@ -644,6 +667,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 		QuotedText:    resolvedQuoted,
 		QuotedNumber:  quotedNumber,
 		QuotedName:    quotedName,
+		QuotedIsSelf:  c.isBotJID(quotedSender),
 		ImageAnalysis: imageAnalysis,
 		ImagePath:     imagePath,
 		ImageMime:     imageMime,
