@@ -301,12 +301,80 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// switchTab activates tab, triggering the same lazy load as clicking its
+// tab pill. Switching to the already-active tab is a no-op (as with clicks).
+func (m Model) switchTab(tab Tab) (tea.Model, tea.Cmd) {
+	if m.activeTab == tab {
+		return m, nil
+	}
+	m.activeTab = tab
+	switch tab {
+	case TabConfig:
+		m.loadConfig()
+	case TabManage:
+		m.manageLoaded = false
+		return m, m.startManageRefresh()
+	case TabPrompts:
+		m.ensurePromptsLoaded()
+	}
+	return m, nil
+}
+
+// tabSwitchKey reports whether msg is a global tab-switch key:
+// alt+1/f1..alt+4/f4 select Dashboard/Config/Manage/Prompts. Alt+digit is
+// checked via Mod/Code/Text as well as Keystroke()/String(), because
+// String() hides the Alt modifier on some Alt+key presses (see isCopyKey).
+func tabSwitchKey(msg tea.KeyPressMsg) (Tab, bool) {
+	switch msg.Code {
+	case tea.KeyF1:
+		return TabDashboard, true
+	case tea.KeyF2:
+		return TabConfig, true
+	case tea.KeyF3:
+		return TabManage, true
+	case tea.KeyF4:
+		return TabPrompts, true
+	}
+	if msg.Mod&tea.ModAlt != 0 && msg.Mod&tea.ModCtrl == 0 {
+		code := msg.Code
+		if code == 0 && len(msg.Text) == 1 {
+			code = rune(msg.Text[0])
+		}
+		switch code {
+		case '1':
+			return TabDashboard, true
+		case '2':
+			return TabConfig, true
+		case '3':
+			return TabManage, true
+		case '4':
+			return TabPrompts, true
+		}
+	}
+	for _, s := range []string{msg.Keystroke(), msg.String()} {
+		switch s {
+		case "alt+1", "f1":
+			return TabDashboard, true
+		case "alt+2", "f2":
+			return TabConfig, true
+		case "alt+3", "f3":
+			return TabManage, true
+		case "alt+4", "f4":
+			return TabPrompts, true
+		}
+	}
+	return TabDashboard, false
+}
+
 // handleKey routes key presses to the active tab and the console input.
 func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 
 	if key == "ctrl+c" {
 		return m.exitWith(ExitQuit)
+	}
+	if tab, ok := tabSwitchKey(msg); ok {
+		return m.switchTab(tab)
 	}
 	if m.activeTab == TabConfig {
 		return m.handleConfigKey(msg)
@@ -475,20 +543,7 @@ func (m Model) handleMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 	}
 	for _, tab := range m.layoutTabs() {
 		if msg.Y == tab.hit.y && msg.X >= tab.hit.x && msg.X < tab.hit.x+tab.hit.w {
-			if m.activeTab != tab.tab {
-				m.activeTab = tab.tab
-				if tab.tab == TabConfig {
-					m.loadConfig()
-				}
-				if tab.tab == TabManage {
-					m.manageLoaded = false
-					return m, m.startManageRefresh()
-				}
-				if tab.tab == TabPrompts {
-					m.ensurePromptsLoaded()
-				}
-			}
-			return m, nil
+			return m.switchTab(tab.tab)
 		}
 	}
 	if m.activeTab == TabConfig {
@@ -606,9 +661,34 @@ type btnHit struct {
 // action buttons (25 inner cells) and the stats rows without overflow.
 const minRightW = 27
 
+// footerHeight is the height reserved for the bottom keybinding bar:
+// 1 row when the terminal is at least 10 rows tall, otherwise 0.
+func (m Model) footerHeight() int {
+	h := m.height
+	if h <= 0 {
+		h = 40
+	}
+	if h >= 10 {
+		return 1
+	}
+	return 0
+}
+
+// contentHeight returns the height available below the tab bar, excluding
+// the reserved footer row. Non-Dashboard panels use it so the footer never
+// overlaps them and their mouse hit boxes stay aligned with rendering.
+func (m Model) contentHeight(h int) int {
+	h -= tabH + m.footerHeight()
+	if h < 0 {
+		h = 0
+	}
+	return h
+}
+
 // layoutDims returns the shared dashboard dimensions used by rendering and
 // mouse hit-testing: terminal size, split widths, bottom strip height, and
-// main panel height below the tab bar.
+// main panel height below the tab bar. The footer row (when reserved) is
+// subtracted here so mainH/bottomH panels never overlap it.
 func (m Model) layoutDims() (w, h, leftW, rightW, bottomH, mainH int) {
 	w = m.width
 	if w <= 0 {
@@ -620,9 +700,9 @@ func (m Model) layoutDims() (w, h, leftW, rightW, bottomH, mainH int) {
 	}
 	leftW, rightW = splitWidths(w)
 	bottomH = 4
-	mainH = h - tabH - bottomH
+	mainH = h - tabH - bottomH - m.footerHeight()
 	if mainH < 4 {
-		mainH = h - tabH
+		mainH = h - tabH - m.footerHeight()
 		if mainH < 0 {
 			mainH = 0
 		}
@@ -842,11 +922,11 @@ func (m Model) View() tea.View {
 	m.renderTabBar(g)
 
 	if m.activeTab == TabConfig {
-		m.renderConfig(g, 0, tabH, w, h-tabH)
+		m.renderConfig(g, 0, tabH, w, m.contentHeight(h))
 	} else if m.activeTab == TabManage {
-		m.renderManage(g, 0, tabH, w, h-tabH)
+		m.renderManage(g, 0, tabH, w, m.contentHeight(h))
 	} else if m.activeTab == TabPrompts {
-		m.renderPrompts(g, 0, tabH, w, h-tabH)
+		m.renderPrompts(g, 0, tabH, w, m.contentHeight(h))
 	} else {
 		// Top-left: live logs.
 		m.renderLogs(g, 0, tabH, leftW, mainH)
@@ -862,6 +942,7 @@ func (m Model) View() tea.View {
 			m.renderInput(g, 0, tabH+mainH, leftW, bottomH)
 		}
 	}
+	m.renderFooter(g)
 
 	v := tea.NewView(g.String())
 	v.AltScreen = true
@@ -888,17 +969,17 @@ func (m Model) layoutTabs() []tabPill {
 		tab   Tab
 		label string
 	}{
-		{TabDashboard, "Dashboard"},
-		{TabConfig, "Config"},
-		{TabManage, "Manage"},
-		{TabPrompts, "Prompts"},
+		{TabDashboard, "[1] Dashboard"},
+		{TabConfig, "[2] Config"},
+		{TabManage, "[3] Manage"},
+		{TabPrompts, "[4] Prompts"},
 	}
 	pills := make([]tabPill, 0, len(defs))
 	x := 1
 	for _, d := range defs {
-		bg, fg, bold := cPillBg, cText, false
+		bg, fg, bold := cPillBg, cMuted, false
 		if m.activeTab == d.tab {
-			bg, fg, bold = cIndigo, cBg, true
+			bg, fg, bold = cActivePillBg, cIndigo, true
 		}
 		rendered := renderPill(bg, fg, bold, d.label)
 		pw := lipgloss.Width(rendered)
@@ -912,11 +993,66 @@ func (m Model) layoutTabs() []tabPill {
 	return pills
 }
 
-// renderTabBar draws the 1-line tab bar at row 0.
-func (m Model) renderTabBar(g *grid) {
-	for _, p := range m.layoutTabs() {
-		g.put(p.hit.x, p.hit.y, p.rendered)
+// statusIndicator returns the clean colored WhatsApp status text for the
+// top bar.
+func (m Model) statusIndicator() string {
+	switch m.status {
+	case StatusConnected:
+		return lipgloss.NewStyle().Foreground(cEmerald).Render("● CONNECTED")
+	case StatusPairing:
+		return lipgloss.NewStyle().Foreground(cAmber).Render("◌ PAIRING")
+	default:
+		return lipgloss.NewStyle().Foreground(cRose).Render("○ DISCONNECTED")
 	}
+}
+
+// renderTabBar draws the 1-line tab bar at row 0, with the ZENITH brand and
+// WhatsApp status indicator right-aligned when there is room after the tabs.
+func (m Model) renderTabBar(g *grid) {
+	pills := m.layoutTabs()
+	tabsEnd := 0
+	for _, p := range pills {
+		g.put(p.hit.x, p.hit.y, p.rendered)
+		if end := p.hit.x + p.hit.w; end > tabsEnd {
+			tabsEnd = end
+		}
+	}
+	brand := lipgloss.NewStyle().Foreground(cMuted).Bold(true).Render("ZENITH")
+	rendered := brand + " " + m.statusIndicator()
+	rw := lipgloss.Width(rendered)
+	if rw <= 0 || g.w <= 0 {
+		return
+	}
+	x := g.w - rw
+	if x > tabsEnd {
+		g.put(x, 0, rendered)
+	}
+}
+
+// footerText returns the subtle keybinding hint for the active tab.
+func (m Model) footerText() string {
+	switch m.activeTab {
+	case TabConfig:
+		return "Alt+1..4 tabs  ·  ↑/↓/Tab field  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
+	case TabManage:
+		return "Alt+1..4 tabs  ·  Tab column  ·  ↑/↓ select  ·  Enter/Space toggle  ·  Ctrl+C quit"
+	case TabPrompts:
+		return "Alt+1..4 tabs  ·  Tab file  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
+	default:
+		return "Alt+1..4 tabs  ·  PgUp/PgDn scroll  ·  ↑/↓ history  ·  Ctrl+C quit"
+	}
+}
+
+// renderFooter draws the 1-line keybinding bar on the reserved bottom row.
+// Panels are sized to exclude this row (see layoutDims/contentHeight), so
+// it never overlaps them.
+func (m Model) renderFooter(g *grid) {
+	if m.footerHeight() == 0 || g.w <= 0 || g.h <= 0 {
+		return
+	}
+	y := g.h - 1
+	text := lipgloss.NewStyle().Foreground(cDim).Render(m.footerText())
+	g.put(0, y, fitStyled(text, g.w))
 }
 
 // --- grid -------------------------------------------------------------------

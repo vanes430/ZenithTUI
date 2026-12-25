@@ -40,7 +40,8 @@ func cacheHitColorBar(pct float64, width int) string {
 	return barWithColor(pct, width, col)
 }
 
-// barWithColor renders a progress bar of `width` cells in col.
+// barWithColor renders a progress bar of `width` cells in col using crisp
+// block chars: '█' filled and '░' empty in cBorder.
 func barWithColor(pct float64, width int, col color.Color) string {
 	if width <= 0 {
 		return ""
@@ -53,9 +54,9 @@ func barWithColor(pct float64, width int, col color.Color) string {
 	}
 	filled := int(pct*float64(width)/100 + 0.5)
 	barStyle := lipgloss.NewStyle().Foreground(col)
-	dimStyle := lipgloss.NewStyle().Foreground(cDim)
-	return barStyle.Render(strings.Repeat("━", filled)) +
-		dimStyle.Render(strings.Repeat("─", width-filled))
+	dimStyle := lipgloss.NewStyle().Foreground(cBorder)
+	return barStyle.Render(strings.Repeat("█", filled)) +
+		dimStyle.Render(strings.Repeat("░", width-filled))
 }
 
 // formatCompact renders n in compact K/M/B notation with one decimal place,
@@ -122,7 +123,7 @@ func pctText(pct float64, col color.Color) string {
 }
 
 // renderStats draws the right-hand System & Bot panel with host, bot,
-// prompt-cache, pairing, and connection-status sections.
+// prompt-cache, and pairing sections.
 func (m Model) renderStats(g *grid, x, y, w, h int) {
 	ix, iy, iw, ih := g.panelPill(x, y, w, h, "System & Bot", cPillBg, cMuted, false)
 	if iw <= 0 || ih <= 0 {
@@ -240,21 +241,6 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 			row++
 		}
 	}
-
-	// Brand + WhatsApp status pills at the bottom of the right panel.
-	var statusBg color.Color
-	var statusLabel string
-	switch m.status {
-	case StatusConnected:
-		statusBg, statusLabel = cEmerald, "● CONNECTED"
-	case StatusPairing:
-		statusBg, statusLabel = cAmber, "◌ PAIRING"
-	default:
-		statusBg, statusLabel = cRose, "○ DISCONNECTED"
-	}
-	blank()
-	brand := lipgloss.NewStyle().Foreground(cMuted).Render("ZENITH")
-	put(brand + " " + renderPill(statusBg, cBg, true, statusLabel))
 }
 
 // formatDuration renders d as HH:MM:SS.

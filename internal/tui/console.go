@@ -32,18 +32,18 @@ type pillColor struct {
 }
 
 // buttonColors returns the capsule palette entries for each action.
-// Restart is amber, Quit and an enabled Disconnect are rose, and
-// Reconnect is indigo, all with dark text on the soft semantic color.
-// A disabled Disconnect stays neutral.
+// All buttons use the calm muted dark pill surface with semantic colored
+// text: Restart amber, Quit rose, Reconnect indigo, and Disconnect rose
+// when connected or dim when disconnected.
 func buttonColors(connected bool) []pillColor {
 	disconnect := pillColor{bg: cPillBg, fg: cDim, bold: false}
 	if connected {
-		disconnect = pillColor{bg: cRose, fg: cBg, bold: true}
+		disconnect = pillColor{bg: cPillBg, fg: cRose, bold: false}
 	}
 	return []pillColor{
-		{bg: cAmber, fg: cBg, bold: true},
-		{bg: cRose, fg: cBg, bold: true},
-		{bg: cIndigo, fg: cBg, bold: true},
+		{bg: cPillBg, fg: cAmber, bold: false},
+		{bg: cPillBg, fg: cRose, bold: false},
+		{bg: cPillBg, fg: cIndigo, bold: false},
 		disconnect,
 	}
 }
@@ -296,7 +296,7 @@ func (m Model) renderInput(g *grid, x, y, w, h int) {
 	}
 	g.put(ix, iy, fitStyled(inputLine, iw))
 	if ih > 1 {
-		g.put(ix, iy+1, fitStyled(dimHint.Render("plain commands only — buttons on the right"), iw))
+		g.put(ix, iy+1, fitStyled(dimHint.Render("sessions · compact <user> · reset <user|all> · help"), iw))
 	}
 }
 

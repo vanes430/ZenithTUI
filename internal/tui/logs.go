@@ -166,13 +166,13 @@ func logTitle(scroll int) string {
 	return "Logs"
 }
 
-// logFilterDef is one clickable Logs filter pill.
+// logFilterDef is one clickable Logs filter label.
 type logFilterDef struct {
 	key   string
 	label string
 }
 
-// logFilterDefs are the Logs panel filter pills, in display order.
+// logFilterDefs are the Logs panel filter labels, in display order.
 var logFilterDefs = []logFilterDef{
 	{key: "all", label: "All"},
 	{key: "ai", label: "AI"},
@@ -180,16 +180,18 @@ var logFilterDefs = []logFilterDef{
 	{key: "err", label: "Err"},
 }
 
-// logFilterPill is one rendered Logs filter pill and its screen hit box.
+// logFilterPill is one rendered Logs filter label and its screen hit box.
 type logFilterPill struct {
 	key      string
 	rendered string
 	hit      btnHit
 }
 
-// layoutLogFilters lays out the Logs filter pills on the panel's top border,
+// layoutLogFilters lays out the Logs filter labels on the panel's top border,
 // to the right of the title pill and reserving room for the [ ↓ Bottom ] pill
 // on the far right. Both rendering and mouse hit-testing use this layout.
+// Filters render as clean inline text (no pill background): the active
+// filter is indigo, bold, and underlined; inactive filters are dim.
 func layoutLogFilters(x, y, w int, title, active string) []logFilterPill {
 	if w < 2 {
 		return nil
@@ -214,9 +216,9 @@ func layoutLogFilters(x, y, w int, title, active string) []logFilterPill {
 	for _, f := range logFilterDefs {
 		var rendered string
 		if f.key == active {
-			rendered = renderPill(cIndigo, cBg, true, f.label)
+			rendered = lipgloss.NewStyle().Foreground(cIndigo).Bold(true).Underline(true).Render(f.label)
 		} else {
-			rendered = renderPill(cPillBg, cText, false, f.label)
+			rendered = lipgloss.NewStyle().Foreground(cDim).Render(f.label)
 		}
 		pw := lipgloss.Width(rendered)
 		if pw <= 0 || startX+pw > rightLimit {
@@ -232,7 +234,7 @@ func layoutLogFilters(x, y, w int, title, active string) []logFilterPill {
 	return pills
 }
 
-// logFilterPills returns the current Logs filter pills and hit boxes.
+// logFilterPills returns the current Logs filter labels and hit boxes.
 func (m Model) logFilterPills() []logFilterPill {
 	x, y, w, h := m.logPanelBounds()
 	if w < 3 || h < 2 {
@@ -535,7 +537,7 @@ func (m Model) renderLogs(g *grid, x, y, w, h int) {
 	// Vertical scrollbar on the right inner edge.
 	sx := x + w - 2
 	trackStyle := lipgloss.NewStyle().Foreground(cBorder)
-	thumbStyle := lipgloss.NewStyle().Foreground(cDim)
+	thumbStyle := lipgloss.NewStyle().Foreground(cBorder)
 	thumbH := ih
 	thumbTop := iy
 	if layout.totalLines > ih {
@@ -549,7 +551,7 @@ func (m Model) renderLogs(g *grid, x, y, w, h int) {
 			thumbTop = iy + travel - layout.scroll*travel/maxScroll
 		}
 	} else {
-		thumbStyle = lipgloss.NewStyle().Foreground(cDim)
+		thumbStyle = lipgloss.NewStyle().Foreground(cBorder)
 	}
 	for row := range ih {
 		sy := iy + row

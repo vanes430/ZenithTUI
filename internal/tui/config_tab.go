@@ -472,7 +472,7 @@ func (m Model) configPanelBounds() (x, y, w, h int) {
 	if h <= 0 {
 		h = 40
 	}
-	h -= tabH
+	h -= tabH + m.footerHeight()
 	if h < 0 {
 		h = 0
 	}
