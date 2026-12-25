@@ -8,45 +8,46 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// GitHub Dark Default palette.
+// GitHub Dark Default palette, desaturated to calm low-fatigue tones.
 var (
-	cBg         = lipgloss.Color("#0d1117")
-	cSurface    = lipgloss.Color("#161b22")
-	cPillBg     = lipgloss.Color("#21262d")
-	cBorder     = lipgloss.Color("#30363d")
-	cBorderDash = lipgloss.Color("#8957e5")
-	cDim        = lipgloss.Color("#6e7681")
-	cText       = lipgloss.Color("#c9d1d9")
-	cBright     = lipgloss.Color("#e6edf3")
-	cIndigo     = lipgloss.Color("#58a6ff")
-	cViolet     = lipgloss.Color("#bc8cff")
-	cGold       = lipgloss.Color("#d29922")
-	cCyan       = lipgloss.Color("#58a6ff")
-	cEmerald    = lipgloss.Color("#3fb950")
-	cAmber      = lipgloss.Color("#d29922")
-	cRose       = lipgloss.Color("#f85149")
-	cMuted      = lipgloss.Color("#8b949e")
+	cBg           = lipgloss.Color("#0d1117")
+	cBlack        = lipgloss.Color("#000000")
+	cSurface      = lipgloss.Color("#161b22")
+	cPillBg       = lipgloss.Color("#21262d")
+	cActivePillBg = lipgloss.Color("#2d333b")
+	cBorder       = lipgloss.Color("#30363d")
+	cBorderDash   = lipgloss.Color("#30363d")
+	cDim          = lipgloss.Color("#6e7681")
+	cText         = lipgloss.Color("#c9d1d9")
+	cBright       = lipgloss.Color("#e6edf3")
+	cIndigo       = lipgloss.Color("#7fa3c8")
+	cViolet       = lipgloss.Color("#a08bb8")
+	cGold         = lipgloss.Color("#bfa05a")
+	cCyan         = lipgloss.Color("#7fa3c8")
+	cEmerald      = lipgloss.Color("#6fae7f")
+	cAmber        = lipgloss.Color("#bfa05a")
+	cRose         = lipgloss.Color("#c0736c")
+	cMuted        = lipgloss.Color("#8b949e")
 
 	// Manage tab green palette.
-	cManage      = lipgloss.Color("#3fb950")
-	cManageMuted = lipgloss.Color("#2d6a3e")
+	cManage      = lipgloss.Color("#6fae7f")
+	cManageMuted = lipgloss.Color("#3a5a44")
 
-	// Prompts tab GitHub-blue palette.
-	cPrompts      = lipgloss.Color("#58a6ff")
-	cPromptsMuted = lipgloss.Color("#2d4f7c")
+	// Prompts tab soft-blue palette.
+	cPrompts      = lipgloss.Color("#7fa3c8")
+	cPromptsMuted = lipgloss.Color("#3d5268")
 
-	levelConsole = lipgloss.NewStyle().Foreground(cCyan).Bold(true)
-	levelAI      = lipgloss.NewStyle().Foreground(cEmerald).Bold(true)
-	levelWA      = lipgloss.NewStyle().Foreground(cAmber).Bold(true)
-	levelWarn    = lipgloss.NewStyle().Foreground(cAmber).Bold(true)
-	levelError   = lipgloss.NewStyle().Foreground(cRose).Bold(true)
-	levelInfo    = lipgloss.NewStyle().Foreground(cIndigo).Bold(true)
+	levelConsole = lipgloss.NewStyle().Foreground(cCyan)
+	levelAI      = lipgloss.NewStyle().Foreground(cEmerald)
+	levelWA      = lipgloss.NewStyle().Foreground(cAmber)
+	levelWarn    = lipgloss.NewStyle().Foreground(cAmber)
+	levelError   = lipgloss.NewStyle().Foreground(cRose)
+	levelInfo    = lipgloss.NewStyle().Foreground(cIndigo)
 
-	// Chat message styling: blue sender and bright message text so chats pop
-	// out of the [DBG] log stream. Blocked/skipped incoming messages use a
-	// muted sender and dim body.
-	inSenderStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("#58a6ff")).Bold(true)
-	inMsgStyle           = lipgloss.NewStyle().Foreground(cBright).Bold(true)
+	// Chat message styling: soft-blue sender and calm message text.
+	// Blocked/skipped incoming messages use a muted sender and dim body.
+	inSenderStyle        = lipgloss.NewStyle().Foreground(cIndigo)
+	inMsgStyle           = lipgloss.NewStyle().Foreground(cText)
 	inBlockedSenderStyle = lipgloss.NewStyle().Foreground(cMuted)
 	inBlockedMsgStyle    = lipgloss.NewStyle().Foreground(cDim)
 
@@ -54,40 +55,35 @@ var (
 	msgDim     = lipgloss.NewStyle().Foreground(cMuted)
 
 	kvLabel = lipgloss.NewStyle().Foreground(cMuted)
-	kvValue = lipgloss.NewStyle().Foreground(cBright)
+	kvValue = lipgloss.NewStyle().Foreground(cText)
 
-	sectionHeader = lipgloss.NewStyle().
-			Foreground(cViolet).
-			Bold(true)
+	sectionHeader = lipgloss.NewStyle().Foreground(cViolet)
 
 	dimHint = lipgloss.NewStyle().Foreground(cDim)
 
 	clickHereStyle = lipgloss.NewStyle().
-			Bold(true).
-			Foreground(cBg).
-			Background(cIndigo)
+			Foreground(cIndigo).
+			Underline(true)
 
-	promptStyle = lipgloss.NewStyle().Foreground(cCyan).Bold(true)
-	inputText   = lipgloss.NewStyle().Foreground(cBright)
+	promptStyle = lipgloss.NewStyle().Foreground(cCyan)
+	inputText   = lipgloss.NewStyle().Foreground(cText)
 )
 
-// renderPill renders a rounded capsule pill using Powerline/Nerd Font
-// half-circle caps around a colored body with a crisp black outer edge.
+// renderPill renders a rectangular box badge with crisp black outer separator
+// edges on the left and right, without relying on Nerd Font glyphs.
 func renderPill(bg, fg color.Color, bold bool, text string) string {
-	edge := lipgloss.Color("#000000")
-	left := lipgloss.NewStyle().Foreground(bg).Background(edge).Render("\ue0b6")
+	left := lipgloss.NewStyle().Background(cBlack).Render(" ")
 	body := lipgloss.NewStyle().Background(bg).Foreground(fg).Bold(bold).Render(text)
-	right := lipgloss.NewStyle().Foreground(bg).Background(edge).Render("\ue0b4")
+	right := lipgloss.NewStyle().Background(cBlack).Render(" ")
 	return left + body + right
 }
 
-// renderPillWidth renders a capsule pill whose total visual width is exactly
-// totalW: a left cap, a centered body of width max(1, totalW-2), and a right
-// cap with a crisp black outer edge.
+// renderPillWidth renders a rectangular box badge whose total visual width is
+// exactly totalW: a one-cell black left edge, a centered body of width
+// max(1, totalW-2), and a one-cell black right edge.
 func renderPillWidth(bg, fg color.Color, bold bool, text string, totalW int) string {
-	edge := lipgloss.Color("#000000")
-	left := lipgloss.NewStyle().Foreground(bg).Background(edge).Render("\ue0b6")
-	right := lipgloss.NewStyle().Foreground(bg).Background(edge).Render("\ue0b4")
+	left := lipgloss.NewStyle().Background(cBlack).Render(" ")
+	right := lipgloss.NewStyle().Background(cBlack).Render(" ")
 	bodyW := totalW - 2
 	if bodyW < 1 {
 		bodyW = 1
@@ -103,6 +99,32 @@ func renderPillWidth(bg, fg color.Color, bold bool, text string, totalW int) str
 		Align(lipgloss.Center).
 		Render(text)
 	return left + body + right
+}
+
+// sectionDivider renders a muted uppercase section title followed by a thin
+// horizontal rule that spans the remaining width, e.g. "HOST ─────────".
+func sectionDivider(title string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	titleStyle := lipgloss.NewStyle().Foreground(cMuted)
+	ruleStyle := lipgloss.NewStyle().Foreground(cBorder)
+	t := strings.ToUpper(strings.TrimSpace(title))
+	if t == "" {
+		return ruleStyle.Render(strings.Repeat("─", width))
+	}
+	if width == 1 {
+		return titleStyle.Render(ansi.Truncate(t, 1, ""))
+	}
+	if lipgloss.Width(t) > width-1 {
+		t = ansi.Truncate(t, width-1, "")
+	}
+	tw := lipgloss.Width(t)
+	ruleW := width - tw - 1
+	if ruleW <= 0 {
+		return titleStyle.Render(t)
+	}
+	return titleStyle.Render(t) + " " + ruleStyle.Render(strings.Repeat("─", ruleW))
 }
 
 // osc8Link wraps label in an OSC 8 terminal hyperlink to url.

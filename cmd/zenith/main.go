@@ -19,6 +19,7 @@ import (
 	"zenith-tui/internal/config"
 	"zenith-tui/internal/history"
 	"zenith-tui/internal/prompt"
+	"zenith-tui/internal/tools"
 	"zenith-tui/internal/tui"
 	"zenith-tui/internal/wa"
 )
@@ -138,10 +139,10 @@ func run(configPath string) error {
 	aiClient.SetMiniPrompts(compactPrompt, searchCleanerPrompt, fetchCleanerPrompt)
 	aiClient.SetMiniPromptGetters(hotCompact.Get, hotSearchCleaner.Get, hotFetchCleaner.Get)
 	if cfg.Search.URL != "" {
-		aiClient.RegisterTool(ai.NewBrowserSearchTool(cfg.Search.URL, cfg.Search.APIKey, cfg.Search.Model, aiClient.SummarizeSearch))
+		aiClient.RegisterTool(tools.NewBrowserSearchTool(cfg.Search.URL, cfg.Search.APIKey, cfg.Search.Model, aiClient.SummarizeSearch))
 	}
 	if cfg.Tinyfish.APIKey != "" {
-		aiClient.RegisterTool(ai.NewBrowserFetchTool(cfg.Tinyfish.APIKey, aiClient.SummarizeFetch))
+		aiClient.RegisterTool(tools.NewBrowserFetchTool(cfg.Tinyfish.APIKey, aiClient.SummarizeFetch))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -151,6 +152,11 @@ func run(configPath string) error {
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if err := waClient.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "zenith-tui: close whatsapp: %v\n", err)
+		}
+	}()
 	if err := waClient.SetWhitelistPath("data/whitelist.json"); err != nil {
 		return err
 	}
@@ -163,8 +169,19 @@ func run(configPath string) error {
 		mediaClient := ai.NewMediaClient(cfg.Media.APIKey, cfg.Media.BaseURL, cfg.Media.Model, mediaPrompt)
 		hotMedia := prompt.NewHotPrompt(filepath.Join(promptsDir, "media_analyzer.md"), mediaPrompt)
 		mediaClient.SetSystemPromptGetter(hotMedia.Get)
-		aiClient.RegisterTool(ai.NewImageVisionTool(mediaClient))
+		waClient.SetMediaClient(mediaClient)
+		aiClient.RegisterTool(tools.NewImageVisionTool(mediaClient.AnalyzeImage))
 	}
+
+	var registeredTools strings.Builder
+	for _, name := range aiClient.ToolNames() {
+		registeredTools.WriteString("\n✓ " + name)
+	}
+	events.Emit(tui.LogEvent{
+		Level:   "info",
+		Message: "registered tool :" + registeredTools.String(),
+		At:      time.Now(),
+	})
 
 	// WhatsApp client runs in the background; the TUI owns the terminal.
 	waErr := make(chan error, 1)
@@ -249,7 +266,8 @@ func run(configPath string) error {
 		if err != nil {
 			return fmt.Errorf("whatsapp: %w", err)
 		}
-	default:
+	case <-time.After(3 * time.Second):
+		fmt.Fprintln(os.Stderr, "zenith-tui: whatsapp shutdown timed out")
 	}
 	if runErr != nil {
 		return fmt.Errorf("tui: %w", runErr)
@@ -257,6 +275,9 @@ func run(configPath string) error {
 
 	// Exit-code contract with start.sh: 42 = restart the process.
 	if fm, ok := finalModel.(tui.Model); ok && fm.ExitAction() == tui.ExitRestart {
+		if err := waClient.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "zenith-tui: close whatsapp: %v\n", err)
+		}
 		os.Exit(42)
 	}
 	return nil

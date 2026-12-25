@@ -1,0 +1,61 @@
+package tools
+
+import "context"
+
+// ProgressSender delivers a short intermediate progress message to the user
+// while the current AI turn continues running.
+type ProgressSender func(ctx context.Context, text string) error
+
+type progressSenderKey struct{}
+
+// WithProgressSender returns a context carrying fn as the progress sender.
+func WithProgressSender(ctx context.Context, fn ProgressSender) context.Context {
+	return context.WithValue(ctx, progressSenderKey{}, fn)
+}
+
+// ProgressSenderFromContext returns the progress sender carried by ctx, if any.
+func ProgressSenderFromContext(ctx context.Context) ProgressSender {
+	fn, _ := ctx.Value(progressSenderKey{}).(ProgressSender)
+	return fn
+}
+
+// ToolObserver receives each tool call's name, raw arguments, and result.
+type ToolObserver func(name, args, result string)
+
+type toolObserverKey struct{}
+
+// WithToolObserver returns a context carrying fn as the tool observer.
+func WithToolObserver(ctx context.Context, fn ToolObserver) context.Context {
+	return context.WithValue(ctx, toolObserverKey{}, fn)
+}
+
+// ToolObserverFromContext returns the tool observer carried by ctx, if any.
+func ToolObserverFromContext(ctx context.Context) ToolObserver {
+	fn, _ := ctx.Value(toolObserverKey{}).(ToolObserver)
+	return fn
+}
+
+// GroupMember holds a group participant's phone number and display name.
+type GroupMember struct {
+	Number       string
+	Name         string
+	IsAdmin      bool
+	IsSuperAdmin bool
+}
+
+// GroupMemberLister returns the current group's members (number + name).
+type GroupMemberLister func(ctx context.Context) ([]GroupMember, error)
+
+type groupMemberListerKey struct{}
+
+// WithGroupMemberLister returns a context carrying fn as the group member lister.
+func WithGroupMemberLister(ctx context.Context, fn GroupMemberLister) context.Context {
+	return context.WithValue(ctx, groupMemberListerKey{}, fn)
+}
+
+// GroupMemberListerFromContext returns the group member lister carried by ctx,
+// if any.
+func GroupMemberListerFromContext(ctx context.Context) GroupMemberLister {
+	fn, _ := ctx.Value(groupMemberListerKey{}).(GroupMemberLister)
+	return fn
+}

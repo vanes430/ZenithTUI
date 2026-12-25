@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"image/color"
 	"os"
 	"path/filepath"
 	"sort"
@@ -671,15 +670,14 @@ func (m Model) promptsPills() []promptPill {
 	defs := []struct {
 		label  string
 		action string
-		bg     color.Color
 	}{
-		{"[ 💾 Save ]", "save", cEmerald},
-		{"[ ↻ Reload ]", "reload", cCyan},
+		{"Save", "save"},
+		{"Reload", "reload"},
 	}
 	rendered := make([]string, len(defs))
 	total := 0
 	for i, d := range defs {
-		rendered[i] = renderPill(d.bg, cBg, true, d.label)
+		rendered[i] = renderPill(cPillBg, cText, false, d.label)
 		total += lipgloss.Width(rendered[i])
 		if i > 0 {
 			total++
@@ -712,11 +710,11 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 	if w < 2 || h < 2 {
 		return
 	}
-	g.panelPill(x, y, w, h, "Prompts", cPrompts, cBg, true)
+	g.panelPill(x, y, w, h, "Prompts", cPillBg, cMuted, false)
 	if m.promptsStatus != "" {
-		style := lipgloss.NewStyle().Foreground(cEmerald).Bold(true)
+		style := lipgloss.NewStyle().Foreground(cEmerald)
 		if m.promptsStatusErr {
-			style = lipgloss.NewStyle().Foreground(cRose).Bold(true)
+			style = lipgloss.NewStyle().Foreground(cRose)
 		}
 		g.put(x+2, y+h-1, truncateStyled(style.Render(m.promptsStatus), max(0, w-4)))
 	}
@@ -728,19 +726,17 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 	if !l.ok {
 		return
 	}
-	sepStyle := lipgloss.NewStyle().Foreground(cPrompts).Faint(true)
+	sepStyle := lipgloss.NewStyle().Foreground(cBorder)
 	for row := 0; row < l.ih; row++ {
 		g.put(l.leftX+l.leftW, l.iy+row, sepStyle.Render("│"))
 	}
 
-	fileHeader := renderPill(cPrompts, cBg, true, fmt.Sprintf(" Files · %d ", len(m.promptsFiles)))
-	g.put(l.leftX, l.headerY, truncateStyled(fileHeader, l.leftW))
-	editorTitle := " Select a prompt "
+	g.put(l.leftX, l.headerY, sectionDivider(fmt.Sprintf("Files · %d", len(m.promptsFiles)), l.leftW))
+	editorTitle := "Select a prompt"
 	if m.promptsCurrent != "" {
-		editorTitle = " " + sanitizeText(m.promptsCurrent) + " "
+		editorTitle = sanitizeText(m.promptsCurrent)
 	}
-	editorHeader := renderPill(cPrompts, cBg, true, editorTitle)
-	g.put(l.rightX, l.headerY, truncateStyled(editorHeader, l.rightW))
+	g.put(l.rightX, l.headerY, sectionDivider(editorTitle, l.rightW))
 
 	// Left column: sorted file list.
 	if len(m.promptsFiles) == 0 {
@@ -797,7 +793,7 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 		textW = l.rightW
 	}
 	lineNumStyle := lipgloss.NewStyle().Foreground(cDim)
-	curNumStyle := lipgloss.NewStyle().Foreground(cPrompts).Bold(true)
+	curNumStyle := lipgloss.NewStyle().Foreground(cText)
 	gutterSepStyle := lipgloss.NewStyle().Foreground(cBorder)
 	for row := 0; row < l.bodyH; row++ {
 		idx := scroll + row
@@ -831,7 +827,7 @@ func (m Model) renderPromptsFileRow(name string, selected bool) string {
 	style := lipgloss.NewStyle().Foreground(cText)
 	if selected {
 		prefix = "▸ "
-		style = lipgloss.NewStyle().Foreground(cBright).Bold(true)
+		style = lipgloss.NewStyle().Foreground(cBright)
 	}
 	return prefix + style.Render(sanitizeText(name))
 }
@@ -845,7 +841,7 @@ func renderPromptEditorLine(line string, cursorCol int, isCursor bool, hscroll, 
 	runes := []rune(line)
 	cursorCol = clampInt(cursorCol, 0, len(runes))
 	textStyle := lipgloss.NewStyle().Foreground(cText)
-	cursorStyle := lipgloss.NewStyle().Foreground(cBg).Background(cPrompts).Bold(true)
+	cursorStyle := lipgloss.NewStyle().Foreground(cBg).Background(cCyan)
 	var b strings.Builder
 	col := 0
 	endCol := hscroll + width

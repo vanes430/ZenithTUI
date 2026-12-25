@@ -437,21 +437,21 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 	leftDefs := []struct {
 		action  string
 		label   string
-		bg, fg  color.Color
+		fg      color.Color
 		enabled bool
 	}{
-		{"compact", "Compact", cCyan, cBg, hasUser},
-		{"delete", "Delete", cRose, cBg, hasUser},
-		{"refresh", "Refresh", cManage, cBg, true},
+		{"compact", "Compact", cText, hasUser},
+		{"delete", "Delete", cRose, hasUser},
+		{"refresh", "Refresh", cText, true},
 	}
 	var buttons []manageButton
 	cursor := l.leftX
 	for _, d := range leftDefs {
-		bg, fg := d.bg, d.fg
+		fg := d.fg
 		if !d.enabled {
-			bg, fg = cPillBg, cDim
+			fg = cDim
 		}
-		rendered := renderPill(bg, fg, true, d.label)
+		rendered := renderPill(cPillBg, fg, false, d.label)
 		pw := lipgloss.Width(rendered)
 		if pw > l.leftW || cursor+pw > l.leftX+l.leftW {
 			break
@@ -465,15 +465,14 @@ func (m Model) manageButtons(l manageGeometry) []manageButton {
 	}
 
 	toggleLabel := "Unlock"
-	toggleBg, toggleFg := color.Color(cManage), color.Color(cBg)
+	toggleFg := color.Color(cText)
 	if hasGroup && m.manageGroups[m.manageGroupFocus].Unlocked {
 		toggleLabel = "Lock"
-		toggleBg = cAmber
 	}
 	if !hasGroup {
-		toggleBg, toggleFg = cPillBg, cDim
+		toggleFg = cDim
 	}
-	rendered := renderPill(toggleBg, toggleFg, true, toggleLabel)
+	rendered := renderPill(cPillBg, toggleFg, false, toggleLabel)
 	pw := lipgloss.Width(rendered)
 	if pw <= l.rightW {
 		x := l.rightX + l.rightW - pw
@@ -491,13 +490,13 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 	if w < 2 || h < 2 {
 		return
 	}
-	g.panelPill(x, y, w, h, "Manage", cManage, cBg, true)
+	g.panelPill(x, y, w, h, "Manage", cPillBg, cMuted, false)
 	if m.manageStatus != "" {
-		bg := cManage
+		fg := color.Color(cEmerald)
 		if m.manageStatusErr {
-			bg = cRose
+			fg = cRose
 		}
-		pill := renderPill(bg, cBg, true, " "+sanitizeText(m.manageStatus)+" ")
+		pill := renderPill(cPillBg, fg, false, " "+sanitizeText(m.manageStatus)+" ")
 		if maxW := w - 4; maxW > 0 {
 			if lipgloss.Width(pill) > maxW {
 				pill = truncateStyled(pill, maxW)
@@ -510,15 +509,13 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 	if !l.ok {
 		return
 	}
-	sepStyle := lipgloss.NewStyle().Foreground(cManage).Faint(true)
+	sepStyle := lipgloss.NewStyle().Foreground(cBorder)
 	for row := 0; row < l.ih; row++ {
 		g.put(l.leftX+l.leftW, l.iy+row, sepStyle.Render("│"))
 	}
 
-	userHeader := renderPill(cManage, cBg, true, fmt.Sprintf(" Users · %d ", len(m.manageUsers)))
-	g.put(l.leftX, l.iy, truncateStyled(userHeader, l.leftW))
-	groupHeader := renderPill(cManage, cBg, true, fmt.Sprintf(" Groups · %d ", len(m.manageGroups)))
-	g.put(l.rightX, l.iy, truncateStyled(groupHeader, l.rightW))
+	g.put(l.leftX, l.iy, sectionDivider(fmt.Sprintf("Users · %d", len(m.manageUsers)), l.leftW))
+	g.put(l.rightX, l.iy, sectionDivider(fmt.Sprintf("Groups · %d", len(m.manageGroups)), l.rightW))
 
 	// Left column: Users list.
 	if len(m.manageUsers) == 0 {
@@ -589,15 +586,15 @@ func (m Model) renderManageUserRow(u ManageUserItem, selected, activeCol bool) s
 	metaStyle := lipgloss.NewStyle().Foreground(cMuted)
 	if selected {
 		prefix = "▸ "
-		idStyle = lipgloss.NewStyle().Foreground(cManage).Bold(activeCol)
+		idStyle = lipgloss.NewStyle().Foreground(cText)
 		if activeCol {
-			idStyle = lipgloss.NewStyle().Foreground(cBright).Bold(true)
+			idStyle = lipgloss.NewStyle().Foreground(cBright)
 		}
 	}
 	meta := fmt.Sprintf("%d msgs", u.Messages)
 	line := prefix + idStyle.Render(id) + "  " + metaStyle.Render(meta)
 	if u.HasMemory {
-		line += "  " + lipgloss.NewStyle().Foreground(cManage).Bold(true).Render("[mem]")
+		line += "  " + lipgloss.NewStyle().Foreground(cEmerald).Render("[mem]")
 	}
 	return line
 }
@@ -613,24 +610,21 @@ func (m Model) renderManageGroupRow(item ManageGroupItem, selected, activeCol bo
 	if name == "" {
 		name = "group"
 	}
-	badgeText := sanitizeText("locked")
-	badgeBg := cPillBg
-	var badgeFg color.Color = cDim
+	var badge string
 	if item.Unlocked {
-		badgeText = sanitizeText("unlocked")
-		badgeBg = cManage
-		badgeFg = cBg
+		badge = lipgloss.NewStyle().Foreground(cEmerald).Render("● open")
+	} else {
+		badge = lipgloss.NewStyle().Foreground(cMuted).Render("○ locked")
 	}
-	badge := renderPill(badgeBg, badgeFg, true, " "+badgeText+" ")
 	badgeW := lipgloss.Width(badge)
 	nameStyle := lipgloss.NewStyle().Foreground(cText)
 	prefix := "  "
 	if selected {
 		prefix = "▸ "
 		if activeCol {
-			nameStyle = lipgloss.NewStyle().Foreground(cBright).Bold(true)
+			nameStyle = lipgloss.NewStyle().Foreground(cBright)
 		} else {
-			nameStyle = lipgloss.NewStyle().Foreground(cManage)
+			nameStyle = lipgloss.NewStyle().Foreground(cText)
 		}
 	}
 	if avail := width - 2 - 1 - badgeW; avail > 0 {

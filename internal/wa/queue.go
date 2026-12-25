@@ -10,8 +10,8 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 
-	"zenith-tui/internal/ai"
 	"zenith-tui/internal/history"
+	"zenith-tui/internal/tools"
 	"zenith-tui/internal/tui"
 )
 
@@ -151,13 +151,13 @@ func (c *Client) drainUserQueue(userID string, q *userQueue) {
 		c.queueMu.Unlock()
 		c.emitWorkerStatus()
 
-		c.processJobWithSlot(job)
+		c.processJobWithSlot(ctx, job)
 	}
 }
 
 // processJobWithSlot runs one AI turn while holding an acquired aiSem slot and
 // always releases the slot on return.
-func (c *Client) processJobWithSlot(job userJob) {
+func (c *Client) processJobWithSlot(ctx context.Context, job userJob) {
 	defer func() {
 		<-c.aiSem
 		c.queueMu.Lock()
@@ -165,12 +165,12 @@ func (c *Client) processJobWithSlot(job userJob) {
 		c.queueMu.Unlock()
 		c.emitWorkerStatus()
 	}()
-	c.processUser(job.historyKey, job.displayUser, job.replyTo, job.text, job.quotedID, job.quotedSender, job.quotedMsg)
+	c.processUser(ctx, job.historyKey, job.displayUser, job.replyTo, job.text, job.quotedID, job.quotedSender, job.quotedMsg)
 }
 
 // processUser serializes the AI turn per user via the history store lock:
 // append user message → call AI → append assistant reply → send → metrics.
-func (c *Client) processUser(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+func (c *Client) processUser(ctx context.Context, userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
 	if displayUser == "" {
 		displayUser = userID
 	}
@@ -190,7 +190,7 @@ func (c *Client) processUser(userID, displayUser string, replyTo types.JID, text
 			older, keep := history.SplitForCompaction(hist, c.compactKeep)
 			if len(older) > 0 {
 				c.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacting %s (%d estimated tokens > %d)...", userID, est, c.compactThreshold), At: time.Now()})
-				newMem, cerr := c.ai.Compact(context.Background(), memory, older)
+				newMem, cerr := c.ai.Compact(ctx, memory, older)
 				if cerr == nil && strings.TrimSpace(newMem) != "" {
 					if err := c.hist.SaveMemoryLocked(userID, newMem); err != nil {
 						c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("ai: compaction save memory for %s failed: %v", userID, err), At: time.Now()})
@@ -211,20 +211,65 @@ func (c *Client) processUser(userID, displayUser string, replyTo types.JID, text
 		}
 		t0 := time.Now()
 		if c.cli != nil {
-			_ = c.cli.SendChatPresence(context.Background(), replyTo, types.ChatPresenceComposing, types.ChatPresenceMediaText)
+			_ = c.cli.SendChatPresence(ctx, replyTo, types.ChatPresenceComposing, types.ChatPresenceMediaText)
 			defer func() {
-				_ = c.cli.SendChatPresence(context.Background(), replyTo, types.ChatPresencePaused, types.ChatPresenceMediaText)
+				_ = c.cli.SendChatPresence(ctx, replyTo, types.ChatPresencePaused, types.ChatPresenceMediaText)
 			}()
 		}
-		replyCtx := ai.WithProgressSender(context.Background(), func(pctx context.Context, msg string) error {
+		replyCtx := tools.WithProgressSender(ctx, func(pctx context.Context, msg string) error {
 			if err := c.sendReply(pctx, replyTo, msg, quotedID, quotedSender, quotedMsg); err != nil {
 				return err
 			}
 			c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: msg, Timestamp: time.Now()})
 			return nil
 		})
-		replyCtx = ai.WithToolObserver(replyCtx, func(name, args, result string) {
+		replyCtx = tools.WithToolObserver(replyCtx, func(name, args, result string) {
 			c.sink.Emit(tui.LogEvent{Level: "ai", Message: fmt.Sprintf("tool %s(%s) => %s", name, strings.TrimSpace(args), result), At: time.Now()})
+		})
+		replyCtx = tools.WithGroupMemberLister(replyCtx, func(lctx context.Context) ([]tools.GroupMember, error) {
+			if replyTo.Server != types.GroupServer {
+				return nil, fmt.Errorf("list_group_members is only available in group chats")
+			}
+			if c.cli == nil {
+				return nil, fmt.Errorf("whatsapp client unavailable")
+			}
+			info, err := c.cli.GetGroupInfo(lctx, replyTo)
+			if err != nil {
+				return nil, fmt.Errorf("get group info: %w", err)
+			}
+			members := make([]tools.GroupMember, 0, len(info.Participants))
+			for _, p := range info.Participants {
+				num := p.PhoneNumber.User
+				if num == "" {
+					num = p.JID.User
+				}
+				name := ""
+				if c.cli.Store != nil && c.cli.Store.Contacts != nil {
+					contactJID := p.JID
+					if p.PhoneNumber.User != "" {
+						contactJID = p.PhoneNumber
+					}
+					if contact, cerr := c.cli.Store.Contacts.GetContact(lctx, contactJID); cerr == nil && contact.Found {
+						switch {
+						case contact.FullName != "":
+							name = contact.FullName
+						case contact.PushName != "":
+							name = contact.PushName
+						case contact.FirstName != "":
+							name = contact.FirstName
+						case contact.BusinessName != "":
+							name = contact.BusinessName
+						}
+					}
+				}
+				members = append(members, tools.GroupMember{
+					Number:       num,
+					Name:         strings.TrimSpace(name),
+					IsAdmin:      p.IsAdmin,
+					IsSuperAdmin: p.IsSuperAdmin,
+				})
+			}
+			return members, nil
 		})
 		res, err := c.ai.Reply(replyCtx, userID, memory, inMem)
 		if err != nil {
@@ -264,7 +309,7 @@ func (c *Client) processUser(userID, displayUser string, replyTo types.JID, text
 	if reply == "" {
 		return
 	}
-	if err := c.sendReply(context.Background(), replyTo, reply, quotedID, quotedSender, quotedMsg); err != nil {
+	if err := c.sendReply(ctx, replyTo, reply, quotedID, quotedSender, quotedMsg); err != nil {
 		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("send reply to %s: %v", replyTo, err)})
 	}
 }

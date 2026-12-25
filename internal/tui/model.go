@@ -674,7 +674,7 @@ func (m *Model) addLogLink(level, message, link string) {
 		if iw, _ := m.logInnerSize(); iw > 0 {
 			added := 1
 			if m.expandedLogs[id] {
-				lines, _, _ := m.expandedLogLines(entry, iw)
+				lines, _, _ := m.expandedLogLayout(entry, iw)
 				added = len(lines)
 			}
 			m.logScroll += added
@@ -708,16 +708,7 @@ func (m Model) View() tea.View {
 
 	w, h, leftW, rightW, bottomH, mainH := m.layoutDims()
 	g := newGrid(w, h)
-	switch m.activeTab {
-	case TabConfig:
-		g.border = cGold
-	case TabManage:
-		g.border = cManage
-	case TabPrompts:
-		g.border = cPrompts
-	default:
-		g.border = cBorderDash
-	}
+	g.border = cBorder
 	m.renderTabBar(g)
 
 	if m.activeTab == TabConfig {
@@ -776,27 +767,8 @@ func (m Model) layoutTabs() []tabPill {
 	x := 1
 	for _, d := range defs {
 		bg, fg, bold := cPillBg, cMuted, false
-		switch d.tab {
-		case TabDashboard:
-			if m.activeTab == TabDashboard {
-				bg, fg, bold = cViolet, cBg, true
-			}
-		case TabConfig:
-			if m.activeTab == TabConfig {
-				bg, fg, bold = cGold, cBg, true
-			}
-		case TabManage:
-			if m.activeTab == TabManage {
-				bg, fg, bold = cManage, cBg, true
-			} else {
-				fg = cManageMuted
-			}
-		case TabPrompts:
-			if m.activeTab == TabPrompts {
-				bg, fg, bold = cPrompts, cBg, true
-			} else {
-				fg = cPromptsMuted
-			}
+		if m.activeTab == d.tab {
+			bg, fg, bold = cActivePillBg, cText, true
 		}
 		rendered := renderPill(bg, fg, bold, d.label)
 		pw := lipgloss.Width(rendered)
@@ -1249,10 +1221,10 @@ func borderLine(left, fill, right string, w int, c color.Color) string {
 }
 
 // panel draws a rounded, subtly-colored bordered box at (x,y,w,h) with a
-// centered violet title, then returns the inner content area
+// centered muted title, then returns the inner content area
 // (x+1, y+1, w-2, h-2).
 func (g *grid) panel(x, y, w, h int, title string) (ix, iy, iw, ih int) {
-	style := lipgloss.NewStyle().Foreground(cViolet).Bold(true)
+	style := lipgloss.NewStyle().Foreground(cMuted)
 	return g.panelBox(x, y, w, h, title, false, func(t string) string {
 		return style.Render(t)
 	})

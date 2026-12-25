@@ -36,7 +36,6 @@ type mediaClient interface {
 
 // Client owns the whatsmeow connection and per-user message processing.
 type Client struct {
-	dbPath    string
 	debounce  time.Duration
 	whitelist map[string]struct{}
 	ai        aiClient
@@ -45,6 +44,8 @@ type Client struct {
 	sink      tui.EventChannel
 	cli       *whatsmeow.Client
 	container *sqlstore.Container
+	closeOnce sync.Once
+	closeErr  error
 
 	// metricsMu guards the cumulative cache counters emitted to the TUI.
 	metricsMu        sync.Mutex
@@ -101,7 +102,6 @@ func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiCl
 	}
 	cli := whatsmeow.NewClient(device, newSinkLogger(sink))
 	return &Client{
-		dbPath:     dbPath,
 		debounce:   time.Duration(debounceMS) * time.Millisecond,
 		ai:         aiClient,
 		hist:       hist,
@@ -158,9 +158,23 @@ func (c *Client) botNumber() string {
 }
 
 // SetMediaClient configures the optional media mini-agent used to analyze
-// images.
+// images and stickers.
 func (c *Client) SetMediaClient(m mediaClient) {
 	c.media = m
+}
+
+// Close disconnects the WhatsApp client and closes the device store. It is
+// safe to call more than once.
+func (c *Client) Close() error {
+	c.closeOnce.Do(func() {
+		if c.cli != nil {
+			c.cli.Disconnect()
+		}
+		if c.container != nil {
+			c.closeErr = c.container.Close()
+		}
+	})
+	return c.closeErr
 }
 
 // SetCompaction configures automatic history compaction: once a reply reports

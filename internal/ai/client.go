@@ -14,6 +14,7 @@ import (
 	"github.com/openai/openai-go/v3/shared"
 
 	"zenith-tui/internal/history"
+	"zenith-tui/internal/tools"
 )
 
 // Client wraps an OpenAI chat completions client with project defaults.
@@ -24,7 +25,7 @@ type Client struct {
 	systemPrompt    string
 	cacheKeyPrefix  string
 	reasoningEffort string
-	tools           *Registry
+	tools           *tools.Registry
 
 	compactModel       string
 	searchCleanerModel string
@@ -55,13 +56,18 @@ func NewClient(apiKey, baseURL, model, systemPrompt, cacheKeyPrefix string, maxT
 		systemPrompt:    systemPrompt,
 		cacheKeyPrefix:  cacheKeyPrefix,
 		reasoningEffort: reasoningEffort,
-		tools:           NewRegistry(DefaultTools()...),
+		tools:           tools.NewRegistry(tools.DefaultTools()...),
 	}
 }
 
 // RegisterTool adds or replaces a tool exposed to the model.
-func (c *Client) RegisterTool(t Tool) {
+func (c *Client) RegisterTool(t tools.Tool) {
 	c.tools.Register(t)
+}
+
+// ToolNames returns the registered tool names sorted alphabetically.
+func (c *Client) ToolNames() []string {
+	return c.tools.Names()
 }
 
 // SetMiniModels configures the models used by the tools-free mini-agents. An
@@ -278,7 +284,7 @@ func (c *Client) Reply(ctx context.Context, userID, memory string, hist []histor
 		messages = append(messages, choice.Message.ToParam())
 		for _, tc := range choice.Message.ToolCalls {
 			result := c.tools.Execute(ctx, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
-			if obs := toolObserverFromContext(ctx); obs != nil {
+			if obs := tools.ToolObserverFromContext(ctx); obs != nil {
 				obs(tc.Function.Name, tc.Function.Arguments, result)
 			}
 			messages = append(messages, openai.ToolMessage(result, tc.ID))

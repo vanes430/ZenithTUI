@@ -190,6 +190,9 @@ func messageContextInfo(msg *waE2E.Message) *waE2E.ContextInfo {
 	if ci := extractImageMessage(msg).GetContextInfo(); ci != nil {
 		return ci
 	}
+	if ci := extractStickerMessage(msg).GetContextInfo(); ci != nil {
+		return ci
+	}
 	return nil
 }
 
@@ -211,7 +214,7 @@ func extractQuoted(msg *waE2E.Message) (string, string) {
 
 // formatIncomingXML builds the XML-wrapped incoming message context passed to
 // the AI and stored in history.
-func formatIncomingXML(msgType string, at time.Time, number, name, trigger, groupID, quotedText, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime, text string) string {
+func formatIncomingXML(msgType string, at time.Time, number, name, trigger, groupID, quotedText, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime string, isSticker bool, text string) string {
 	var b strings.Builder
 	b.WriteString(`<incoming_message type="`)
 	b.WriteString(html.EscapeString(msgType))
@@ -248,6 +251,9 @@ func formatIncomingXML(msgType string, at time.Time, number, name, trigger, grou
 		b.WriteString(html.EscapeString(imagePath))
 		b.WriteString(`" mime="`)
 		b.WriteString(html.EscapeString(imageMime))
+		if isSticker {
+			b.WriteString(`" sticker="true`)
+		}
 		if imageAnalysis != "" {
 			b.WriteString(`">`)
 			b.WriteString(html.EscapeString(imageAnalysis))
@@ -347,10 +353,11 @@ func (c *Client) handleMessage(evt *events.Message) {
 	}
 	text := extractText(evt.Message)
 	imgMsg := extractImageMessage(evt.Message)
+	stickerMsg := extractStickerMessage(evt.Message)
 	if text == "" && imgMsg != nil && c.media != nil {
 		text = imgMsg.GetCaption()
 	}
-	hasMedia := imgMsg != nil && c.media != nil
+	hasMedia := (imgMsg != nil || stickerMsg != nil) && c.media != nil
 	if strings.TrimSpace(text) == "" && !hasMedia {
 		return
 	}
@@ -379,6 +386,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 	}
 
 	var imageAnalysis, imagePath, imageMime string
+	var isSticker bool
 	mediaTime := info.Timestamp
 	if mediaTime.IsZero() {
 		mediaTime = time.Now()
@@ -392,6 +400,39 @@ func (c *Client) handleMessage(evt *events.Message) {
 		} else {
 			imagePath = path
 			imageMime = imgMsg.GetMimetype()
+			if c.media != nil {
+				actx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				imageAnalysis, err = c.media.AnalyzeImage(actx, data, imageMime, text)
+				cancel()
+				if err != nil {
+					imageAnalysis = ""
+					c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("media image analysis: %v", err), At: time.Now()})
+				}
+			}
+		}
+	} else if stickerMsg != nil {
+		isSticker = true
+		data, err := c.cli.Download(ctx, stickerMsg)
+		if err != nil {
+			c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("media sticker download: %v", err), At: time.Now()})
+		} else if path, err := saveTempMedia(historyKey, string(info.ID), mediaTime, "image/webp", data); err != nil {
+			c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("media sticker save: %v", err), At: time.Now()})
+		} else {
+			imagePath = path
+			imageMime = "image/webp"
+			if c.media != nil {
+				caption := text
+				if strings.TrimSpace(caption) == "" {
+					caption = "Describe this WhatsApp sticker concisely."
+				}
+				actx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				imageAnalysis, err = c.media.AnalyzeImage(actx, data, imageMime, caption)
+				cancel()
+				if err != nil {
+					imageAnalysis = ""
+					c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("media sticker analysis: %v", err), At: time.Now()})
+				}
+			}
 		}
 	}
 	if strings.TrimSpace(text) == "" && imagePath == "" {
@@ -422,7 +463,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 	resolvedText := c.resolveMentions(ctx, text)
 	resolvedQuoted := c.resolveMentions(ctx, quotedText)
 	quotedNumber, quotedName := c.resolveJIDNumberAndName(ctx, quotedSender, groupID)
-	wrapped := formatIncomingXML(msgType, msgTime, number, name, trigger, groupID, resolvedQuoted, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime, resolvedText)
+	wrapped := formatIncomingXML(msgType, msgTime, number, name, trigger, groupID, resolvedQuoted, quotedSender, quotedNumber, quotedName, imageAnalysis, imagePath, imageMime, isSticker, resolvedText)
 
 	replyTo := chat
 	quotedID := string(info.ID)
@@ -511,6 +552,30 @@ func (c *Client) resolveJIDNumberAndName(ctx context.Context, rawJID string, gro
 		}
 	}
 	return number, name
+}
+
+// extractStickerMessage recursively unwraps WhatsApp message wrappers and
+// returns the sticker message, if any.
+func extractStickerMessage(msg *waE2E.Message) *waE2E.StickerMessage {
+	if msg == nil {
+		return nil
+	}
+	if sticker := msg.GetStickerMessage(); sticker != nil {
+		return sticker
+	}
+	if inner := msg.GetEphemeralMessage().GetMessage(); inner != nil {
+		return extractStickerMessage(inner)
+	}
+	if inner := msg.GetViewOnceMessage().GetMessage(); inner != nil {
+		return extractStickerMessage(inner)
+	}
+	if inner := msg.GetViewOnceMessageV2().GetMessage(); inner != nil {
+		return extractStickerMessage(inner)
+	}
+	if inner := msg.GetDeviceSentMessage().GetMessage(); inner != nil {
+		return extractStickerMessage(inner)
+	}
+	return nil
 }
 
 // extractImageMessage recursively unwraps WhatsApp message wrappers and

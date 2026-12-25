@@ -32,16 +32,17 @@ type pillColor struct {
 }
 
 // buttonColors returns the capsule palette entries for each action.
-// Disconnect is vibrant rose while connected and muted gray otherwise.
+// All buttons use a neutral pill background; Quit and an enabled
+// Disconnect use soft rose foreground, the rest use calm text.
 func buttonColors(connected bool) []pillColor {
-	disconnect := pillColor{bg: cPillBg, fg: cDim, bold: true}
+	disconnect := pillColor{bg: cPillBg, fg: cDim}
 	if connected {
-		disconnect = pillColor{bg: cRose, fg: cBg, bold: true}
+		disconnect = pillColor{bg: cPillBg, fg: cRose}
 	}
 	return []pillColor{
-		{bg: cGold, fg: cBg, bold: true},
-		{bg: cRose, fg: cBg, bold: true},
-		{bg: cCyan, fg: cBg, bold: true},
+		{bg: cPillBg, fg: cText},
+		{bg: cPillBg, fg: cRose},
+		{bg: cPillBg, fg: cText},
 		disconnect,
 	}
 }
@@ -280,7 +281,7 @@ func (m Model) renderInput(g *grid, x, y, w, h int) {
 	if h <= 0 {
 		return
 	}
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Console", cIndigo, cBg, true)
+	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Console", cPillBg, cMuted, false)
 	if iw <= 0 || ih <= 0 {
 		return
 	}
@@ -290,7 +291,7 @@ func (m Model) renderInput(g *grid, x, y, w, h int) {
 		inputLine = prompt + dimHint.Render("help · clear · reconnect · disconnect · restart · quit")
 	} else {
 		inputLine = prompt + inputText.Render(string(m.input)) +
-			lipgloss.NewStyle().Foreground(cCyan).Render("█")
+			lipgloss.NewStyle().Foreground(cIndigo).Render("█")
 	}
 	g.put(ix, iy, fitStyled(inputLine, iw))
 	if ih > 1 {
@@ -303,7 +304,7 @@ func (m Model) renderButtons(g *grid, x, y, w, h int) {
 	if h <= 0 {
 		return
 	}
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Actions", cEmerald, cBg, true)
+	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Actions", cPillBg, cMuted, false)
 	if iw <= 2 || ih <= 0 {
 		return
 	}

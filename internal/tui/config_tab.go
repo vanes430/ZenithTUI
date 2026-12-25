@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"image/color"
 	"reflect"
 	"strconv"
 	"strings"
@@ -482,16 +481,15 @@ func (m Model) configPills() []configPill {
 	defs := []struct {
 		label  string
 		action string
-		bg     color.Color
 	}{
-		{"[ 💾 Save ]", "save", cEmerald},
-		{"[ ↻ Reload ]", "reload", cCyan},
-		{"[ ↻ Save & Restart ]", "restart", cAmber},
+		{"Save", "save"},
+		{"Reload", "reload"},
+		{"Save & Restart", "restart"},
 	}
 	rendered := make([]string, len(defs))
 	total := 0
 	for i, d := range defs {
-		rendered[i] = renderPill(d.bg, cBg, true, d.label)
+		rendered[i] = renderPill(cPillBg, cText, false, d.label)
 		total += lipgloss.Width(rendered[i])
 		if i > 0 {
 			total++
@@ -523,11 +521,11 @@ func (m Model) renderConfig(g *grid, x, y, w, h int) {
 	if w < 2 || h < 2 {
 		return
 	}
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Config", cGold, cBg, true)
+	ix, iy, iw, ih := g.panelPill(x, y, w, h, "Config", cPillBg, cMuted, false)
 	if m.configStatus != "" {
-		style := lipgloss.NewStyle().Foreground(cEmerald).Bold(true)
+		style := lipgloss.NewStyle().Foreground(cEmerald)
 		if m.configStatusErr {
-			style = lipgloss.NewStyle().Foreground(cRose).Bold(true)
+			style = lipgloss.NewStyle().Foreground(cRose)
 		}
 		g.put(x+2, y+h-1, truncateStyled(style.Render(m.configStatus), max(0, w-4)))
 	}
@@ -589,15 +587,15 @@ func configLabelWidth(iw int) int {
 	return maxKey
 }
 
-// renderConfigField renders one labeled input row. The focused field uses a
-// bright yellow border with a cyan block cursor.
+// renderConfigField renders one labeled input row. The focused field uses
+// calm text with a subtle border and a soft block cursor.
 func (m Model) renderConfigField(fieldIdx, labelW, iw int) string {
 	f := m.configFields[fieldIdx]
 	focused := fieldIdx == m.configFocus
 
-	labelStyle := lipgloss.NewStyle().Foreground(cIndigo)
+	labelStyle := lipgloss.NewStyle().Foreground(cMuted)
 	if focused {
-		labelStyle = lipgloss.NewStyle().Foreground(cCyan).Bold(true)
+		labelStyle = lipgloss.NewStyle().Foreground(cText)
 	}
 	label := fitStyled(labelStyle.Render(truncateStyled(f.key, labelW)), labelW)
 
@@ -611,15 +609,15 @@ func (m Model) renderConfigField(fieldIdx, labelW, iw int) string {
 	textStyle := lipgloss.NewStyle().Foreground(cText).Background(bg)
 	if focused {
 		bg = cPillBg
-		borderStyle = lipgloss.NewStyle().Foreground(cGold).Bold(true)
-		textStyle = lipgloss.NewStyle().Foreground(cBright).Background(bg).Bold(true)
+		borderStyle = lipgloss.NewStyle().Foreground(cDim)
+		textStyle = lipgloss.NewStyle().Foreground(cBright).Background(bg)
 	}
 	bgStyle := lipgloss.NewStyle().Background(bg)
 
 	value := sanitizeConfigLine(f.value)
 	var content string
 	if focused {
-		cursor := lipgloss.NewStyle().Foreground(cCyan).Background(bg).Bold(true).Render("█")
+		cursor := lipgloss.NewStyle().Foreground(cIndigo).Background(bg).Render("█")
 		cursorW := lipgloss.Width(cursor)
 		avail := max(0, innerW-cursorW)
 		vis := tailFit(value, avail)

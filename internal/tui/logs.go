@@ -2,11 +2,9 @@ package tui
 
 import (
 	"fmt"
-	"image/color"
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -170,17 +168,16 @@ func logTitle(scroll int) string {
 
 // logFilterDef is one clickable Logs filter pill.
 type logFilterDef struct {
-	key      string
-	label    string
-	activeBg color.Color
+	key   string
+	label string
 }
 
 // logFilterDefs are the Logs panel filter pills, in display order.
 var logFilterDefs = []logFilterDef{
-	{key: "all", label: "All", activeBg: cViolet},
-	{key: "ai", label: "AI", activeBg: cEmerald},
-	{key: "wa", label: "WA", activeBg: cAmber},
-	{key: "err", label: "Err", activeBg: cRose},
+	{key: "all", label: "All"},
+	{key: "ai", label: "AI"},
+	{key: "wa", label: "WA"},
+	{key: "err", label: "Err"},
 }
 
 // logFilterPill is one rendered Logs filter pill and its screen hit box.
@@ -202,12 +199,12 @@ func layoutLogFilters(x, y, w int, title, active string) []logFilterPill {
 	if maxW <= 0 {
 		return nil
 	}
-	titleW := lipgloss.Width(renderPill(cViolet, cBg, true, title))
+	titleW := lipgloss.Width(renderPill(cPillBg, cMuted, false, title))
 	if titleW > maxW {
 		titleW = maxW
 	}
 	startX := x + offset + titleW + 1
-	bottomW := lipgloss.Width(renderPill(cCyan, cBg, true, bottomPillLabel))
+	bottomW := lipgloss.Width(renderPill(cActivePillBg, cText, false, bottomPillLabel))
 	// Leave one border cell between the filters and the bottom pill.
 	rightLimit := x + w - 1 - bottomW - 1
 	if active == "" {
@@ -217,7 +214,7 @@ func layoutLogFilters(x, y, w int, title, active string) []logFilterPill {
 	for _, f := range logFilterDefs {
 		var rendered string
 		if f.key == active {
-			rendered = renderPill(f.activeBg, cBg, true, f.label)
+			rendered = renderPill(cActivePillBg, cText, true, f.label)
 		} else {
 			rendered = renderPill(cPillBg, cMuted, false, f.label)
 		}
@@ -300,13 +297,13 @@ func (m Model) logBottomPill() (rendered string, hit btnHit, ok bool) {
 	if w < 2 || h < 2 {
 		return "", btnHit{}, false
 	}
-	rendered = renderPill(cCyan, cBg, true, bottomPillLabel)
+	rendered = renderPill(cActivePillBg, cText, false, bottomPillLabel)
 	pw := lipgloss.Width(rendered)
 	if pw > w-2 {
 		return "", btnHit{}, false
 	}
 	offset := 2
-	tw := lipgloss.Width(renderPill(cViolet, cBg, true, logTitle(max(0, m.logScroll))))
+	tw := lipgloss.Width(renderPill(cPillBg, cMuted, false, logTitle(max(0, m.logScroll))))
 	if maxW := w - 1 - offset; maxW <= 0 {
 		tw = 0
 	} else if tw > maxW {
@@ -463,7 +460,7 @@ func (m Model) layoutLogs(ix, iy, iw, ih int) logsLayout {
 // renderLogs draws the left log panel with color-coded lines.
 func (m Model) renderLogs(g *grid, x, y, w, h int) {
 	layout := m.layoutLogs(x+1, y+1, w-3, h-2)
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, logTitle(layout.scroll), cViolet, cBg, true)
+	ix, iy, iw, ih := g.panelPill(x, y, w, h, logTitle(layout.scroll), cPillBg, cMuted, false)
 	for _, pill := range layoutLogFilters(x, y, w, logTitle(layout.scroll), m.logFilter) {
 		g.put(pill.hit.x, pill.hit.y, pill.rendered)
 	}
@@ -472,7 +469,7 @@ func (m Model) renderLogs(g *grid, x, y, w, h int) {
 		g.put(bottomHit.x, bottomHit.y, bottomRendered)
 	}
 	if time.Now().Before(m.copyNoticeUntil) {
-		notice := renderPill(cEmerald, cBg, true, "✓ Copied!")
+		notice := renderPill(cPillBg, cEmerald, false, "✓ Copied!")
 		nw := lipgloss.Width(notice)
 		right := x + w - 1
 		if bottomOK {
@@ -495,9 +492,8 @@ func (m Model) renderLogs(g *grid, x, y, w, h int) {
 	}
 	if m.selActive && m.selDragging && textW > 0 {
 		selStyle := lipgloss.NewStyle().
-			Foreground(cBg).
-			Background(cCyan).
-			Bold(true)
+			Foreground(cText).
+			Background(cActivePillBg)
 		startX, startY, endX, endY := m.selBounds()
 		for row := clampInt(startY, 0, ih-1); row <= clampInt(endY, 0, ih-1); row++ {
 			c0, c1 := 0, textW-1
@@ -539,7 +535,7 @@ func (m Model) renderLogs(g *grid, x, y, w, h int) {
 	// Vertical scrollbar on the right inner edge.
 	sx := x + w - 2
 	trackStyle := lipgloss.NewStyle().Foreground(cBorder)
-	thumbStyle := lipgloss.NewStyle().Foreground(cCyan).Bold(true)
+	thumbStyle := lipgloss.NewStyle().Foreground(cDim)
 	thumbH := ih
 	thumbTop := iy
 	if layout.totalLines > ih {
@@ -567,7 +563,7 @@ func (m Model) renderLogs(g *grid, x, y, w, h int) {
 // logEntryStyle computes the timestamp, level badge, and message style for a
 // log entry.
 func logEntryStyle(l LogEvent) (ts, badgeStr string, msgStyle lipgloss.Style) {
-	ts = renderPill(cCyan, lipgloss.Color("#000000"), true, l.At.Format("15:04:05")) + " "
+	ts = dimHint.Render(l.At.Format("15:04:05")) + " "
 
 	level := strings.ToLower(l.Level)
 	msg := l.Message
@@ -577,11 +573,11 @@ func logEntryStyle(l LogEvent) (ts, badgeStr string, msgStyle lipgloss.Style) {
 
 	switch {
 	case level == "in":
-		return ts, renderPill(cEmerald, cBg, true, "IN"), inMsgStyle
+		return ts, lipgloss.NewStyle().Foreground(cEmerald).Render("→ IN"), inMsgStyle
 	case level == "in_blocked":
-		return ts, renderPill(cRose, cBg, true, "IN"), inBlockedMsgStyle
+		return ts, lipgloss.NewStyle().Foreground(cRose).Render("→ IN"), inBlockedMsgStyle
 	case level == "out":
-		return ts, renderPill(cViolet, cBg, true, "OUT"), inMsgStyle
+		return ts, lipgloss.NewStyle().Foreground(cViolet).Render("← OUT"), inMsgStyle
 	case l.Link != "" || strings.Contains(msg, "http://") || strings.Contains(msg, "https://"):
 		// QR / link lines: cyan underlined link.
 		badge, badgeStyle = "LINK", levelConsole
@@ -597,10 +593,8 @@ func logEntryStyle(l LogEvent) (ts, badgeStr string, msgStyle lipgloss.Style) {
 		badge, badgeStyle = "WA  ", levelWA
 	case level == "warn" || level == "warning":
 		badge, badgeStyle = "WARN", levelWarn
-		msgStyle = lipgloss.NewStyle().Foreground(cAmber)
 	case level == "error" || level == "err":
 		badge, badgeStyle = "ERR ", levelError
-		msgStyle = lipgloss.NewStyle().Foreground(cRose)
 	case level == "debug":
 		badge, badgeStyle = "DBG ", dimHint
 		msgStyle = msgDim
@@ -654,7 +648,7 @@ func collapsedLogLine(l LogEvent, width int) (line string, badgeCol, badgeW int)
 		return full, -1, 0
 	}
 	const label = "[expand]"
-	badge := renderPill(cIndigo, cBg, true, label)
+	badge := renderPill(cPillBg, cMuted, false, label)
 	bw := lipgloss.Width(badge)
 	if width <= bw+1 {
 		return truncateStyled(full, width), -1, 0
@@ -664,18 +658,12 @@ func collapsedLogLine(l LogEvent, width int) (line string, badgeCol, badgeW int)
 	return trunc + " " + badge, tw + 1, bw
 }
 
-// expandedLogLines renders a log entry wrapped across multiple lines with a
-// [collapse] badge right-aligned at the end of the first line; badgeCol/badgeW
-// describe the badge hit box.
-func (m Model) expandedLogLines(l LogEvent, width int) (lines []string, badgeCol, badgeW int) {
-	return m.expandedLogLayout(l, width)
-}
-
-// expandedLogLayout renders an expanded log entry with a right-aligned
-// [collapse] badge on the first line, returning its hit box.
+// expandedLogLayout renders an expanded log entry wrapped across multiple
+// lines with a right-aligned [collapse] badge on the first line, returning its
+// hit box.
 func (m Model) expandedLogLayout(l LogEvent, width int) (lines []string, badgeCol, badgeW int) {
 	lines = strings.Split(m.formatLogLine(l, width), "\n")
-	collapseBadge := renderPill(cViolet, cBg, true, "[collapse]")
+	collapseBadge := renderPill(cPillBg, cMuted, false, "[collapse]")
 	cbw := lipgloss.Width(collapseBadge)
 	if width < cbw {
 		return lines, -1, 0
@@ -692,7 +680,7 @@ func (m Model) expandedLogLayout(l LogEvent, width int) (lines []string, badgeCo
 	return lines, padW, cbw
 }
 
-// formatLogLine renders one log entry with a timestamp pill, colored level
+// formatLogLine renders one log entry with a muted timestamp, colored level
 // badge, and a message whose links/highlights get extra styling.
 func (m Model) formatLogLine(l LogEvent, width int) string {
 	ts, badgeStr, msgStyle := logEntryStyle(l)
@@ -801,14 +789,6 @@ func renderInLogMessage(visMsg, prefix string, senderStyle, msgStyle lipgloss.St
 	return prefix + senderStyle.Render(sender) + " " + msgStyle.Render(body)
 }
 
-// shortUser returns the sanitized local part of a WhatsApp JID.
-func shortUser(jid string) string {
-	if i := strings.Index(jid, "@"); i > 0 {
-		return sanitizeUser(jid[:i])
-	}
-	return sanitizeUser(jid)
-}
-
 // sanitizeText strips terminal-unsafe content from untrusted text so it can
 // be rendered without breaking the TUI layout: ANSI escapes, control chars,
 // bidi/format/zero-width runes, combining marks, and wide/symbol runes.
@@ -844,15 +824,4 @@ func sanitizeUser(s string) string {
 		return "user"
 	}
 	return s
-}
-
-// truncate flattens newlines and shortens s to at most n runes with an
-// ellipsis.
-func truncate(s string, n int) string {
-	s = strings.ReplaceAll(s, "\n", " ")
-	if utf8.RuneCountInString(s) <= n {
-		return s
-	}
-	r := []rune(s)
-	return string(r[:n-1]) + "…"
 }

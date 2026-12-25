@@ -1,0 +1,47 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// NewSendProgressTool returns a tool that sends a short intermediate progress
+// message to the user via the context's progress sender.
+func NewSendProgressTool() Tool {
+	return Tool{
+		Name:        "send_progress",
+		Description: "Send a short intermediate progress message to the user on WhatsApp while continuing to run other tools.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"message": map[string]any{
+					"type":        "string",
+					"description": "Short status update text for the user",
+				},
+			},
+			"required": []string{"message"},
+		},
+		Run: func(ctx context.Context, args json.RawMessage) (string, error) {
+			var in struct {
+				Message string `json:"message"`
+			}
+			if err := json.Unmarshal(args, &in); err != nil {
+				return "", fmt.Errorf("parse send_progress args: %w", err)
+			}
+			msg := strings.TrimSpace(in.Message)
+			if msg == "" {
+				return "", fmt.Errorf("message is required")
+			}
+			send := ProgressSenderFromContext(ctx)
+			if send == nil {
+				return "", fmt.Errorf("progress sender unavailable")
+			}
+			if err := send(ctx, msg); err != nil {
+				return "", err
+			}
+			return "progress message sent", nil
+		},
+	}
+}

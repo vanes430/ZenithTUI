@@ -9,16 +9,10 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// colorBar returns a smooth colored progress bar of `width` cells filled to
-// pct percent, colored emerald/amber/rose by threshold.
+// colorBar returns a sleek thin colored progress bar of `width` cells filled
+// to pct percent. Normal usage (<60%) stays calm muted; amber/rose are
+// reserved for >=60% / >=80%.
 func colorBar(pct float64, width int) string {
-	if pct < 0 {
-		pct = 0
-	}
-	if pct > 100 {
-		pct = 100
-	}
-	filled := int(pct*float64(width)/100 + 0.5)
 	var col color.Color
 	switch {
 	case pct >= 80:
@@ -26,12 +20,42 @@ func colorBar(pct float64, width int) string {
 	case pct >= 60:
 		col = cAmber
 	default:
-		col = cEmerald
+		col = cMuted
 	}
+	return barWithColor(pct, width, col)
+}
+
+// cacheHitColorBar renders the cache-hit bar, where high is good: soft
+// emerald for a good hit rate, amber/rose only for low rates.
+func cacheHitColorBar(pct float64, width int) string {
+	var col color.Color
+	switch {
+	case pct >= 50:
+		col = cEmerald
+	case pct >= 20:
+		col = cAmber
+	default:
+		col = cRose
+	}
+	return barWithColor(pct, width, col)
+}
+
+// barWithColor renders a progress bar of `width` cells in col.
+func barWithColor(pct float64, width int, col color.Color) string {
+	if width <= 0 {
+		return ""
+	}
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	filled := int(pct*float64(width)/100 + 0.5)
 	barStyle := lipgloss.NewStyle().Foreground(col)
 	dimStyle := lipgloss.NewStyle().Foreground(cDim)
-	return barStyle.Render(strings.Repeat("█", filled)) +
-		dimStyle.Render(strings.Repeat("░", width-filled))
+	return barStyle.Render(strings.Repeat("━", filled)) +
+		dimStyle.Render(strings.Repeat("─", width-filled))
 }
 
 // formatCompact renders n in compact K/M/B notation with one decimal place,
@@ -76,26 +100,31 @@ func kvRow(label, value string, width int) string {
 	return fitStyled(lbl+strings.Repeat(" ", gap)+val, width)
 }
 
-// threadPill returns the colors and label for a worker thread pill.
-func threadPill(busy bool) (color.Color, color.Color, bool, string) {
+// threadStatus renders a worker thread's busy/idle status as colored text.
+func threadStatus(busy bool) string {
 	if busy {
-		return cAmber, cBg, true, "BUSY"
+		return lipgloss.NewStyle().Foreground(cAmber).Render("● BUSY")
 	}
-	return cPillBg, cMuted, false, "IDLE"
+	return lipgloss.NewStyle().Foreground(cMuted).Render("○ IDLE")
 }
 
-// fifoPill returns the colors, bold flag, and depth label for the FIFO pill.
-func fifoPill(queued int) (color.Color, color.Color, bool, string) {
+// fifoStatus renders the FIFO queue depth as colored text.
+func fifoStatus(queued int) string {
 	if queued > 0 {
-		return cCyan, cBg, true, fmt.Sprintf("%d", queued)
+		return lipgloss.NewStyle().Foreground(cCyan).Render(fmt.Sprintf("queue %d", queued))
 	}
-	return cPillBg, cMuted, false, "0"
+	return lipgloss.NewStyle().Foreground(cMuted).Render("0")
+}
+
+// pctText renders a percentage in threshold-colored plain text.
+func pctText(pct float64, col color.Color) string {
+	return lipgloss.NewStyle().Foreground(col).Render(fmt.Sprintf("%.0f%%", pct))
 }
 
 // renderStats draws the right-hand System & Bot panel with host, bot,
 // prompt-cache, pairing, and connection-status sections.
 func (m Model) renderStats(g *grid, x, y, w, h int) {
-	ix, iy, iw, ih := g.panelPill(x, y, w, h, "System & Bot", cIndigo, cBg, true)
+	ix, iy, iw, ih := g.panelPill(x, y, w, h, "System & Bot", cPillBg, cMuted, false)
 	if iw <= 0 || ih <= 0 {
 		return
 	}
@@ -116,57 +145,55 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 	st := m.stats
 
 	// --- Host section ---
-	put(renderPill(cIndigo, cBg, true, "▸ Host"))
+	put(sectionDivider("HOST", iw))
 	if st.hostRAMTotalMB > 0 {
-		ramBg := cEmerald
+		ramBg := cMuted
 		switch {
 		case st.hostRAMPct >= 80:
 			ramBg = cRose
 		case st.hostRAMPct >= 60:
 			ramBg = cAmber
 		}
-		put(kvRow("RAM", renderPill(ramBg, cBg, true, fmt.Sprintf("%.0f%%", st.hostRAMPct))+" "+
+		put(kvRow("RAM", pctText(st.hostRAMPct, ramBg)+" "+
 			kvLabel.Render(fmt.Sprintf("%d/%d MB", st.hostRAMUsedMB, st.hostRAMTotalMB)), iw))
 		put("  " + colorBar(st.hostRAMPct, min(iw-4, 24)))
 	} else {
 		put(kvRow("RAM", "n/a", iw))
 	}
-	put(kvRow("Load", renderPill(cViolet, cBg, true, fmt.Sprintf("%.2f %.2f %.2f", st.load1, st.load5, st.load15)), iw))
-	put(kvRow("Uptime", renderPill(cCyan, cBg, true, formatDuration(st.uptime())), iw))
+	put(kvRow("Load", fmt.Sprintf("%.2f %.2f %.2f", st.load1, st.load5, st.load15), iw))
+	put(kvRow("Uptime", formatDuration(st.uptime()), iw))
 	blank()
 
 	// --- Bot section ---
-	put(renderPill(cViolet, cBg, true, "▸ Bot"))
+	put(sectionDivider("BOT", iw))
 	botNum := m.botNumber
-	botNumBg := cEmerald
 	if m.status != StatusConnected || botNum == "" {
 		botNum = "-"
-		botNumBg = cRose
 	}
-	put(kvRow("Bot Number", renderPill(botNumBg, cBg, true, botNum), iw))
+	put(kvRow("Bot Number", botNum, iw))
 	procRAMPct := 0.0
 	if st.procSysMB > 0 {
 		procRAMPct = float64(st.procAllocMB) / float64(st.procSysMB) * 100
 	}
-	procRAMBg := cEmerald
+	procRAMBg := cMuted
 	switch {
 	case procRAMPct >= 80:
 		procRAMBg = cRose
 	case procRAMPct >= 60:
 		procRAMBg = cAmber
 	}
-	put(kvRow("Process RAM", renderPill(procRAMBg, cBg, true, fmt.Sprintf("%.0f%%", procRAMPct))+" "+
+	put(kvRow("Process RAM", pctText(procRAMPct, procRAMBg)+" "+
 		kvLabel.Render(fmt.Sprintf("%d/%d MB", st.procAllocMB, st.procSysMB)), iw))
 	put("  " + colorBar(procRAMPct, min(iw-4, 24)))
-	put(kvRow("Goroutines", renderPill(cViolet, cBg, true, fmt.Sprintf("%d", st.goroutines)), iw))
-	put(kvRow("Sessions", renderPill(cIndigo, cBg, true, fmt.Sprintf("%d active", len(m.sessions))), iw))
-	put(kvRow("Thread 1", renderPill(threadPill(m.workerBusy >= 1)), iw))
-	put(kvRow("Thread 2", renderPill(threadPill(m.workerBusy >= 2)), iw))
-	put(kvRow("FIFO", renderPill(fifoPill(m.workerQueued)), iw))
+	put(kvRow("Goroutines", fmt.Sprintf("%d", st.goroutines), iw))
+	put(kvRow("Sessions", fmt.Sprintf("%d active", len(m.sessions)), iw))
+	put(kvRow("Thread 1", threadStatus(m.workerBusy >= 1), iw))
+	put(kvRow("Thread 2", threadStatus(m.workerBusy >= 2), iw))
+	put(kvRow("FIFO", fifoStatus(m.workerQueued), iw))
 	blank()
 
 	// --- Cache section ---
-	put(renderPill(cViolet, cBg, true, "▸ Prompt Cache"))
+	put(sectionDivider("PROMPT CACHE", iw))
 	hit := m.CacheHitRate()
 	hitBg := cRose
 	switch {
@@ -175,24 +202,22 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 	case hit >= 20:
 		hitBg = cAmber
 	}
-	put(kvRow("Cache Hit", renderPill(hitBg, cBg, true, fmt.Sprintf("%.0f%%", hit)), iw))
-	put("  " + colorBar(hit, min(iw-4, 24)))
-	put(kvRow("Requests", renderPill(cIndigo, cBg, true, fmt.Sprintf("%d", m.requests)), iw))
-	put(kvRow("Input", renderPill(cCyan, cBg, true, formatCompact(m.promptTokens)), iw))
-	put(kvRow("Output", renderPill(cEmerald, cBg, true, formatCompact(m.completionTokens)), iw))
-	put(kvRow("Cached", renderPill(cViolet, cBg, true, formatCompact(m.cachedTokens)), iw))
+	put(kvRow("Cache Hit", pctText(hit, hitBg), iw))
+	put("  " + cacheHitColorBar(hit, min(iw-4, 24)))
+	put(kvRow("Requests", fmt.Sprintf("%d", m.requests), iw))
+	put(kvRow("Input", formatCompact(m.promptTokens), iw))
+	put(kvRow("Output", formatCompact(m.completionTokens), iw))
+	put(kvRow("Cached", formatCompact(m.cachedTokens), iw))
 	tpsText := "-"
-	tpsBg := cRose
 	if m.avgTPS > 0 {
 		tpsText = fmt.Sprintf("%.1f tok/s", m.avgTPS)
-		tpsBg = cEmerald
 	}
-	put(kvRow("Avg TPS", renderPill(tpsBg, cBg, true, tpsText), iw))
+	put(kvRow("Avg TPS", tpsText, iw))
 
 	// QR pairing card while pairing.
 	if m.qrLink != "" && row+4 < ih {
 		blank()
-		put(renderPill(cAmber, cBg, true, "▸ Pairing"))
+		put(sectionDivider("PAIRING", iw))
 		card := lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(cAmber).
@@ -217,18 +242,19 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 	}
 
 	// Brand + WhatsApp status pills at the bottom of the right panel.
-	var statusBg color.Color
+	var statusFg color.Color
 	var statusLabel string
 	switch m.status {
 	case StatusConnected:
-		statusBg, statusLabel = cEmerald, "● CONNECTED"
+		statusFg, statusLabel = cEmerald, "● CONNECTED"
 	case StatusPairing:
-		statusBg, statusLabel = cAmber, "◌ PAIRING"
+		statusFg, statusLabel = cAmber, "◌ PAIRING"
 	default:
-		statusBg, statusLabel = cRose, "○ DISCONNECTED"
+		statusFg, statusLabel = cRose, "○ DISCONNECTED"
 	}
 	blank()
-	put(renderPill(cViolet, cBg, true, "ZENITH") + " " + renderPill(statusBg, cBg, true, statusLabel))
+	brand := lipgloss.NewStyle().Foreground(cMuted).Render("ZENITH")
+	put(brand + " " + renderPill(cPillBg, statusFg, false, statusLabel))
 }
 
 // formatDuration renders d as HH:MM:SS.
