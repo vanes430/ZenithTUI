@@ -228,8 +228,6 @@ func (c *Client) EstimateContextTokens(memory string, hist []history.Message) in
 	return tokens
 }
 
-const maxToolRounds = 5
-
 // RawObserver receives raw AI requests ("REQ") and responses ("RES") so the
 // caller can surface them (e.g. in the TUI AI Raw watcher). model is the
 // request model, summary a short 1-line description, and payload the
@@ -273,7 +271,10 @@ func (c *Client) Reply(ctx context.Context, userID, memory string, hist []histor
 
 	var promptTokens, cachedTokens, completionTokens int64
 
-	for round := 0; round < maxToolRounds; round++ {
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("ai: chat completion: %w", err)
+		}
 		params := openai.ChatCompletionNewParams{
 			Model:          c.model,
 			Messages:       messages,
@@ -339,8 +340,6 @@ func (c *Client) Reply(ctx context.Context, userID, memory string, hist []histor
 			messages = append(messages, openai.ToolMessage(result, tc.ID))
 		}
 	}
-
-	return nil, fmt.Errorf("ai: exceeded %d tool rounds", maxToolRounds)
 }
 
 const compactionSystemPrompt = `<role>You are the memory compaction agent for a WhatsApp AI assistant.</role>
