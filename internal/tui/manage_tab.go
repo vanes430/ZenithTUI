@@ -20,10 +20,8 @@ type ManageUserItem struct {
 	EstTokens   int // estimated context tokens (system prompt + memory + tools + history)
 	HasMemory   bool
 	UpdatedAt   string
-	UserMsgs    int // history turns with role "user"
-	BotMsgs     int // history turns with role "assistant"
-	ToolCalls   int // tool executions observed for this user (runtime counters)
-	ToolOutputs int // tool executions that produced output (runtime counters)
+	UserMsgs int // history turns with role "user"
+	BotMsgs  int // history turns with role "assistant"
 }
 
 // ManageGroupItem is one group row in the Manage tab's Groups column.
@@ -588,9 +586,8 @@ type manageGeometry struct {
 	rightCardX, rightCardW int // Groups card outer border rect
 	leftX, leftW           int // Users inner content column
 	rightX, rightW         int // Groups inner content column
-	headerY                int
-	listY, listH, btnY     int
-	detailY                int // breakdown row above the buttons (Users card only); -1 when not reserved
+	headerY            int
+	listY, listH, btnY int
 }
 
 // managePanelBounds returns the outer rectangle of the Manage panel.
@@ -660,14 +657,6 @@ func (m Model) manageLayout() manageGeometry {
 	g.listH = ih - 2
 	if g.listH < 0 {
 		g.listH = 0
-	}
-	// Reserve one row directly above the buttons for the selected-user
-	// breakdown (Users card only) when the list still keeps at least one
-	// row; detailY stays -1 on short panels so the list keeps its height.
-	g.detailY = -1
-	if g.listH >= 2 {
-		g.listH--
-		g.detailY = g.btnY - 1
 	}
 	g.ok = true
 	return g
@@ -907,34 +896,6 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 	for _, b := range m.manageButtons(l) {
 		g.put(b.hit.x, b.hit.y, b.rendered)
 	}
-
-	// Selected-user breakdown, reserved directly above the buttons in the
-	// Users card; blank when no user is selected or no row was reserved.
-	if l.detailY >= 0 {
-		if u, ok := m.selectedManageUser(); ok {
-			g.put(l.leftX, l.detailY, fitStyled(renderManageUserDetail(u), l.leftW))
-		}
-	}
-}
-
-// renderManageUserDetail renders the compact per-user breakdown shown above
-// the Users card buttons, e.g. "user 49 · bot 49 · tools 12 · out 12 · ~30.9k".
-// Labels use cMuted and numbers cText, with the tool segments in cEmerald;
-// fitStyled at the call site truncates safely when the card is narrow.
-func renderManageUserDetail(u ManageUserItem) string {
-	labelStyle := lipgloss.NewStyle().Foreground(cMuted)
-	numStyle := lipgloss.NewStyle().Foreground(cText)
-	toolStyle := lipgloss.NewStyle().Foreground(cEmerald)
-	sep := lipgloss.NewStyle().Foreground(cDim).Render(" · ")
-	seg := func(label string, n int, style lipgloss.Style) string {
-		return labelStyle.Render(label+" ") + style.Render(fmt.Sprintf("%d", n))
-	}
-	line := seg("user", u.UserMsgs, numStyle) + sep +
-		seg("bot", u.BotMsgs, numStyle) + sep +
-		seg("tools", u.ToolCalls, toolStyle) + sep +
-		seg("out", u.ToolOutputs, toolStyle) + sep +
-		labelStyle.Render("~") + numStyle.Render(formatEstTokens(u.EstTokens))
-	return line
 }
 
 // manageLast4 returns the last 4 characters of s before any '@'.

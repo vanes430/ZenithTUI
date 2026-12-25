@@ -255,7 +255,6 @@ func run(configPath string) error {
 					botMsgs++
 				}
 			}
-			toolCalls, toolOutputs := waClient.UserToolStats(s.UserID)
 			users = append(users, tui.ManageUserItem{
 				UserID:      s.UserID,
 				Name:        waClient.UserName(s.UserID),
@@ -265,8 +264,6 @@ func run(configPath string) error {
 				UpdatedAt:   s.UpdatedAt.Format("2006-01-02 15:04:05"),
 				UserMsgs:    userMsgs,
 				BotMsgs:     botMsgs,
-				ToolCalls:   toolCalls,
-				ToolOutputs: toolOutputs,
 			})
 		}
 		groups, err := waClient.ListGroups(ctx)

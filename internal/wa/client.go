@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -116,13 +115,6 @@ type Client struct {
 	pendingMedia map[string]pendingMedia
 	mediaSeq     uint64
 
-	// toolStatsMu guards toolStats, the per-user runtime tool counters
-	// (in-memory only; see UserToolStats). Keys are history keys —
-	// the same identifier passed as userID to processUser and to
-	// UserToolStats, before history sanitization.
-	toolStatsMu sync.Mutex
-	toolStats   map[string]toolStat
-
 	// userNames is the O(1) PushName cache (user digits -> trimmed PushName)
 	// persisted to data/user_names.json; see user_names.go.
 	userNames *UserNames
@@ -153,7 +145,6 @@ func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiCl
 		cli:              cli,
 		container:        container,
 		pending:          make(map[string]*pendingUser),
-		toolStats:        make(map[string]toolStat),
 		remindersPath:    filepath.Join("data", "reminders.json"),
 		aiSem:            make(chan struct{}, 2),
 		userQueues:       make(map[string]*userQueue),
@@ -234,44 +225,6 @@ func (c *Client) botNumber() string {
 // images and stickers.
 func (c *Client) SetMediaClient(m mediaClient) {
 	c.media = m
-}
-
-// toolStat is one user's runtime tool counters for the Manage tab breakdown.
-type toolStat struct {
-	calls   int
-	outputs int
-}
-
-// recordToolCall increments the runtime counters for userID after one tool
-// execution finishes: calls always grows, and outputs grows when the tool
-// produced output (non-blank result that is not an "error: ..." failure).
-func (c *Client) recordToolCall(userID, result string) {
-	if c == nil || userID == "" {
-		return
-	}
-	c.toolStatsMu.Lock()
-	defer c.toolStatsMu.Unlock()
-	if c.toolStats == nil {
-		c.toolStats = make(map[string]toolStat)
-	}
-	st := c.toolStats[userID]
-	st.calls++
-	if r := strings.TrimSpace(result); r != "" && !strings.HasPrefix(r, "error:") && !strings.HasPrefix(r, "error: ") {
-		st.outputs++
-	}
-	c.toolStats[userID] = st
-}
-
-// UserToolStats returns the runtime tool call/output counters for userID,
-// or (0, 0) when the user has no recorded tool executions.
-func (c *Client) UserToolStats(userID string) (calls, outputs int) {
-	if c == nil || userID == "" {
-		return 0, 0
-	}
-	c.toolStatsMu.Lock()
-	defer c.toolStatsMu.Unlock()
-	st := c.toolStats[userID]
-	return st.calls, st.outputs
 }
 
 // Close disconnects the WhatsApp client and closes the device store. It is

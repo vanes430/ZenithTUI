@@ -326,7 +326,6 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 			return nil
 		})
 		replyCtx = tools.WithToolObserver(replyCtx, func(name, args, result string) {
-			c.recordToolCall(userID, result)
 			c.sink.Emit(tui.LogEvent{Level: "ai", Message: fmt.Sprintf("tool %s(%s) => %s", name, strings.TrimSpace(args), result), At: time.Now()})
 		})
 		replyCtx = ai.WithRawObserver(replyCtx, func(direction, model, summary, payload string) {
