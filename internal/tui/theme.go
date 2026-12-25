@@ -20,8 +20,8 @@ var (
 	cActivePillBg = lipgloss.Color("#6272a4")
 	cBorder       = lipgloss.Color("#44475a")
 	cBorderDash   = lipgloss.Color("#44475a")
-	cDim          = lipgloss.Color("#6272a4")
-	cText         = lipgloss.Color("#f8f8f2")
+	cDim          = lipgloss.Color("#a0aed6")
+	cText         = lipgloss.Color("#ffffff")
 	cBright       = lipgloss.Color("#ffffff")
 	cIndigo       = lipgloss.Color("#8be9fd")
 	cViolet       = lipgloss.Color("#bd93f9")
@@ -30,7 +30,7 @@ var (
 	cEmerald      = lipgloss.Color("#50fa7b")
 	cAmber        = lipgloss.Color("#ffb86c")
 	cRose         = lipgloss.Color("#ff5555")
-	cMuted        = lipgloss.Color("#b6c2e2")
+	cMuted        = lipgloss.Color("#dce4f7")
 
 	// Manage tab green palette (Wolfsbane).
 	cManage      = lipgloss.Color("#50fa7b")
