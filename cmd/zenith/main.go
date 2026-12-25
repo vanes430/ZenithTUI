@@ -246,13 +246,27 @@ func run(configPath string) error {
 			if err != nil {
 				return nil, nil, err
 			}
+			userMsgs, botMsgs := 0, 0
+			for _, m := range histMsgs {
+				switch m.Role {
+				case "user":
+					userMsgs++
+				case "assistant":
+					botMsgs++
+				}
+			}
+			toolCalls, toolOutputs := waClient.UserToolStats(s.UserID)
 			users = append(users, tui.ManageUserItem{
-				UserID:    s.UserID,
-				Name:      waClient.UserName(s.UserID),
-				Messages:  s.Messages,
-				EstTokens: aiClient.EstimateContextTokens(memory, histMsgs),
-				HasMemory: strings.TrimSpace(memory) != "",
-				UpdatedAt: s.UpdatedAt.Format("2006-01-02 15:04:05"),
+				UserID:      s.UserID,
+				Name:        waClient.UserName(s.UserID),
+				Messages:    s.Messages,
+				EstTokens:   aiClient.EstimateContextTokens(memory, histMsgs),
+				HasMemory:   strings.TrimSpace(memory) != "",
+				UpdatedAt:   s.UpdatedAt.Format("2006-01-02 15:04:05"),
+				UserMsgs:    userMsgs,
+				BotMsgs:     botMsgs,
+				ToolCalls:   toolCalls,
+				ToolOutputs: toolOutputs,
 			})
 		}
 		groups, err := waClient.ListGroups(ctx)
