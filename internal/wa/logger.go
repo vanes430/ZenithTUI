@@ -60,6 +60,8 @@ var suppressedDebugPrefixes = []string{
 	"<chatstate ",
 	"Found message in local cache to accept retry receipt ",
 	"Unknown element in group node ",
+	"Processed sender key distribution message from ",
+	"Business name of ",
 }
 
 // humanizeDebug condenses noisy raw WhatsApp XML debug stanzas into short,
