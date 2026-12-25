@@ -8,33 +8,33 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// GitHub Dark Default palette, lifted to a balanced readable middle ground.
+// Elevated Crisp Dark palette with clear surface elevation.
 var (
-	cBg           = lipgloss.Color("#0d1117")
-	cBlack        = lipgloss.Color("#000000")
-	cSurface      = lipgloss.Color("#1e242e")
-	cPillBg       = lipgloss.Color("#333b48")
-	cActivePillBg = lipgloss.Color("#455368")
-	cBorder       = lipgloss.Color("#4b5563")
-	cBorderDash   = lipgloss.Color("#4b5563")
-	cDim          = lipgloss.Color("#8b949e")
-	cText         = lipgloss.Color("#e6edf3")
-	cBright       = lipgloss.Color("#ffffff")
-	cIndigo       = lipgloss.Color("#6cb6ff")
-	cViolet       = lipgloss.Color("#c99eff")
-	cGold         = lipgloss.Color("#f0b849")
-	cCyan         = lipgloss.Color("#6cb6ff")
-	cEmerald      = lipgloss.Color("#57d176")
-	cAmber        = lipgloss.Color("#f0b849")
-	cRose         = lipgloss.Color("#ff7b72")
-	cMuted        = lipgloss.Color("#b1bac4")
+	cBg           = lipgloss.Color("#11141D")
+	cBlack        = lipgloss.Color("#11141D")
+	cSurface      = lipgloss.Color("#1A1F2E")
+	cPillBg       = lipgloss.Color("#1A1F2E")
+	cActivePillBg = lipgloss.Color("#242B3D")
+	cBorder       = lipgloss.Color("#31394F")
+	cBorderDash   = lipgloss.Color("#31394F")
+	cDim          = lipgloss.Color("#6B7894")
+	cText         = lipgloss.Color("#F1F5F9")
+	cBright       = lipgloss.Color("#FFFFFF")
+	cIndigo       = lipgloss.Color("#60A5FA")
+	cViolet       = lipgloss.Color("#C084FC")
+	cGold         = lipgloss.Color("#FBBF24")
+	cCyan         = lipgloss.Color("#38BDF8")
+	cEmerald      = lipgloss.Color("#4ADE80")
+	cAmber        = lipgloss.Color("#FBBF24")
+	cRose         = lipgloss.Color("#FB7185")
+	cMuted        = lipgloss.Color("#A5B4CF")
 
 	// Manage tab green palette.
-	cManage      = lipgloss.Color("#57d176")
+	cManage      = lipgloss.Color("#4ADE80")
 	cManageMuted = lipgloss.Color("#3a5a44")
 
 	// Prompts tab soft-blue palette.
-	cPrompts      = lipgloss.Color("#6cb6ff")
+	cPrompts      = lipgloss.Color("#60A5FA")
 	cPromptsMuted = lipgloss.Color("#3d5268")
 
 	levelConsole = lipgloss.NewStyle().Foreground(cCyan)

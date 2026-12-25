@@ -1111,7 +1111,7 @@ func (m Model) renderFooter(g *grid) {
 		return
 	}
 	y := g.h - 1
-	text := lipgloss.NewStyle().Foreground(cDim).Render(m.footerText())
+	text := lipgloss.NewStyle().Foreground(cMuted).Render(m.footerText())
 	g.put(0, y, fitStyled(text, g.w))
 }
 
@@ -1611,7 +1611,9 @@ func (g *grid) panelBox(x, y, w, h int, title string, leftPill bool, renderTitle
 }
 
 // String serializes the grid to ANSI text, grouping adjacent cells with
-// identical styles and OSC 8 links.
+// identical styles and OSC 8 links. Cells with no explicit background
+// (lipgloss.NoColor{}) are rendered on cBg so the full canvas has a
+// consistent #11141D surface instead of showing terminal black.
 func (g *grid) String() string {
 	var b strings.Builder
 	for y := 0; y < g.h; y++ {
@@ -1642,7 +1644,11 @@ func (g *grid) String() string {
 			if c.cont {
 				continue
 			}
-			styleChanged := !curSet || c.style.Render("x") != cur.Render("x")
+			style := c.style
+			if _, unset := style.GetBackground().(lipgloss.NoColor); unset {
+				style = style.Background(cBg)
+			}
+			styleChanged := !curSet || style.Render("x") != cur.Render("x")
 			linkChanged := c.link != curLink
 			if styleChanged || linkChanged {
 				flush()
@@ -1654,7 +1660,7 @@ func (g *grid) String() string {
 					}
 				}
 				if styleChanged {
-					cur = c.style
+					cur = style
 					curSet = true
 				}
 			}
