@@ -651,7 +651,7 @@ func (m Model) renderManage(g *grid, x, y, w, h int) {
 		if m.manageSearching {
 			label += "█"
 		}
-		searchPill := renderPill(cActivePillBg, cIndigo, m.manageSearching, label)
+		searchPill := renderPill(cIndigo, cBg, m.manageSearching, label)
 		// Leave one border cell between the search bar and the status pill.
 		if maxW := statusLeft - (x + 2) - 1; maxW > 0 {
 			if lipgloss.Width(searchPill) > maxW {

@@ -1032,7 +1032,7 @@ func (m Model) layoutTabs() []tabPill {
 	for _, d := range defs {
 		bg, fg, bold := cPillBg, cMuted, false
 		if m.activeTab == d.tab {
-			bg, fg, bold = cActivePillBg, cIndigo, true
+			bg, fg, bold = cCyan, cBg, true
 		}
 		rendered := renderPill(bg, fg, bold, d.label)
 		pw := lipgloss.Width(rendered)
@@ -1111,8 +1111,9 @@ func (m Model) renderFooter(g *grid) {
 		return
 	}
 	y := g.h - 1
-	text := lipgloss.NewStyle().Foreground(cMuted).Render(m.footerText())
-	g.put(0, y, fitStyled(text, g.w))
+	text := lipgloss.NewStyle().Foreground(cText).Background(cPillBg).Render(m.footerText())
+	g.put(0, y, lipgloss.NewStyle().Background(cPillBg).Width(g.w).Render(" "))
+	g.put(0, y, truncateStyled(text, g.w))
 }
 
 // --- grid -------------------------------------------------------------------
@@ -1613,7 +1614,7 @@ func (g *grid) panelBox(x, y, w, h int, title string, leftPill bool, renderTitle
 // String serializes the grid to ANSI text, grouping adjacent cells with
 // identical styles and OSC 8 links. Cells with no explicit background
 // (lipgloss.NoColor{}) are rendered on cBg so the full canvas has a
-// consistent #11141D surface instead of showing terminal black.
+// consistent #282a36 Crypt surface instead of showing terminal black.
 func (g *grid) String() string {
 	var b strings.Builder
 	for y := 0; y < g.h; y++ {

@@ -8,34 +8,37 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Elevated Crisp Dark palette with clear surface elevation.
+// Official Dracula palette with rich visible backgrounds: Crypt (#282a36)
+// is the full-canvas base, Selection (#44475a) is the elevated surface for
+// input boxes, cards, pills, and borders, and Comment (#6272a4) is the
+// further-elevated highlight for selection and muted metadata.
 var (
-	cBg           = lipgloss.Color("#11141D")
-	cBlack        = lipgloss.Color("#11141D")
-	cSurface      = lipgloss.Color("#1A1F2E")
-	cPillBg       = lipgloss.Color("#1A1F2E")
-	cActivePillBg = lipgloss.Color("#242B3D")
-	cBorder       = lipgloss.Color("#31394F")
-	cBorderDash   = lipgloss.Color("#31394F")
-	cDim          = lipgloss.Color("#6B7894")
-	cText         = lipgloss.Color("#F1F5F9")
-	cBright       = lipgloss.Color("#FFFFFF")
-	cIndigo       = lipgloss.Color("#60A5FA")
-	cViolet       = lipgloss.Color("#C084FC")
-	cGold         = lipgloss.Color("#FBBF24")
-	cCyan         = lipgloss.Color("#38BDF8")
-	cEmerald      = lipgloss.Color("#4ADE80")
-	cAmber        = lipgloss.Color("#FBBF24")
-	cRose         = lipgloss.Color("#FB7185")
-	cMuted        = lipgloss.Color("#A5B4CF")
+	cBg           = lipgloss.Color("#282a36")
+	cBlack        = lipgloss.Color("#282a36")
+	cSurface      = lipgloss.Color("#44475a")
+	cPillBg       = lipgloss.Color("#44475a")
+	cActivePillBg = lipgloss.Color("#6272a4")
+	cBorder       = lipgloss.Color("#44475a")
+	cBorderDash   = lipgloss.Color("#44475a")
+	cDim          = lipgloss.Color("#6272a4")
+	cText         = lipgloss.Color("#f8f8f2")
+	cBright       = lipgloss.Color("#ffffff")
+	cIndigo       = lipgloss.Color("#8be9fd")
+	cViolet       = lipgloss.Color("#bd93f9")
+	cGold         = lipgloss.Color("#ffb86c")
+	cCyan         = lipgloss.Color("#8be9fd")
+	cEmerald      = lipgloss.Color("#50fa7b")
+	cAmber        = lipgloss.Color("#ffb86c")
+	cRose         = lipgloss.Color("#ff5555")
+	cMuted        = lipgloss.Color("#b6c2e2")
 
-	// Manage tab green palette.
-	cManage      = lipgloss.Color("#4ADE80")
-	cManageMuted = lipgloss.Color("#3a5a44")
+	// Manage tab green palette (Wolfsbane).
+	cManage      = lipgloss.Color("#50fa7b")
+	cManageMuted = lipgloss.Color("#6272a4")
 
-	// Prompts tab soft-blue palette.
-	cPrompts      = lipgloss.Color("#60A5FA")
-	cPromptsMuted = lipgloss.Color("#3d5268")
+	// Prompts tab Mist palette.
+	cPrompts      = lipgloss.Color("#8be9fd")
+	cPromptsMuted = lipgloss.Color("#6272a4")
 
 	levelConsole = lipgloss.NewStyle().Foreground(cCyan)
 	levelAI      = lipgloss.NewStyle().Foreground(cEmerald)
