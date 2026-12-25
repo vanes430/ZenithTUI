@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // colorBar returns a sleek thin colored progress bar of `width` cells filled
-// to pct percent. Normal usage (<60%) stays calm muted; amber/rose are
-// reserved for >=60% / >=80%.
+// to pct percent. Vibrant emerald for normal use (<60%), amber for >=60%,
+// and rose for >=80%.
 func colorBar(pct float64, width int) string {
 	var col color.Color
 	switch {
@@ -20,12 +21,12 @@ func colorBar(pct float64, width int) string {
 	case pct >= 60:
 		col = cAmber
 	default:
-		col = cMuted
+		col = cEmerald
 	}
 	return barWithColor(pct, width, col)
 }
 
-// cacheHitColorBar renders the cache-hit bar, where high is good: soft
+// cacheHitColorBar renders the cache-hit bar, where high is good: vibrant
 // emerald for a good hit rate, amber/rose only for low rates.
 func cacheHitColorBar(pct float64, width int) string {
 	var col color.Color
@@ -101,12 +102,57 @@ func kvRow(label, value string, width int) string {
 	return fitStyled(lbl+strings.Repeat(" ", gap)+val, width)
 }
 
+// thresholdColor returns a vibrant threshold color for a percentage:
+// emerald below 60%, amber at >=60%, rose at >=80%.
+func thresholdColor(pct float64) color.Color {
+	switch {
+	case pct >= 80:
+		return cRose
+	case pct >= 60:
+		return cAmber
+	default:
+		return cEmerald
+	}
+}
+
+// coloredDivider renders a stats-section title in col followed by a thin
+// horizontal rule spanning the remaining width, e.g. "HOST ─────────".
+// It parallels sectionDivider in theme.go without changing other tabs.
+func coloredDivider(title string, width int, col color.Color) string {
+	if width <= 0 {
+		return ""
+	}
+	titleStyle := lipgloss.NewStyle().Foreground(col)
+	ruleStyle := lipgloss.NewStyle().Foreground(cBorder)
+	t := strings.ToUpper(strings.TrimSpace(title))
+	if t == "" {
+		return ruleStyle.Render(strings.Repeat("─", width))
+	}
+	if width == 1 {
+		return titleStyle.Render(ansi.Truncate(t, 1, ""))
+	}
+	if lipgloss.Width(t) > width-1 {
+		t = ansi.Truncate(t, width-1, "")
+	}
+	tw := lipgloss.Width(t)
+	ruleW := width - tw - 1
+	if ruleW <= 0 {
+		return titleStyle.Render(t)
+	}
+	return titleStyle.Render(t) + " " + ruleStyle.Render(strings.Repeat("─", ruleW))
+}
+
+// colored renders plain text in col for vibrant stats metric values.
+func colored(text string, col color.Color) string {
+	return lipgloss.NewStyle().Foreground(col).Render(text)
+}
+
 // threadStatus renders a worker thread's busy/idle status as colored text.
 func threadStatus(busy bool) string {
 	if busy {
 		return lipgloss.NewStyle().Foreground(cAmber).Render("● BUSY")
 	}
-	return lipgloss.NewStyle().Foreground(cMuted).Render("○ IDLE")
+	return lipgloss.NewStyle().Foreground(cEmerald).Render("○ IDLE")
 }
 
 // fifoStatus renders the FIFO queue depth as colored text.
@@ -114,7 +160,7 @@ func fifoStatus(queued int) string {
 	if queued > 0 {
 		return lipgloss.NewStyle().Foreground(cCyan).Render(fmt.Sprintf("queue %d", queued))
 	}
-	return lipgloss.NewStyle().Foreground(cMuted).Render("0")
+	return lipgloss.NewStyle().Foreground(cIndigo).Render("0")
 }
 
 // pctText renders a percentage in threshold-colored plain text.
@@ -146,55 +192,45 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 	st := m.stats
 
 	// --- Host section ---
-	put(sectionDivider("HOST", iw))
+	put(coloredDivider("HOST", iw, cIndigo))
 	if st.hostRAMTotalMB > 0 {
-		ramBg := cMuted
-		switch {
-		case st.hostRAMPct >= 80:
-			ramBg = cRose
-		case st.hostRAMPct >= 60:
-			ramBg = cAmber
-		}
+		ramBg := thresholdColor(st.hostRAMPct)
 		put(kvRow("RAM", pctText(st.hostRAMPct, ramBg)+" "+
 			kvLabel.Render(fmt.Sprintf("%d/%d MB", st.hostRAMUsedMB, st.hostRAMTotalMB)), iw))
 		put("  " + colorBar(st.hostRAMPct, min(iw-4, 24)))
 	} else {
 		put(kvRow("RAM", "n/a", iw))
 	}
-	put(kvRow("Load", fmt.Sprintf("%.2f %.2f %.2f", st.load1, st.load5, st.load15), iw))
-	put(kvRow("Uptime", formatDuration(st.uptime()), iw))
+	put(kvRow("Load", colored(fmt.Sprintf("%.2f %.2f %.2f", st.load1, st.load5, st.load15), cAmber), iw))
+	put(kvRow("Uptime", colored(formatDuration(st.uptime()), cCyan), iw))
 	blank()
 
 	// --- Bot section ---
-	put(sectionDivider("BOT", iw))
+	put(coloredDivider("BOT", iw, cEmerald))
 	botNum := m.botNumber
+	botNumCol := cEmerald
 	if m.status != StatusConnected || botNum == "" {
 		botNum = "-"
+		botNumCol = cRose
 	}
-	put(kvRow("Bot Number", botNum, iw))
+	put(kvRow("Bot Number", colored(botNum, botNumCol), iw))
 	procRAMPct := 0.0
 	if st.procSysMB > 0 {
 		procRAMPct = float64(st.procAllocMB) / float64(st.procSysMB) * 100
 	}
-	procRAMBg := cMuted
-	switch {
-	case procRAMPct >= 80:
-		procRAMBg = cRose
-	case procRAMPct >= 60:
-		procRAMBg = cAmber
-	}
+	procRAMBg := thresholdColor(procRAMPct)
 	put(kvRow("Process RAM", pctText(procRAMPct, procRAMBg)+" "+
 		kvLabel.Render(fmt.Sprintf("%d/%d MB", st.procAllocMB, st.procSysMB)), iw))
 	put("  " + colorBar(procRAMPct, min(iw-4, 24)))
-	put(kvRow("Goroutines", fmt.Sprintf("%d", st.goroutines), iw))
-	put(kvRow("Sessions", fmt.Sprintf("%d active", len(m.sessions)), iw))
+	put(kvRow("Goroutines", colored(fmt.Sprintf("%d", st.goroutines), cViolet), iw))
+	put(kvRow("Sessions", colored(fmt.Sprintf("%d active", len(m.sessions)), cIndigo), iw))
 	put(kvRow("Thread 1", threadStatus(m.workerBusy >= 1), iw))
 	put(kvRow("Thread 2", threadStatus(m.workerBusy >= 2), iw))
 	put(kvRow("FIFO", fifoStatus(m.workerQueued), iw))
 	blank()
 
 	// --- Cache section ---
-	put(sectionDivider("PROMPT CACHE", iw))
+	put(coloredDivider("PROMPT CACHE", iw, cAmber))
 	hit := m.CacheHitRate()
 	hitBg := cRose
 	switch {
@@ -205,20 +241,20 @@ func (m Model) renderStats(g *grid, x, y, w, h int) {
 	}
 	put(kvRow("Cache Hit", pctText(hit, hitBg), iw))
 	put("  " + cacheHitColorBar(hit, min(iw-4, 24)))
-	put(kvRow("Requests", fmt.Sprintf("%d", m.requests), iw))
-	put(kvRow("Input", formatCompact(m.promptTokens), iw))
-	put(kvRow("Output", formatCompact(m.completionTokens), iw))
-	put(kvRow("Cached", formatCompact(m.cachedTokens), iw))
-	tpsText := "-"
+	put(kvRow("Requests", colored(fmt.Sprintf("%d", m.requests), cIndigo), iw))
+	put(kvRow("Input", colored(formatCompact(m.promptTokens), cCyan), iw))
+	put(kvRow("Output", colored(formatCompact(m.completionTokens), cEmerald), iw))
+	put(kvRow("Cached", colored(formatCompact(m.cachedTokens), cAmber), iw))
+	tpsText := colored("-", cRose)
 	if m.avgTPS > 0 {
-		tpsText = fmt.Sprintf("%.1f tok/s", m.avgTPS)
+		tpsText = colored(fmt.Sprintf("%.1f tok/s", m.avgTPS), cEmerald)
 	}
 	put(kvRow("Avg TPS", tpsText, iw))
 
 	// QR pairing card while pairing.
 	if m.qrLink != "" && row+4 < ih {
 		blank()
-		put(sectionDivider("PAIRING", iw))
+		put(coloredDivider("PAIRING", iw, cViolet))
 		card := lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(cAmber).
