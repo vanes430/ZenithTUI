@@ -13,13 +13,18 @@ import (
 
 // handleMouseClick starts a potential Logs text selection when left-clicking
 // inside the Logs inner text area; any other click clears selection state.
+// On the Prompts tab a left press inside the editor instead anchors a
+// Prompts drag selection (see handlePromptsMouseClick).
 func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	if msg.Button != tea.MouseLeft {
 		return m, nil
 	}
 	m.selActive = false
 	m.selDragging = false
-	if m.activeTab == TabConfig || m.activeTab == TabManage || m.activeTab == TabPrompts || m.activeTab == TabAIRaw {
+	if m.activeTab == TabPrompts {
+		return m.handlePromptsMouseClick(msg)
+	}
+	if m.activeTab == TabConfig || m.activeTab == TabManage || m.activeTab == TabAIRaw {
 		return m, nil
 	}
 	lx, ly, lw, lh := m.logPanelBounds()
@@ -37,8 +42,12 @@ func (m Model) handleMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 }
 
 // handleMouseMotion extends an active Logs selection while dragging, clamped
-// to the Logs inner text bounds.
+// to the Logs inner text bounds. On the Prompts tab it instead extends an
+// active Prompts drag selection, clamped to the editor text area.
 func (m Model) handleMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
+	if m.activeTab == TabPrompts && m.promptsSelActive {
+		return m.handlePromptsMouseMotion(msg)
+	}
 	if !m.selActive {
 		return m, nil
 	}

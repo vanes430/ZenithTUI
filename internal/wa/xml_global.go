@@ -4,8 +4,29 @@ import (
 	"html"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+var (
+	wibLoc     *time.Location
+	wibLocOnce sync.Once
+)
+
+// wibLocation returns the Asia/Jakarta (WIB, UTC+7) location, resolved
+// once and falling back to a fixed UTC+7 zone when tzdata is unavailable.
+// The VPS system timezone is UTC, so incoming timestamps and reminder
+// times use WIB explicitly instead of time.Local.
+func wibLocation() *time.Location {
+	wibLocOnce.Do(func() {
+		if loc, err := time.LoadLocation("Asia/Jakarta"); err == nil {
+			wibLoc = loc
+			return
+		}
+		wibLoc = time.FixedZone("WIB", 7*3600)
+	})
+	return wibLoc
+}
 
 // incomingXMLData holds the fields rendered into the XML-wrapped incoming
 // message context passed to the AI and stored in history. SenderRole and
@@ -52,7 +73,7 @@ func writeXMLAttr(b *strings.Builder, key, val string) {
 func writeIncomingBaseAttrs(b *strings.Builder, msgType string, d incomingXMLData) {
 	b.WriteString(`<incoming_message`)
 	writeXMLAttr(b, "type", msgType)
-	writeXMLAttr(b, "time", d.At.Format("2006-01-02 15:04:05"))
+	writeXMLAttr(b, "time", d.At.In(wibLocation()).Format("Monday, 2006-01-02 15:04:05 WIB"))
 	writeXMLAttr(b, "number", d.Number)
 	writeXMLAttr(b, "name", d.Name)
 	writeXMLAttr(b, "trigger", d.Trigger)

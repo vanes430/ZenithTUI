@@ -6,8 +6,30 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
+
+var (
+	wibLoc     *time.Location
+	wibLocOnce sync.Once
+)
+
+// wibLocation returns the Asia/Jakarta (WIB, UTC+7) location, resolved
+// once and falling back to a fixed UTC+7 zone when tzdata is unavailable.
+// Reminder 'at' timestamps are parsed and formatted in WIB to match the
+// <incoming_message time="... WIB"> attribute (the VPS local zone is UTC).
+// Mirrors internal/wa's wibLocation; tools must not import internal/wa.
+func wibLocation() *time.Location {
+	wibLocOnce.Do(func() {
+		if loc, err := time.LoadLocation("Asia/Jakarta"); err == nil {
+			wibLoc = loc
+			return
+		}
+		wibLoc = time.FixedZone("WIB", 7*3600)
+	})
+	return wibLoc
+}
 
 // NewReminderTool returns a compact multi-action reminder tool for the
 // current chat: action='set' (default) schedules a one-time reminder, action='list'
@@ -15,7 +37,7 @@ import (
 func NewReminderTool() Tool {
 	return Tool{
 		Name:        "reminder",
-		Description: "Manage one-time reminders for this chat. action='set' (default) requires 'at' in exact local 'YYYY-MM-DD HH:MM' format (date, hour, minute only, no seconds) in the future and 'message'; due reminders are checked and delivered every minute. action='list' lists the active reminders (ID, due time, message). action='cancel' requires 'id' and cancels that reminder in this chat.",
+		Description: "Manage one-time reminders for this chat. action='set' (default) requires 'at' in exact Asia/Jakarta (WIB) 'YYYY-MM-DD HH:MM' format (date, hour, minute only, no seconds) in the future and 'message'; due reminders are checked and delivered every minute. action='list' lists the active reminders (ID, due time, message). action='cancel' requires 'id' and cancels that reminder in this chat.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -26,7 +48,7 @@ func NewReminderTool() Tool {
 				},
 				"at": map[string]any{
 					"type":        "string",
-					"description": "Exact local date and time in 'YYYY-MM-DD HH:MM' format (date, hour, minute only, no seconds), e.g. '2026-12-25 09:30' (required for action='set')",
+					"description": "Exact Asia/Jakarta (WIB) date and time in 'YYYY-MM-DD HH:MM' format (date, hour, minute only, no seconds), e.g. '2026-12-25 09:30' (required for action='set')",
 				},
 				"message": map[string]any{
 					"type":        "string",
@@ -58,7 +80,7 @@ func NewReminderTool() Tool {
 				if msg == "" {
 					return "", fmt.Errorf("message is required")
 				}
-				due, err := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(in.At), time.Local)
+				due, err := time.ParseInLocation("2006-01-02 15:04", strings.TrimSpace(in.At), wibLocation())
 				if err != nil {
 					return "", fmt.Errorf("parse at %q: want 'YYYY-MM-DD HH:MM': %w", in.At, err)
 				}
@@ -94,7 +116,7 @@ func NewReminderTool() Tool {
 				var b strings.Builder
 				b.WriteString(fmt.Sprintf("active reminders (%d):", len(items)))
 				for _, r := range items {
-					fmt.Fprintf(&b, "\n%s — %s — %s", r.ID, r.DueAt.Format("2006-01-02 15:04"), r.Message)
+					fmt.Fprintf(&b, "\n%s — %s — %s", r.ID, r.DueAt.In(wibLocation()).Format("2006-01-02 15:04"), r.Message)
 				}
 				return b.String(), nil
 			case "cancel":

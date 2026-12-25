@@ -195,7 +195,7 @@ func (c *Client) runReminderScheduler(ctx context.Context) {
 // removes the delivered ones, and persists the remainder atomically.
 // Reminders that fail to send are kept for the next tick.
 func (c *Client) deliverDueReminders(ctx context.Context) {
-	now := time.Now()
+	now := time.Now().In(wibLocation())
 	c.reminderMu.Lock()
 	var due []reminder
 	for _, r := range c.reminders {

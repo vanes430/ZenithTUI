@@ -399,7 +399,8 @@ func (m Model) handlePromptsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if msg.String() == "pgdown" {
 				delta = step
 			}
-			m.promptsScroll = clampInt(m.promptsScroll+delta, 0, max(0, len(m.promptsLines)-l.bodyH))
+			rows := m.promptVisualRows(m.promptsEditorTextWidth())
+			m.promptsScroll = clampInt(m.promptsScroll+delta, 0, max(0, len(rows)-l.bodyH))
 		}
 		return m, nil
 	}
@@ -520,8 +521,11 @@ func (m Model) handlePromptsRightClick(msg tea.MouseReleaseMsg) (tea.Model, tea.
 	return m.copyPrompt()
 }
 
-// movePromptsCursor moves the editor cursor by dRow rows or dCol columns.
-// Moving past the start/end of a line wraps to the adjacent line.
+// movePromptsCursor moves the editor cursor by dRow visual rows or dCol
+// columns. Vertical motion steps through soft-wrapped visual rows at the
+// current editor width (clamping the visual column offset to the target
+// segment) and falls back to logical-line motion when the width is
+// unknown; horizontal motion past start/end wraps to the adjacent line.
 func (m *Model) movePromptsCursor(dRow, dCol int) {
 	if len(m.promptsLines) == 0 {
 		return
@@ -530,10 +534,27 @@ func (m *Model) movePromptsCursor(dRow, dCol int) {
 	rs := []rune(m.promptsLines[row])
 	col := clampInt(m.promptsCursorCol, 0, len(rs))
 	if dRow != 0 {
+		tw := m.promptsEditorTextWidth()
+		if tw >= 1 {
+			rows := m.promptVisualRows(tw)
+			if len(rows) > 0 {
+				visRow, visOff := promptCursorVisualRow(rows, row, col)
+				target := clampInt(visRow+dRow, 0, len(rows)-1)
+				tvr := rows[target]
+				trunes := []rune(m.promptsLines[tvr.lineIdx])
+				tcol := tvr.start + visOff
+				if tcol > tvr.end {
+					tcol = tvr.end
+				}
+				m.promptsCursorRow = tvr.lineIdx
+				m.promptsCursorCol = clampInt(tcol, 0, len(trunes))
+				return
+			}
+		}
 		row = clampInt(row+dRow, 0, len(m.promptsLines)-1)
-		lineLen := len([]rune(m.promptsLines[row]))
-		if col > lineLen {
-			col = lineLen
+		lineRunes := []rune(m.promptsLines[row])
+		if col > len(lineRunes) {
+			col = len(lineRunes)
 		}
 	} else if dCol != 0 {
 		col += dCol
@@ -659,8 +680,145 @@ func (m *Model) deletePromptForward() {
 	m.promptsLines = append(m.promptsLines[:row+1], m.promptsLines[row+2:]...)
 }
 
+// promptsEditorPosAt maps a screen position to a logical (row, runeCol) in
+// the Prompts editor, strictly clamped to the right editor pane's text
+// region: ok is false outside the body rows or when there is nothing to
+// edit, and the returned position never lands in the gutter, the left
+// file-list sidebar, or outside the editor body. A pointer dragged above,
+// below, left of, or right of the text area clamps to the corresponding
+// edge instead of leaking out.
+func (m Model) promptsEditorPosAt(x, y int) (row, col int, ok bool) {
+	if m.promptsCurrent == "" || len(m.promptsLines) == 0 {
+		return 0, 0, false
+	}
+	l := m.promptsLayout()
+	if !l.ok || l.bodyH <= 0 || l.rightW <= 0 {
+		return 0, 0, false
+	}
+	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
+	textW := l.rightW - gw
+	if textW < 1 {
+		textW = l.rightW
+		gw = 0
+	}
+	rows := m.promptVisualRows(textW)
+	if len(rows) == 0 {
+		return 0, 0, false
+	}
+	scroll := clampInt(m.promptsScroll, 0, max(0, len(rows)-l.bodyH))
+	visRow := clampInt(scroll+(y-l.bodyY), 0, len(rows)-1)
+	vr := rows[visRow]
+	targetDisp := clampInt(x-(l.rightX+gw), 0, textW)
+	runes := []rune(m.promptsLines[vr.lineIdx])
+	return vr.lineIdx, clampInt(promptColAtDisplay(runes, vr.start, vr.end, targetDisp), 0, len(runes)), true
+}
+
+// handlePromptsMouseClick anchors a potential Prompts drag selection on a
+// left press strictly inside the editor text area (not the file-list
+// sidebar, not the gutter), placing the editor cursor at the pressed
+// logical position. Presses elsewhere clear any pending selection. The
+// cursor-placement-on-press is the editor-focus behavior; the matching
+// release (handlePromptsMouse) only finalizes click vs. drag.
+func (m Model) handlePromptsMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if msg.Button != tea.MouseLeft {
+		return m, nil
+	}
+	m.promptsSelActive = false
+	m.promptsSelDragging = false
+	l := m.promptsLayout()
+	if !l.ok || l.bodyH <= 0 {
+		return m, nil
+	}
+	if msg.X < l.rightX || msg.X >= l.rightX+l.rightW || msg.Y < l.bodyY || msg.Y >= l.bodyY+l.bodyH {
+		return m, nil
+	}
+	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
+	if msg.X < l.rightX+gw {
+		return m, nil
+	}
+	row, col, ok := m.promptsEditorPosAt(msg.X, msg.Y)
+	if !ok {
+		return m, nil
+	}
+	m.promptsCursorRow = row
+	m.promptsCursorCol = col
+	m.promptsHScroll = 0
+	m.ensurePromptsCursorVisible()
+	m.promptsSelActive = true
+	m.promptsSelDragging = false
+	m.promptsSelAnchorRow = row
+	m.promptsSelAnchorCol = col
+	m.promptsSelEndRow = row
+	m.promptsSelEndCol = col
+	return m, nil
+}
+
+// handlePromptsMouseMotion extends an active Prompts drag selection while
+// the left button is held. The end position is mapped through
+// promptsEditorPosAt, so it is strictly clamped to the editor text area:
+// dragging into the left sidebar or outside the pane clamps to the nearest
+// text edge and never highlights or selects outside the editor.
+func (m Model) handlePromptsMouseMotion(msg tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
+	if !m.promptsSelActive {
+		return m, nil
+	}
+	row, col, ok := m.promptsEditorPosAt(msg.X, msg.Y)
+	if !ok {
+		return m, nil
+	}
+	m.promptsSelEndRow = row
+	m.promptsSelEndCol = col
+	if row != m.promptsSelAnchorRow || col != m.promptsSelAnchorCol {
+		m.promptsSelDragging = true
+	}
+	return m, nil
+}
+
+// promptsSelBounds returns the Prompts selection endpoints normalized in
+// reading order (start <= end by logical line, then column).
+func (m Model) promptsSelBounds() (startRow, startCol, endRow, endCol int) {
+	startRow, startCol = m.promptsSelAnchorRow, m.promptsSelAnchorCol
+	endRow, endCol = m.promptsSelEndRow, m.promptsSelEndCol
+	if startRow > endRow || (startRow == endRow && startCol > endCol) {
+		startRow, endRow = endRow, startRow
+		startCol, endCol = endCol, startCol
+	}
+	return startRow, startCol, endRow, endCol
+}
+
+// promptsSelectedText extracts the plain text of the current Prompts drag
+// selection across logical lines: the first line runs from the selection
+// start to its end, middle lines are taken whole, and the last line up to
+// the selection end. Soft-wrap breaks inside a line contribute no
+// characters, so wrapped rows copy accurately.
+func (m Model) promptsSelectedText() string {
+	if len(m.promptsLines) == 0 {
+		return ""
+	}
+	startRow, startCol, endRow, endCol := m.promptsSelBounds()
+	startRow = clampInt(startRow, 0, len(m.promptsLines)-1)
+	endRow = clampInt(endRow, 0, len(m.promptsLines)-1)
+	var out []string
+	for row := startRow; row <= endRow; row++ {
+		rs := []rune(m.promptsLines[row])
+		from, to := 0, len(rs)
+		if row == startRow {
+			from = clampInt(startCol, 0, len(rs))
+		}
+		if row == endRow {
+			to = clampInt(endCol, 0, len(rs))
+		}
+		if from > to {
+			from = to
+		}
+		out = append(out, string(rs[from:to]))
+	}
+	return strings.Join(out, "\n")
+}
+
 // handlePromptsMouse handles left-click releases on the Prompts tab: the
-// Save/Reload pills and the sorted file list.
+// Save/Reload pills, the sorted file list, and clicks inside the editor
+// (which place the cursor on the wrapped visual row's logical position).
 func (m Model) handlePromptsMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
 	if msg.Button != tea.MouseLeft {
 		return m, nil
@@ -693,12 +851,37 @@ func (m Model) handlePromptsMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) 
 				return m, m.startPromptFileLoad(idx)
 			}
 		}
+		return m, nil
+	}
+	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
+		if m.promptsCurrent == "" || len(m.promptsLines) == 0 {
+			return m, nil
+		}
+		gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
+		if msg.X < l.rightX+gw {
+			return m, nil
+		}
+		row, col, ok := m.promptsEditorPosAt(msg.X, msg.Y)
+		if !ok {
+			return m, nil
+		}
+		// A single click (no drag) just places the cursor; the press in
+		// handlePromptsMouseClick already anchored it here, so the
+		// release keeps the cursor at the clicked position and touches
+		// nothing else. Re-applying the mapped position also covers
+		// releases delivered without a preceding press.
+		m.promptsCursorRow = row
+		m.promptsCursorCol = col
+		m.promptsHScroll = 0
+		m.ensurePromptsCursorVisible()
 	}
 	return m, nil
 }
 
 // handlePromptsWheel scrolls the hovered pane with the mouse wheel: the file
-// list, or the editor vertically and horizontally.
+// list, or the editor's wrapped visual rows vertically. Horizontal wheel
+// motion maps to the same vertical visual scroll because long lines now
+// soft-wrap instead of scrolling sideways.
 func (m Model) handlePromptsWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 	if msg.Y < tabH {
 		return m, nil
@@ -708,15 +891,14 @@ func (m Model) handlePromptsWheel(msg tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if msg.X >= l.rightX && msg.X < l.rightX+l.rightW {
+		rows := m.promptVisualRows(m.promptsEditorTextWidthFor(l))
+		maxScroll := max(0, len(rows)-max(1, l.bodyH))
+		m.promptsHScroll = 0
 		switch msg.Button {
-		case tea.MouseWheelUp:
-			m.promptsScroll = clampInt(m.promptsScroll-3, 0, max(0, len(m.promptsLines)-max(1, l.bodyH)))
-		case tea.MouseWheelDown:
-			m.promptsScroll = clampInt(m.promptsScroll+3, 0, max(0, len(m.promptsLines)-max(1, l.bodyH)))
-		case tea.MouseWheelLeft:
-			m.promptsHScroll = max(0, m.promptsHScroll-3)
-		case tea.MouseWheelRight:
-			m.promptsHScroll += 3
+		case tea.MouseWheelUp, tea.MouseWheelLeft:
+			m.promptsScroll = clampInt(m.promptsScroll-3, 0, maxScroll)
+		case tea.MouseWheelDown, tea.MouseWheelRight:
+			m.promptsScroll = clampInt(m.promptsScroll+3, 0, maxScroll)
 		}
 		return m, nil
 	}
@@ -828,7 +1010,11 @@ func promptsGutterWidth(lineCount, rightW int) int {
 		digits = 2
 	}
 	gw := digits + 3 // "<num> │ "
-	if gw+2 > rightW {
+	minTextW := 8
+	if gw+minTextW > rightW {
+		if rightW > 2 {
+			return rightW - 2
+		}
 		return 0
 	}
 	return gw
@@ -853,8 +1039,208 @@ func promptLineDisplayWidth(runes []rune) int {
 	return w
 }
 
-// ensurePromptsCursorVisible scrolls the editor so the cursor row and column
-// stay inside the visible text area.
+// promptRuneDisplayWidth returns the display width of a single rune in the
+// editor (tabs occupy four cells, '\r' and other control runes occupy none).
+func promptRuneDisplayWidth(r rune) int {
+	switch {
+	case r == '\r':
+		return 0
+	case r == '\t':
+		return 4
+	case unicode.IsControl(r):
+		return 0
+	default:
+		return runeWidth(r)
+	}
+}
+
+// promptVisualRow is one soft-wrapped visual row of a logical editor line.
+// The first row of a logical line carries its line number; continuation rows
+// leave the gutter blank.
+type promptVisualRow struct {
+	lineIdx int // logical line index in promptsLines
+	start   int // rune index of the first rune on this visual row
+	end     int // rune index just past the last rune on this visual row
+	isFirst bool
+}
+
+// promptTextStyle returns the logical line's syntax tint: indigo for
+// markdown headings, violet for XML-looking lines, terminal text otherwise.
+func promptTextStyle(line string) lipgloss.Style {
+	trimmed := strings.TrimLeft(line, " \t")
+	switch {
+	case strings.HasPrefix(trimmed, "#"):
+		return lipgloss.NewStyle().Foreground(cIndigo)
+	case strings.HasPrefix(trimmed, "<") && strings.Contains(trimmed, ">"):
+		return lipgloss.NewStyle().Foreground(cViolet)
+	default:
+		return lipgloss.NewStyle().Foreground(cText)
+	}
+}
+
+// promptsEditorTextWidth returns the editor content width: right pane width
+// minus the line-number gutter (or the full width when no gutter fits).
+func (m Model) promptsEditorTextWidth() int { return m.promptsEditorTextWidthFor(m.promptsLayout()) }
+
+// promptsEditorTextWidthFor is promptsEditorTextWidth for a given layout.
+func (m Model) promptsEditorTextWidthFor(l promptsGeometry) int {
+	if !l.ok || l.rightW <= 0 {
+		return 0
+	}
+	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
+	tw := l.rightW - gw
+	if tw < 1 {
+		return l.rightW
+	}
+	return tw
+}
+
+// wrapPromptLine soft-wraps runes into visual rows of at most width display
+// cells. It prefers breaking at the last space inside the fitting prefix
+// (skipping the break space to the next row, like a word processor); a word
+// longer than the width falls back to hard character wrap. Empty lines
+// yield one empty row.
+func wrapPromptLine(line string, width int) []promptVisualRow {
+	runes := []rune(line)
+	w := width
+	if w < 1 {
+		w = 1
+	}
+	var segs [][2]int
+	if len(runes) == 0 {
+		segs = append(segs, [2]int{0, 0})
+	} else {
+		start := 0
+		for start < len(runes) {
+			fitEnd, fitW := 0, 0
+			for i := start; i < len(runes); i++ {
+				rw := promptRuneDisplayWidth(runes[i])
+				if fitW+rw > w {
+					break
+				}
+				fitW += rw
+				fitEnd = i + 1
+			}
+			if fitEnd == start {
+				// Single rune wider than the row: force it onto its own row.
+				fitEnd = start + 1
+			}
+			end := fitEnd
+			if fitEnd < len(runes) {
+				breakAt := -1
+				for i := fitEnd - 1; i > start; i-- {
+					if runes[i] == ' ' || runes[i] == '\t' {
+						breakAt = i
+						break
+					}
+				}
+				if breakAt > start {
+					end = breakAt
+					segEnd := breakAt
+					next := segEnd + 1
+					segs = append(segs, [2]int{start, segEnd})
+					start = next
+					continue
+				}
+			}
+			segs = append(segs, [2]int{start, end})
+			start = end
+		}
+	}
+	rows := make([]promptVisualRow, len(segs))
+	for i, s := range segs {
+		rows[i] = promptVisualRow{start: s[0], end: s[1], isFirst: i == 0}
+	}
+	return rows
+}
+
+// promptVisualRows builds the visual-row map for the whole buffer at width.
+func (m Model) promptVisualRows(width int) []promptVisualRow {
+	if len(m.promptsLines) == 0 {
+		return nil
+	}
+	if width < 1 {
+		width = 1
+	}
+	var rows []promptVisualRow
+	for idx, line := range m.promptsLines {
+		segs := wrapPromptLine(line, width)
+		for _, seg := range segs {
+			seg.lineIdx = idx
+			rows = append(rows, seg)
+		}
+	}
+	return rows
+}
+
+// promptCursorVisualRow returns the index into rows where the cursor
+// (cursorRow, cursorCol) falls, plus its rune offset within that row.
+// Boundaries prefer the following row except for a cursor at the very end
+// of the logical line, which stays on the last row.
+func promptCursorVisualRow(rows []promptVisualRow, cursorRow, cursorCol int) (int, int) {
+	last := -1
+	for i, vr := range rows {
+		if vr.lineIdx != cursorRow {
+			continue
+		}
+		last = i
+		if cursorCol < vr.start || cursorCol > vr.end {
+			continue
+		}
+		// An equal boundary belongs to the next row when a following row of
+		// the same logical line starts exactly here (hard wrap) or further
+		// along (soft wrap after a skipped space), unless the cursor is at
+		// the logical line end (this is the last row, handled above).
+		if cursorCol == vr.end && i+1 < len(rows) && rows[i+1].lineIdx == cursorRow {
+			continue
+		}
+		return i, cursorCol - vr.start
+	}
+	if last >= 0 {
+		vr := rows[last]
+		if cursorCol > vr.end {
+			return last, vr.end - vr.start
+		}
+		return last, 0
+	}
+	return 0, 0
+}
+
+// promptColAtDisplay maps a target display cell within a logical line to
+// the nearest rune-column boundary in [start, end]. Clicking past the last
+// cell lands at end; clicking inside a tab lands at its trailing edge.
+func promptColAtDisplay(runes []rune, start, end, targetDisp int) int {
+	if targetDisp < 0 {
+		targetDisp = 0
+	}
+	disp := 0
+	for i := start; i < end && i < len(runes); i++ {
+		rw := promptRuneDisplayWidth(runes[i])
+		if rw == 0 {
+			continue
+		}
+		if disp+rw > targetDisp {
+			// Target cell lies inside this rune (or its exact right edge
+			// when disp+rw == targetDisp+1 handled by < below): the
+			// boundary before the rune wins when the click is on its
+			// first cell, otherwise the boundary after it.
+			if disp >= targetDisp {
+				return i
+			}
+			return i + 1
+		}
+		disp += rw
+		if disp == targetDisp {
+			return i + 1
+		}
+	}
+	return end
+}
+
+// ensurePromptsCursorVisible scrolls the editor so the cursor's visual row
+// stays inside the visible text area. promptsScroll is a visual-row index
+// (wrapped lines occupy several rows), so the cursor is mapped through the
+// soft-wrap row map at the current editor width.
 func (m *Model) ensurePromptsCursorVisible() {
 	if len(m.promptsLines) == 0 {
 		return
@@ -866,29 +1252,24 @@ func (m *Model) ensurePromptsCursorVisible() {
 	if !l.ok || l.bodyH <= 0 {
 		return
 	}
-	if m.promptsCursorRow < m.promptsScroll {
-		m.promptsScroll = m.promptsCursorRow
-	}
-	if m.promptsCursorRow >= m.promptsScroll+l.bodyH {
-		m.promptsScroll = m.promptsCursorRow - l.bodyH + 1
-	}
-	m.promptsScroll = clampInt(m.promptsScroll, 0, max(0, len(m.promptsLines)-l.bodyH))
-	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
-	textW := l.rightW - gw
+	m.promptsHScroll = 0
+	textW := m.promptsEditorTextWidthFor(l)
 	if textW < 1 {
-		m.promptsHScroll = 0
 		return
 	}
-	curX := promptLineDisplayWidth(lineRunes[:m.promptsCursorCol])
-	if curX < m.promptsHScroll {
-		m.promptsHScroll = curX
+	rows := m.promptVisualRows(textW)
+	if len(rows) == 0 {
+		return
 	}
-	if curX >= m.promptsHScroll+textW {
-		m.promptsHScroll = curX - textW + 1
+	visRow, _ := promptCursorVisualRow(rows, m.promptsCursorRow, m.promptsCursorCol)
+	m.promptsScroll = clampInt(m.promptsScroll, 0, max(0, len(rows)-l.bodyH))
+	if visRow < m.promptsScroll {
+		m.promptsScroll = visRow
 	}
-	if m.promptsHScroll < 0 {
-		m.promptsHScroll = 0
+	if visRow >= m.promptsScroll+l.bodyH {
+		m.promptsScroll = visRow - l.bodyH + 1
 	}
+	m.promptsScroll = clampInt(m.promptsScroll, 0, max(0, len(rows)-l.bodyH))
 }
 
 // promptPill is one action pill on the Prompts panel's bottom border.
@@ -1042,37 +1423,67 @@ func (m Model) renderPrompts(g *grid, x, y, w, h int) {
 		return
 	}
 
-	scroll := clampInt(m.promptsScroll, 0, max(0, len(m.promptsLines)-l.bodyH))
 	gw := promptsGutterWidth(len(m.promptsLines), l.rightW)
 	digits := clampInt(gw-3, 0, 12)
 	textW := l.rightW - gw
 	if textW < 1 {
 		textW = l.rightW
+		gw = 0
 	}
+	rows := m.promptVisualRows(textW)
+	scroll := clampInt(m.promptsScroll, 0, max(0, len(rows)-l.bodyH))
 	lineNumStyle := lipgloss.NewStyle().Foreground(cDim)
 	curNumStyle := lipgloss.NewStyle().Foreground(cText)
 	gutterSepStyle := lipgloss.NewStyle().Foreground(cBorder)
+	cursorVisRow, _ := -1, 0
+	if len(rows) > 0 {
+		cursorVisRow, _ = promptCursorVisualRow(rows, clampInt(m.promptsCursorRow, 0, max(0, len(m.promptsLines)-1)), m.promptsCursorCol)
+	}
 	for row := 0; row < l.bodyH; row++ {
-		idx := scroll + row
-		if idx >= len(m.promptsLines) {
+		visIdx := scroll + row
+		if visIdx >= len(rows) {
 			break
 		}
+		vr := rows[visIdx]
+		idx := vr.lineIdx
 		isCurrent := idx == m.promptsCursorRow
 		var gutter string
 		if gw > 0 {
-			numStyle := lineNumStyle
-			if isCurrent {
-				numStyle = curNumStyle
+			if vr.isFirst {
+				numStyle := lineNumStyle
+				if isCurrent {
+					numStyle = curNumStyle
+				}
+				num := fmt.Sprintf("%*d", digits, idx+1)
+				gutter = numStyle.Render(num) + " " + gutterSepStyle.Render("│") + " "
+			} else {
+				blank := strings.Repeat(" ", max(0, digits))
+				gutter = blank + " " + gutterSepStyle.Render("│") + " "
 			}
-			num := fmt.Sprintf("%*d", digits, idx+1)
-			gutter = numStyle.Render(num) + " " + gutterSepStyle.Render("│") + " "
 		}
-		editorLine := renderPromptEditorLine(
+		showCursorHere := isCurrent && visIdx == cursorVisRow
+		selStart, selEnd := -1, -1
+		if m.promptsSelActive && m.promptsSelDragging {
+			sRow, sCol, eRow, eCol := m.promptsSelBounds()
+			if idx >= sRow && idx <= eRow {
+				selStart, selEnd = 0, len([]rune(m.promptsLines[idx]))
+				if idx == sRow {
+					selStart = sCol
+				}
+				if idx == eRow {
+					selEnd = eCol
+				}
+			}
+		}
+		editorLine := renderPromptEditorSegment(
 			m.promptsLines[idx],
+			vr.start,
+			vr.end,
 			m.promptsCursorCol,
-			isCurrent,
-			m.promptsHScroll,
+			showCursorHere,
 			textW,
+			selStart,
+			selEnd,
 		)
 		g.put(l.rightX, l.bodyY+row, fitStyled(gutter+editorLine, l.rightW))
 	}
@@ -1109,27 +1520,29 @@ func (m Model) renderPromptsFileRow(name string, selected bool) string {
 	return prefix + style.Render(sanitizeText(name))
 }
 
-// renderPromptEditorLine renders one editor line with horizontal scrolling,
-// tab expansion, a highlighted cursor cell, subtle markdown/XML tinting, and
-// a dim '…' overflow indicator at any clipped edge.
-func renderPromptEditorLine(line string, cursorCol int, isCursor bool, hscroll, width int) string {
+// renderPromptEditorSegment renders one soft-wrapped visual segment
+// [start,end) of a logical line: tab expansion, the logical line's syntax
+// tint, and a highlighted cursor cell when the cursor falls on this
+// segment. When selStart >= 0 the runes in [selStart,selEnd) of the logical
+// line get the Dracula selection background instead (rendered only inside
+// the returned editor text cells, so the highlight can never bleed into
+// the gutter or the file-list sidebar). No ellipsis truncation: segments
+// never exceed width cells.
+func renderPromptEditorSegment(line string, start, end, cursorCol int, isCursor bool, width int, selStart, selEnd int) string {
 	if width <= 0 {
 		return ""
 	}
-	if hscroll < 0 {
-		hscroll = 0
-	}
 	runes := []rune(line)
+	start = clampInt(start, 0, len(runes))
+	end = clampInt(end, start, len(runes))
 	cursorCol = clampInt(cursorCol, 0, len(runes))
-	textStyle := lipgloss.NewStyle().Foreground(cText)
-	trimmed := strings.TrimLeft(line, " \t")
-	switch {
-	case strings.HasPrefix(trimmed, "#"):
-		textStyle = lipgloss.NewStyle().Foreground(cIndigo)
-	case strings.HasPrefix(trimmed, "<") && strings.Contains(trimmed, ">"):
-		textStyle = lipgloss.NewStyle().Foreground(cViolet)
+	if selStart >= 0 {
+		selStart = clampInt(selStart, 0, len(runes))
+		selEnd = clampInt(selEnd, selStart, len(runes))
 	}
+	textStyle := promptTextStyle(line)
 	cursorStyle := lipgloss.NewStyle().Foreground(cBg).Background(cCyan)
+	selStyle := lipgloss.NewStyle().Foreground(cText).Background(cPillBg)
 	type editorCell struct {
 		text   string
 		style  lipgloss.Style
@@ -1137,75 +1550,47 @@ func renderPromptEditorLine(line string, cursorCol int, isCursor bool, hscroll, 
 	}
 	var cells []editorCell
 	col := 0
-	endCol := hscroll + width
-	writeCell := func(r rune, rw int, cursor bool) {
-		style := textStyle
-		if cursor {
-			style = cursorStyle
-		}
-		if col+rw <= hscroll {
-			col += rw
-			return
-		}
-		if col >= endCol {
-			col += rw
-			return
-		}
-		if col < hscroll {
-			vis := col + rw - hscroll
-			if vis > endCol-hscroll {
-				vis = endCol - hscroll
-			}
-			if vis > 0 {
-				cells = append(cells, editorCell{text: strings.Repeat(" ", vis), style: style, cursor: cursor})
-			}
-		} else if col+rw > endCol {
-			n := endCol - col
-			if n > 0 {
-				cells = append(cells, editorCell{text: strings.Repeat(" ", n), style: style, cursor: cursor})
-			}
-		} else {
-			cells = append(cells, editorCell{text: string(r), style: style, cursor: cursor})
-		}
-		col += rw
-	}
-	for i, r := range runes {
+	for i := start; i < end && i < len(runes); i++ {
+		r := runes[i]
+		sel := selStart >= 0 && i >= selStart && i < selEnd
 		switch {
 		case r == '\r':
 			continue
 		case r == '\t':
 			for k := 0; k < 4; k++ {
-				writeCell(' ', 1, isCursor && i == cursorCol && k == 0)
+				style := textStyle
+				cur := isCursor && i == cursorCol && k == 0
+				if sel {
+					style = selStyle
+				} else if cur {
+					style = cursorStyle
+				}
+				cells = append(cells, editorCell{text: " ", style: style, cursor: cur})
+				col++
+				_ = col
 			}
 		case unicode.IsControl(r):
 			continue
 		default:
-			writeCell(r, runeWidth(r), isCursor && i == cursorCol)
+			style := textStyle
+			cur := isCursor && i == cursorCol
+			if sel {
+				style = selStyle
+			} else if cur {
+				style = cursorStyle
+			}
+			cells = append(cells, editorCell{text: string(r), style: style, cursor: cur})
 		}
 	}
-	if isCursor && cursorCol >= len(runes) {
-		writeCell(' ', 1, true)
+	// Trailing block cell: the cursor is at the very end of the logical
+	// line, or sits on the space skipped at this segment's soft-wrap break.
+	if isCursor && cursorCol == end {
+		tstyle := cursorStyle
+		if selStart >= 0 && cursorCol >= selStart && cursorCol < selEnd {
+			tstyle = selStyle
+		}
+		cells = append(cells, editorCell{text: " ", style: tstyle, cursor: true})
 	}
-
-	lineW := promptLineDisplayWidth(runes)
-	leftOverflow := hscroll > 0 && lineW > 0
-	rightOverflow := lineW > hscroll+width
-	indicatorStyle := lipgloss.NewStyle().Foreground(cDim)
-	if len(cells) == 0 {
-		if leftOverflow || rightOverflow {
-			cells = append(cells, editorCell{text: "…", style: indicatorStyle})
-		}
-	} else {
-		if leftOverflow && !cells[0].cursor {
-			cells[0].text = "…"
-			cells[0].style = indicatorStyle
-		}
-		if rightOverflow && !cells[len(cells)-1].cursor {
-			cells[len(cells)-1].text = "…"
-			cells[len(cells)-1].style = indicatorStyle
-		}
-	}
-
 	var b strings.Builder
 	for _, cell := range cells {
 		b.WriteString(cell.style.Render(cell.text))

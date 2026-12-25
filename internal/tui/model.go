@@ -171,6 +171,17 @@ type Model struct {
 	promptsStatusErr  bool
 	promptsErr        string
 
+	// Prompts editor mouse drag selection. Anchor/end are logical
+	// (row, rune column) positions in promptsLines; active is set on a left
+	// press inside the editor text area and dragging once the pointer
+	// moves away from the anchor.
+	promptsSelActive     bool
+	promptsSelDragging   bool
+	promptsSelAnchorRow  int
+	promptsSelAnchorCol  int
+	promptsSelEndRow     int
+	promptsSelEndCol     int
+
 	// Config tab state. configFields is loaded lazily from configPath when
 	// the tab is opened and reloaded via the [ ↻ Reload ] pill.
 	configPath         string
@@ -666,6 +677,20 @@ func isCopyKey(msg tea.KeyPressMsg) bool {
 // buttons, the [ ↓ Bottom ] pill, and the expand/collapse badges in the Logs
 // panel.
 func (m Model) handleMouse(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if msg.Button == tea.MouseLeft && m.activeTab == TabPrompts && m.promptsSelActive {
+		if m.promptsSelDragging {
+			selected := m.promptsSelectedText()
+			m.promptsSelActive = false
+			m.promptsSelDragging = false
+			if selected != "" {
+				m.promptsStatus = "✓ copied selection"
+				m.promptsStatusErr = false
+				return m, tea.SetClipboard(selected)
+			}
+			return m, nil
+		}
+		m.promptsSelActive = false
+	}
 	if msg.Button == tea.MouseLeft && m.selActive {
 		if m.selDragging {
 			selected := m.selectedLogText()
