@@ -55,6 +55,8 @@ type Client struct {
 	promptTokens     int64
 	completionTokens int64
 	totalAIDuration  time.Duration
+	metricsDirty     bool
+	metricsPath      string
 
 	mu      sync.Mutex
 	pending map[string]*pendingUser
@@ -152,6 +154,10 @@ func NewClient(ctx context.Context, dbPath string, debounceMS int, aiClient aiCl
 		_ = container.Close()
 		return nil, fmt.Errorf("wa: load reminders: %w", err)
 	}
+	if err := c.loadMetrics(); err != nil {
+		sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: load metrics: %v", err), At: time.Now()})
+	}
+	c.emitMetrics()
 	return c, nil
 }
 
@@ -164,6 +170,7 @@ func (c *Client) Run(ctx context.Context) error {
 
 	go c.runReminderScheduler(ctx)
 	go c.runSandboxCleanup(ctx)
+	go c.runMetricsSaver(ctx)
 
 	c.cli.AddEventHandler(c.handleEvent)
 
@@ -210,6 +217,7 @@ func (c *Client) SetMediaClient(m mediaClient) {
 // Close disconnects the WhatsApp client and closes the device store. It is
 // safe to call more than once.
 func (c *Client) Close() error {
+	_ = c.saveMetricsIfDirty()
 	c.closeOnce.Do(func() {
 		if c.cli != nil {
 			c.cli.Disconnect()

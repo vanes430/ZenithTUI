@@ -473,6 +473,7 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 		c.promptTokens += res.PromptTokens
 		c.completionTokens += res.CompletionTokens
 		c.totalAIDuration += time.Since(t0)
+		c.metricsDirty = true
 		avgTPS := 0.0
 		if c.totalAIDuration > 0 {
 			avgTPS = float64(c.completionTokens) / c.totalAIDuration.Seconds()
