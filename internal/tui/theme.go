@@ -8,33 +8,33 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// GitHub Dark Default palette, desaturated to calm low-fatigue tones.
+// GitHub Dark Default palette, lifted to a balanced readable middle ground.
 var (
 	cBg           = lipgloss.Color("#0d1117")
 	cBlack        = lipgloss.Color("#000000")
-	cSurface      = lipgloss.Color("#161b22")
-	cPillBg       = lipgloss.Color("#21262d")
-	cActivePillBg = lipgloss.Color("#2d333b")
-	cBorder       = lipgloss.Color("#30363d")
-	cBorderDash   = lipgloss.Color("#30363d")
-	cDim          = lipgloss.Color("#6e7681")
-	cText         = lipgloss.Color("#c9d1d9")
-	cBright       = lipgloss.Color("#e6edf3")
-	cIndigo       = lipgloss.Color("#7fa3c8")
-	cViolet       = lipgloss.Color("#a08bb8")
-	cGold         = lipgloss.Color("#bfa05a")
-	cCyan         = lipgloss.Color("#7fa3c8")
-	cEmerald      = lipgloss.Color("#6fae7f")
-	cAmber        = lipgloss.Color("#bfa05a")
-	cRose         = lipgloss.Color("#c0736c")
-	cMuted        = lipgloss.Color("#8b949e")
+	cSurface      = lipgloss.Color("#1b212a")
+	cPillBg       = lipgloss.Color("#262c36")
+	cActivePillBg = lipgloss.Color("#364152")
+	cBorder       = lipgloss.Color("#3d4654")
+	cBorderDash   = lipgloss.Color("#3d4654")
+	cDim          = lipgloss.Color("#828c99")
+	cText         = lipgloss.Color("#dce3ec")
+	cBright       = lipgloss.Color("#f2f6fb")
+	cIndigo       = lipgloss.Color("#8bb8e8")
+	cViolet       = lipgloss.Color("#b59ed1")
+	cGold         = lipgloss.Color("#d9b66c")
+	cCyan         = lipgloss.Color("#8bb8e8")
+	cEmerald      = lipgloss.Color("#7cc98f")
+	cAmber        = lipgloss.Color("#d9b66c")
+	cRose         = lipgloss.Color("#d9827b")
+	cMuted        = lipgloss.Color("#a3aebc")
 
 	// Manage tab green palette.
-	cManage      = lipgloss.Color("#6fae7f")
+	cManage      = lipgloss.Color("#7cc98f")
 	cManageMuted = lipgloss.Color("#3a5a44")
 
 	// Prompts tab soft-blue palette.
-	cPrompts      = lipgloss.Color("#7fa3c8")
+	cPrompts      = lipgloss.Color("#8bb8e8")
 	cPromptsMuted = lipgloss.Color("#3d5268")
 
 	levelConsole = lipgloss.NewStyle().Foreground(cCyan)
@@ -55,7 +55,7 @@ var (
 	msgDim     = lipgloss.NewStyle().Foreground(cMuted)
 
 	kvLabel = lipgloss.NewStyle().Foreground(cMuted)
-	kvValue = lipgloss.NewStyle().Foreground(cText)
+	kvValue = lipgloss.NewStyle().Foreground(cBright)
 
 	sectionHeader = lipgloss.NewStyle().Foreground(cViolet)
 
