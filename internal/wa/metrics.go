@@ -121,6 +121,24 @@ func (c *Client) saveMetricsIfDirty() error {
 	return nil
 }
 
+// ResetMetrics zeroes the cumulative prompt-cache counters, persists them
+// immediately, and emits the zeroed values to the TUI.
+func (c *Client) ResetMetrics() error {
+	c.metricsMu.Lock()
+	c.requests = 0
+	c.cachedTokens = 0
+	c.promptTokens = 0
+	c.completionTokens = 0
+	c.totalAIDuration = 0
+	c.metricsDirty = true
+	c.metricsMu.Unlock()
+	if err := c.saveMetricsIfDirty(); err != nil {
+		return err
+	}
+	c.emitMetrics()
+	return nil
+}
+
 // emitMetrics emits the current cumulative prompt-cache counters to the TUI.
 func (c *Client) emitMetrics() {
 	c.metricsMu.Lock()

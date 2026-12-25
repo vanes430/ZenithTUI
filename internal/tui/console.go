@@ -221,7 +221,7 @@ func (m Model) runCommand() (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case lower == "help":
-		m.addLog("info", "commands: clear sessions reset <user> compact <nomor> reconnect disconnect restart quit  |  click the action buttons to restart/reconnect/disconnect/quit")
+		m.addLog("info", "commands: clear sessions reset <user> reset metrics compact <nomor> reconnect disconnect restart quit  |  click the action buttons to restart/reconnect/disconnect/quit")
 	case lower == "sessions":
 		if m.onSessions == nil {
 			m.addLog("err", "sessions: handler not configured")
@@ -237,6 +237,16 @@ func (m Model) runCommand() (tea.Model, tea.Cmd) {
 				m.addLog("info", ln)
 			}
 		}
+	case lower == "reset metrics":
+		if m.onResetMetrics == nil {
+			m.addLog("err", "reset metrics: handler not configured")
+			break
+		}
+		if err := m.onResetMetrics(); err != nil {
+			m.addLog("err", "reset metrics: "+err.Error())
+			break
+		}
+		m.addLog("info", "metrics reset to 0")
 	case lower == "reset" || strings.HasPrefix(lower, "reset "):
 		target := strings.TrimSpace(line[len("reset"):])
 		if target == "" {

@@ -230,6 +230,7 @@ func run(configPath string) error {
 	model.SetCompactHandler(func(target string) (string, error) {
 		return waClient.CompactUser(ctx, target)
 	})
+	model.SetResetMetricsHandler(waClient.ResetMetrics)
 	model.SetManageDataHandler(func() ([]tui.ManageUserItem, []tui.ManageGroupItem, error) {
 		sessions, err := hist.ListSessions()
 		if err != nil {

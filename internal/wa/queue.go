@@ -491,6 +491,14 @@ func (c *Client) processUser(ctx context.Context, userID, displayUser string, re
 	})
 	if err != nil {
 		c.sink.Emit(tui.LogEvent{Level: "error", Message: fmt.Sprintf("ai turn for %s: %v", userID, err)})
+		if ctx.Err() == nil {
+			fallbackMsg := "Maaf, sedang ada kendala pada sistem AI kami. Silakan coba lagi ya — jika masih berulang, coba beberapa saat lagi atau hubungi owner."
+			if serr := c.sendReply(ctx, replyTo, fallbackMsg, quotedID, quotedSender, quotedMsg); serr != nil {
+				c.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("send fallback reply to %s: %v", replyTo, serr), At: time.Now()})
+			} else {
+				c.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: fallbackMsg, Timestamp: time.Now()})
+			}
+		}
 		return
 	}
 	if reply == "" {

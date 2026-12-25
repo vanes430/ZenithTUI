@@ -56,6 +56,9 @@ type Model struct {
 	// onCompact manually compacts a user's history into memory for the compact command.
 	onCompact func(target string) (string, error)
 
+	// onResetMetrics resets the cumulative prompt-cache metrics counters.
+	onResetMetrics func() error
+
 	// width/height track the terminal size from WindowSizeMsg.
 	width  int
 	height int
@@ -250,6 +253,12 @@ func (m *Model) SetResetHandler(fn func(target string) (string, error)) {
 // SetCompactHandler registers the callback invoked by the compact console command.
 func (m *Model) SetCompactHandler(fn func(target string) (string, error)) {
 	m.onCompact = fn
+}
+
+// SetResetMetricsHandler registers the callback invoked by the reset metrics
+// console command.
+func (m *Model) SetResetMetricsHandler(fn func() error) {
+	m.onResetMetrics = fn
 }
 
 // SetConfigPath sets the HOCON file displayed in the Config tab.

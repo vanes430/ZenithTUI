@@ -48,30 +48,35 @@ internal/ai/
   media.go                  MediaClient: Anthropic-compatible POST {base_url}/messages for image analysis
 internal/tools/             Model-callable tools — one file per tool, plus registry and context plumbing
   registry.go               Tool/Registry: sorted Names()/Specs() (byte-stable), Execute() returns "error: ..." strings
-  context.go                ctx-carried ProgressSender / ToolObserver / GroupMemberLister / UserWorkspace / FileSender + GroupMember type
+  context.go                ctx-carried ProgressSender / ToolObserver / GroupMemberLister / UserWorkspace / FileSender / ReminderSetter / ReminderLister / ReminderCanceller / SandboxLimits / MediaDownloader + GroupMember / Reminder types
   sandbox.go                resolveSandboxPath (strict in-workspace; rejects traversal/symlink escape) + atomicWriteFile
   browser_search.go         browser_search tool (web search endpoint, optional summarizer cleaner)
   browser_fetch.go          browser_fetch tool (TinyFish fetch API, optional summarizer cleaner)
-  image_vision.go           image_vision tool (local image strictly inside data/temp/)
+  image_vision.go           image_vision tool (sandbox-first, legacy data/temp/ fallback)
   send_progress.go          send_progress tool (intermediate WhatsApp progress message)
   list_group_members.go     list_group_members tool (required case-insensitive regex + admin status)
   create_file.go edit_file.go delete_file.go   sandboxed file create / exact edit / delete
   read_file.go list_files.go send_file.go      sandboxed read / recursive list / batch WhatsApp send
-  file_tools_test.go        file-tool sandbox + per-user isolation tests
+  zip_files.go              zip_files tool (archive + extract inside the sandbox)
+  reminder.go               reminder tool (set / list / cancel one-time chat reminders)
+  download_media.go         download_media tool (on-demand download of a pending <media> item into the sandbox)
 internal/wa/
-  client.go                 whatsmeow client, QR/pairing events to TUI, Close()/Reconnect()/Disconnect()
-  message.go                Incoming pipeline: media/sticker download+auto-analysis, XML wrap, triggers
-  queue.go                  Per-user FIFO queues, global AI semaphore (max 2), processUser turn, compaction
+  client.go                 whatsmeow client, QR/pairing events to TUI, Close()/Reconnect()/Disconnect(); starts reminder scheduler (1m ticker), sandbox cleanup (1m ticker), and metrics saver (5s ticker)
+  message.go                Incoming pipeline: on-demand <media> registration (never auto-downloaded), XML wrap, triggers
+  queue.go                  Per-user FIFO queues, global AI semaphore (max 2), processUser turn, compaction, private-chat mid-turn steering
   logger.go                 sinkLogger -> TUI; suppressedDebugPrefixes + humanizeDebug (see below)
   whitelist.go              Sender/group whitelist persisted to data/whitelist.json
   member_labels.go          Per-group member-label cache persisted to data/member_labels.json (atomic)
-  xml_global.go xml_private.go xml_group.go   Incoming-message XML: shared/private parts; group adds role+label attrs
+  reminders.go              Persisted one-time chat reminders (data/reminders.json); 1m scheduler delivery
+  media_store.go            Bounded pending-media registry for on-demand download_media (20 MB cap per download)
+  metrics.go                Prompt-cache counters persisted to data/metrics.json (5s auto-save; ResetMetrics zeroes + saves immediately)
+  cleanup.go                Sandbox/temp auto-cleanup on a 1m ticker (sandbox config: max_mb / temp_ttl_hours)
+  xml_global.go xml_private.go xml_group.go   Incoming-message XML: shared/private parts; group adds role+label attrs; <media> + <reply_on_message from="self">
 internal/tui/
   model.go                  Bubble Tea v2 model/update/view, tabs, paste/copy routing, mouse handling
   events.go                 EventChannel (non-blocking Emit) and event types
-  console.go logs.go stats.go sysstats.go theme.go   Dracula palette (native terminal bg)
-  config_tab.go manage_tab.go prompts_tab.go ai_raw_tab.go   Config / Manage / Prompts / AI Raw tabs
-  clipboard_scratch_test.go logs_repeat_test.go guard_busy_test.go
+  console.go logs.go stats.go sysstats.go theme.go   Dracula palette (native terminal bg); console `reset metrics` command
+  config_tab.go manage_tab.go prompts_tab.go ai_raw_tab.go   Config / Manage / Prompts / AI Raw tabs (async Config/Prompts I/O; AI Raw filter/search/export)
 prompts/
   system.md                 System prompt (required; loaded by internal/prompt)
   compact.md                Compaction mini-agent prompt (optional; built-in default if missing)
@@ -84,9 +89,12 @@ data/                       Runtime data (gitignored)
   wa.db                     WhatsApp device store (whatsapp.db_path in the example config)
   history/<sanitized_user>/history.json   chat history <sanitized_user>/memory.json   compaction memory
   whitelist.json           _sender/group whitelist (path hardcoded in main)
-  temp/<historyKey>/        downloaded images/stickers awaiting analysis
-  workspaces/<sanitized_user>/   isolated per-user file-tool sandbox (data/workspaces/<user>/)
+  reminders.json            persisted one-time chat reminders (reminder tool)
+  metrics.json              persisted prompt-cache counters (5s auto-save; `reset metrics` zeroes)
+  temp/<historyKey>/        legacy downloaded images/stickers (image_vision fallback)
+  workspaces/<sanitized_user>/   isolated per-user file-tool sandbox (data/workspaces/<user>/; download_media saves under incoming/)
   member_labels.json        per-group member labels (<group digits> -> <user digits> -> label)
+  exports/                  AI Raw payload exports (ai_raw_<timestamp>_<direction>.json)
 ```
 
 History is **one directory per sanitized user** (`history/store.go`:
@@ -98,13 +106,15 @@ History is **one directory per sanitized user** (`history/store.go`:
 Keep tools modular: **one file per tool** in `internal/tools/`, registered
 through `registry.go`. Dependencies are passed via `context.go` context keys
 (`ProgressSender`, `ToolObserver`, `GroupMemberLister`, `UserWorkspace`,
-`FileSender`) so tools never import WhatsApp/OpenAI types.
+`FileSender`, `ReminderSetter`/`ReminderLister`/`ReminderCanceller`,
+`SandboxLimits`, `MediaDownloader`) so tools never import WhatsApp/OpenAI types.
 `Registry.Specs()`/`Names()` are sorted alphabetically to keep requests
 byte-stable for prompt caching.
 
 - Always registered (`tools.DefaultTools()`, wired in `ai.NewClient`):
   `send_progress`, `list_group_members`, `create_file`, `edit_file`,
-  `delete_file`, `send_file`, `read_file`, `list_files`.
+  `delete_file`, `send_file`, `read_file`, `list_files`, `zip_files`,
+  `reminder`, `download_media`.
 - Conditionally registered in `cmd/zenith/main.go`:
   - `browser_search` only when `search.url != ""` (POST endpoint, Bearer
     `search.api_key`, payload model `search.model`; `query` required,
@@ -116,7 +126,7 @@ byte-stable for prompt caching.
     output capped at 12000 chars).
   - `image_vision` only when the media client is configured (below).
 - Startup log: after registration, `main.go` emits one TUI log event
-  `registered tool :` followed by `\n✓ <name>` per tool (names sorted).
+  `registered tools (N):` followed by `✓ <name>` per tool (names sorted).
 - Tool execution failures are returned to the model as `error: ...` tool
   results (`Registry.Execute`) instead of aborting the turn; each call is
   reported to the `ToolObserver` (logged by `internal/wa`).
@@ -126,27 +136,47 @@ byte-stable for prompt caching.
   1–100; reply reports `matches: N/total`. It needs the `GroupMemberLister`
   from context, which `internal/wa/queue.go` wires only for group chats
   (via `GetGroupInfo`); in DMs it errors as unavailable.
-- `image_vision`: `path` is required and must resolve strictly inside
-  `data/temp/`; MIME is detected by extension/content (jpg/png/webp/gif);
-  analysis is delegated to the media client's `AnalyzeImage`.
+- `image_vision`: `path` is required; it resolves strictly inside the
+  caller's sandbox first (e.g. a file saved by `download_media`), falling
+  back to a legacy path strictly inside `data/temp/`; MIME is detected by
+  extension/content (jpg/png/webp/gif); analysis is delegated to the media
+  client's `AnalyzeImage`.
+- `zip_files`: `action="archive"` (default) bundles 1–50 `paths` (files or
+  directories packed recursively; `"."` packs the whole sandbox; max 500
+  files) into `output` inside the sandbox; `action="extract"` unpacks the
+  `.zip` at `path` into optional `dest` (default `"."`), rejecting zip-slip
+  entries and capping extraction at 500 files / 50 MB uncompressed.
+- `reminder`: one-time reminders for the current chat — `action="set"`
+  (default; `at` in exact local `YYYY-MM-DD HH:MM` format, future only, plus
+  `message`), `action="list"` (ID, due time, message), and `action="cancel"`
+  (`id` from the list). Persisted by `internal/wa` to `data/reminders.json`;
+  a 1-minute ticker delivers due reminders as `⏰ Reminder: <message>`.
+- `download_media`: on-demand download of a pending incoming media item —
+  `media_id` (required, from the `<media id="...">` tag) plus optional
+  `path` (default `incoming/<sanitized name><ext>` inside the sandbox).
+  Backed by the bounded in-memory registry in `internal/wa/media_store.go`
+  (owner-checked, 20 MB cap); then inspect images/stickers with
+  `image_vision` or process documents with `read_file`/`zip_files`.
 - `send_progress`: requires `message`; sends via the context
   `ProgressSender` (wired in `queue.go` to WhatsApp + a TUI chat event).
 - File tools (`create_file`, `edit_file`, `delete_file`, `read_file`,
-  `list_files`, `send_file`) operate only inside the caller's isolated
-  per-user workspace `data/workspaces/<user>/` (wired in `queue.go` via
-  `WithUserWorkspace` + `sanitizeWorkspaceUser`); paths are relative to that
-  root and resolved by `sandbox.go: resolveSandboxPath`, which rejects empty/
-  absolute paths, lexical traversal, and symlinks (on the root or any existing
-  ancestor) escaping the root. Writes (`create_file`, `edit_file`) go through
+  `list_files`, `send_file`, `zip_files`, `download_media`) operate only
+  inside the caller's isolated per-user workspace
+  `data/workspaces/<user>/` (wired in `queue.go` via `WithUserWorkspace` +
+  `sanitizeWorkspaceUser`); paths are relative to that root and resolved by
+  `sandbox.go: resolveSandboxPath`, which rejects empty/absolute paths,
+  lexical traversal, and symlinks (on the root or any existing ancestor)
+  escaping the root. Writes (`create_file`, `edit_file`) go through
   `atomicWriteFile` (temp file in the same dir + sync + rename, perm preserved
   for edits). `edit_file` requires exact `old_string` -> `new_string` matching
   exactly once unless `replace_all=true`. `delete_file` refuses directories and
   the workspace root. `read_file` truncates (default 12000, clamped 100–50000
-  chars); `list_files` is recursive, sorted, capped at 200 entries.
+  chars); `list_files` is recursive, sorted, capped at 200 entries, and ends
+  with a one-line quota summary (`sandbox: <used> / <max> (<pct>%) · files
+  >24h auto-cleaned when over 10 MB`, from the `sandbox` config).
   `send_file` batches 1–10 files, each sent to WhatsApp as its own message with
   an optional per-file `caption`, via the context `FileSender` (wired in
-  `queue.go`); every path is validated before anything is sent. See
-  `file_tools_test.go` (sandbox rejection, per-user isolation, batch send).
+  `queue.go`); every path is validated before anything is sent.
 
 ### Member labels & incoming XML
 
@@ -160,28 +190,29 @@ member labels on regular group messages (`message.go`), and bulk-loaded from
 Incoming-message XML is built in `xml_global.go` (shared base/body),
 `xml_private.go`, and `xml_group.go`: only the group variant emits the
 `group_id`, `label`, and `role` attributes, so private messages never carry
-role/label.
+role/label. The shared body also emits `<reply_on_message ...>` with
+`from="self"` when the user replies to the bot's own message, and a
+self-closing `<media id="..." kind="image|sticker|document" mime="..."
+[name="..."] [size="..."] [quoted="true"] />` tag for media-carrying
+messages (direct media takes precedence; otherwise a quoted image/sticker
+is registered with `quoted="true"`).
 
 ### Media / sticker handling
 
-In `internal/wa/message.go`, incoming images and stickers are downloaded and
-saved to `data/temp/<sanitized historyKey>/` **before** the AI turn:
-
-- If a media client is configured (`media.base_url` and `media.model` set in
-  `main.go`: `waClient.SetMediaClient(...)` plus registering `image_vision`),
-  the image/sticker is **auto-analyzed** inline (`AnalyzeImage`, 30s context
-  timeout; image caption is the prompt, stickers default to "Describe this
-  WhatsApp sticker concisely."). The analysis is embedded in the incoming XML
-  as `<image path=... mime=... [sticker="true"]>analysis</image>` stored in
-  history. Media-only messages (no text) are accepted only when a media
-  client exists.
-- If auto-analysis fails, a `warn` log is emitted and processing continues
-  with a self-closing `<image path=... mime=... />` — the model can then
-  fall back to the `image_vision` tool on that saved path.
-- `ai.MediaClient` (`internal/ai/media.go`) POSTs base64 image content to
-  `{base_url}/messages` (Anthropic-compatible; `x-api-key` + Bearer,
-  `anthropic-version: 2023-06-01`, thinking disabled), with system prompt
-  from `prompts/media_analyzer.md` via `HotPrompt`.
+Incoming media (images, stickers, documents) is **never auto-downloaded
+and has no precomputed description**. In `internal/wa/message.go` it is
+only registered in the bounded in-memory store (`media_store.go`, max 200
+pending items, owner-checked by history key) under a short ID (`m1`,
+`m2`, …) and rendered as the `<media>` XML tag above. When the model needs
+the file it calls `download_media(media_id=...)` to save it into its
+sandbox (default `incoming/...`), then inspects images/stickers with
+`image_vision` or processes documents with `read_file`/`list_files`/
+`zip_files`. Media-only messages (no text) are accepted when a
+downloadable media item is present; downloads are capped at 20 MB.
+`ai.MediaClient` (`internal/ai/media.go`) POSTs base64 image content to
+`{base_url}/messages` (Anthropic-compatible; `x-api-key` + Bearer,
+`anthropic-version: 2023-06-01`, thinking disabled), with system prompt
+from `prompts/media_analyzer.md` via `HotPrompt`.
 
 ### WhatsApp logger noise suppression
 
@@ -221,7 +252,9 @@ summaries (e.g. `wa: handshake authenticated`, `sync: requesting app state (...)
   compact_threshold_tokens default 100000, compact_keep_tokens default
   20000), `prompt` (system_file), `tui` (max_logs, must be >= 1), `search`
   (url, api_key, model), `tinyfish` (api_key), `media` (base_url, api_key,
-  model).
+  model), `sandbox` (max_mb default 10, temp_ttl_hours default 24 —
+  optional section; drives the 1-minute sandbox auto-cleanup and the
+  `list_files` quota summary).
 - QR pairing: whatsmeow QR codes arrive as `tui.QRCodeEvent`; the TUI builds
   `https://api.qrserver.com/v1/create-qr-code/?size=<whatsapp.qr_size>&data=<escaped code>`
   and renders it as a clickable OSC 8 link (`[ Click Here ]`) in the logs.
@@ -237,7 +270,10 @@ Five tabs (`internal/tui/model.go`, `Tab` constants, `Alt+1..5` / `F1..F5`):
 **Prompts** (editor for files in the prompts dir; saves are picked up live
 via `HotPrompt`), **AI Raw** (`ai_raw_tab.go`: live REQ/RES watcher over a
 bounded 100-event ring fed by `AIRawEvent`, following the newest entry unless
-navigated away).
+navigated away; `f` cycles the direction filter all→req→res→all, `/` is live
+search over user/model/summary/direction/payload, `e` asynchronously exports
+the selected payload to `data/exports/ai_raw_<timestamp>_<direction>.json`,
+`c` clears the ring).
 
 The palette is Dracula (`theme.go`), but the canvas uses the terminal's native
 background (cells with no explicit background render transparent); only
@@ -251,7 +287,20 @@ elevated surfaces (pills, inputs, cards) carry Dracula backgrounds.
   divider (`│` with `┬`/`┴` caps) separates sessions from groups.
 - **Config**: `api_key` fields are masked (`Ctrl+R` reveals/hides); typed
   inputs replace free text for bools (Space/←/→/Enter toggles `[x] true`) and
-  the `reasoning_effort` enum (←/→ cycles).
+  the `reasoning_effort` enum (←/→ cycles). Config load/save and Prompts
+  list/load/save run **asynchronously** in `tea.Cmd` closures
+  (`startConfigLoad`/`startConfigSave`, `startPromptsLoad`/
+  `startPromptFileLoad`/`startPromptSave`) so `Update()` never blocks on
+  disk I/O; results arrive as `configLoadedMsg`/`configSavedMsg` and
+  `promptsListMsg`/`promptFileMsg`/`promptSavedMsg`.
+- **Console commands** (`console.go`): `help`, `sessions`, `clear`, `copy`,
+  `reset <user|all>`, `reset metrics` (zeroes the cumulative prompt-cache
+  counters via `wa.Client.ResetMetrics`, persists them immediately, and
+  logs `metrics reset to 0`), `compact <nomor>`, plus `reconnect` /
+  `disconnect` / `restart` / `quit` (bypassable with `--force`/`-f`).
+- **AI Raw ([5])**: `f` cycles the direction filter (all→req→res), `/` live
+  search, `e` async payload export, `c` clear; the newest-first list follows
+  the latest matching entry unless navigated away.
 - **Guards**: disruptive actions while workers are busy, and actions that
   would discard unsaved Config/Prompts edits, require repeating the same
   action within 5s to force through (`guardBusyAction` /
@@ -310,7 +359,28 @@ The OpenAI client relies on **prompt cache hits** for cost/latency. Preserve the
   FIFO queue (plus optional debounce), a global AI semaphore (max 2
   concurrent requests), and `history.Store.WithUserLock` serializes each AI
   turn per user — concurrent messages from the same user cannot interleave
-  history writes or duplicate AI calls.
+  history writes or duplicate AI calls. **Private chats only** support
+  mid-turn steering: a follow-up arriving while tools are running is
+  buffered as a steer, drained between tool rounds (`ai.WithSteerDrainer`
+  → `Client.drainSteer`), injected as a user message for the next round,
+  and appended to history as its own turn afterwards; undrained steers are
+  re-enqueued as a normal next turn so nothing is dropped. Group chats
+  have no steering — every message is a strict one-turn-at-a-time FIFO job.
+- **Metrics persistence** (`internal/wa/metrics.go`): cumulative
+  prompt-cache counters (`requests`, cached/prompt/completion tokens,
+  total AI duration) are loaded from `data/metrics.json` at startup, marked
+  dirty on every turn, and auto-saved atomically every 5 seconds (and on
+  shutdown/`Close()`) by `runMetricsSaver`. The console `reset metrics`
+  command (`ResetMetrics`, wired via `Model.SetResetMetricsHandler`)
+  zeroes all counters, saves immediately, and emits the zeroed values.
+- **Sandbox auto-cleanup** (`internal/wa/cleanup.go`, config `sandbox`):
+  a 1-minute ticker (`runSandboxCleanup`) removes files under `data/temp/`
+  older than `temp_ttl_hours` (default 24h) unconditionally, and for
+  per-user workspaces over `max_mb` (default 10 MB) removes stale files
+  too, pruning empty dirs and logging freed space to the TUI.
+- **Reminders** (`internal/wa/reminders.go`): persisted to
+  `data/reminders.json`; `runReminderScheduler` ticks every minute and
+  delivers due reminders to their chat (failed sends are retried next tick).
 - History/memory writes are atomic: temp file in the same user directory,
   sync, then rename. `maxMessages > 0` front-trims oldest turns; token-based
   compaction (threshold/keep from `history` config) summarizes older turns
@@ -341,15 +411,19 @@ The OpenAI client relies on **prompt cache hits** for cost/latency. Preserve the
 ### Build & test
 
 ```sh
-CGO_ENABLED=0 go build -o zenith ./cmd/zenith
 CGO_ENABLED=0 go vet ./...
-CGO_ENABLED=0 go test ./...
+CGO_ENABLED=0 go build -o zenith ./cmd/zenith
 ./zenith -config config.conf     # or: ./start.sh
 ```
 
 Keep `CGO_ENABLED=0` — the project ships pure-Go binaries; do not introduce
 cgo dependencies. The built `/zenith` binary, `data/`, and `config.conf` are
 gitignored; never commit them.
+
+**ZERO TEST rule**: there are **no `*_test.go` files in this repo** and none
+may be added — do not create test files and do not reference deleted
+`file_tools_test.go` / `clipboard_scratch_test.go` / `logs_repeat_test.go` /
+`guard_busy_test.go` files. Verify changes with `go vet` + `go build` only.
 
 ## Style
 
