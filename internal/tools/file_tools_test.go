@@ -1,8 +1,10 @@
 package tools
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -511,9 +513,183 @@ func TestListFilesTraversalRejection(t *testing.T) {
 	}
 }
 
+func TestZipFiles(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	tool := NewZipFilesTool()
+
+	seed := func(rel, content string) {
+		t.Helper()
+		abs := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatalf("mkdir for %s: %v", rel, err)
+		}
+		if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+			t.Fatalf("seed %s: %v", rel, err)
+		}
+	}
+	seed("a.txt", "alpha")
+	seed("notes/hello.txt", "hello")
+	seed("notes/deep/b.txt", "bb")
+
+	out, err := runFileTool(t, tool, ctx, map[string]any{
+		"output": "bundle.zip",
+		"paths":  []string{"a.txt", "notes"},
+	})
+	if err != nil {
+		t.Fatalf("zip_files: %v", err)
+	}
+	if !strings.Contains(out, "bundle.zip") || !strings.Contains(out, "3 files") {
+		t.Fatalf("summary = %q, want bundle.zip with 3 files", out)
+	}
+	info, err := os.Stat(filepath.Join(root, "bundle.zip"))
+	if err != nil {
+		t.Fatalf("stat bundle.zip: %v", err)
+	}
+	if !strings.Contains(out, "bytes") {
+		t.Fatalf("summary = %q, want byte size", out)
+	}
+	_ = info
+
+	rc, err := zip.OpenReader(filepath.Join(root, "bundle.zip"))
+	if err != nil {
+		t.Fatalf("open zip: %v", err)
+	}
+	defer rc.Close()
+	got := make(map[string]string)
+	for _, f := range rc.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatalf("open entry %s: %v", f.Name, err)
+		}
+		data, err := io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatalf("read entry %s: %v", f.Name, err)
+		}
+		got[f.Name] = string(data)
+		// Entry names must use forward slashes.
+		if strings.Contains(f.Name, "\\") {
+			t.Errorf("entry name uses backslash: %q", f.Name)
+		}
+	}
+	want := map[string]string{
+		"a.txt":             "alpha",
+		"notes/hello.txt":   "hello",
+		"notes/deep/b.txt":  "bb",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("entries = %v, want %v", got, want)
+	}
+	for name, content := range want {
+		if got[name] != content {
+			t.Errorf("entry %q = %q, want %q", name, got[name], content)
+		}
+	}
+}
+
+func TestZipFilesOverwrite(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	tool := NewZipFilesTool()
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("alpha"), 0o644); err != nil {
+		t.Fatalf("seed a.txt: %v", err)
+	}
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"output": "bundle.zip", "paths": []string{"a.txt"},
+	}); err != nil {
+		t.Fatalf("first zip: %v", err)
+	}
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"output": "bundle.zip", "paths": []string{"a.txt"},
+	}); err == nil {
+		t.Fatal("expected error when overwrite=false and output exists")
+	}
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"output": "bundle.zip", "paths": []string{"a.txt"}, "overwrite": true,
+	}); err != nil {
+		t.Fatalf("zip with overwrite=true: %v", err)
+	}
+	// Output that is a directory must fail even with overwrite=true.
+	if err := os.MkdirAll(filepath.Join(root, "outdir"), 0o755); err != nil {
+		t.Fatalf("mkdir outdir: %v", err)
+	}
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"output": "outdir", "paths": []string{"a.txt"}, "overwrite": true,
+	}); err == nil {
+		t.Fatal("expected error when output is a directory")
+	}
+	// Missing workspace context.
+	if _, err := runFileTool(t, tool, context.Background(), map[string]any{
+		"output": "bundle.zip", "paths": []string{"a.txt"},
+	}); err == nil {
+		t.Fatal("expected error when workspace context is missing")
+	}
+	// Empty and oversized paths arrays.
+	for _, paths := range [][]string{{}, make([]string, 51)} {
+		if _, err := runFileTool(t, tool, ctx, map[string]any{
+			"output": "other.zip", "paths": paths,
+		}); err == nil {
+			t.Errorf("expected error for %d paths", len(paths))
+		}
+	}
+	// Missing input path.
+	if _, err := runFileTool(t, tool, ctx, map[string]any{
+		"output": "other.zip", "paths": []string{"missing.txt"},
+	}); err == nil {
+		t.Fatal("expected error for missing input path")
+	}
+}
+
+func TestZipFilesTraversalRejection(t *testing.T) {
+	root := t.TempDir()
+	ctx := WithUserWorkspace(context.Background(), root)
+	outside := filepath.Join(filepath.Dir(root), "escape.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ok.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatalf("seed ok.txt: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "link.txt")); err != nil {
+		t.Fatalf("create file symlink: %v", err)
+	}
+	outsideDir := filepath.Join(filepath.Dir(root), "outside_dir")
+	if err := os.MkdirAll(outsideDir, 0o755); err != nil {
+		t.Fatalf("mkdir outside dir: %v", err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(root, "link_dir")); err != nil {
+		t.Fatalf("create dir symlink: %v", err)
+	}
+
+	tool := NewZipFilesTool()
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"output traversal", map[string]any{"output": "../evil.zip", "paths": []string{"ok.txt"}}},
+		{"output absolute", map[string]any{"output": "/tmp/evil.zip", "paths": []string{"ok.txt"}}},
+		{"paths traversal", map[string]any{"output": "bundle.zip", "paths": []string{"../escape.txt"}}},
+		{"paths absolute", map[string]any{"output": "bundle.zip", "paths": []string{"/etc/passwd"}}},
+		{"paths symlink file", map[string]any{"output": "bundle.zip", "paths": []string{"link.txt"}}},
+		{"paths symlink dir", map[string]any{"output": "bundle.zip", "paths": []string{"link_dir"}}},
+	} {
+		if _, err := runFileTool(t, tool, ctx, tc.args); err == nil {
+			t.Errorf("%s: expected error", tc.name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(root), "evil.zip")); !os.IsNotExist(err) {
+		t.Fatalf("zip written outside sandbox, stat err = %v", err)
+	}
+	// No partial archive inside the sandbox from rejected calls.
+	if _, err := os.Stat(filepath.Join(root, "bundle.zip")); !os.IsNotExist(err) {
+		t.Fatalf("bundle.zip exists despite rejected paths, stat err = %v", err)
+	}
+}
+
 func TestDefaultToolsIncludeFileTools(t *testing.T) {
 	r := NewRegistry(DefaultTools()...)
-	for _, name := range []string{"create_file", "edit_file", "delete_file", "send_file", "read_file", "list_files"} {
+	for _, name := range []string{"create_file", "edit_file", "delete_file", "send_file", "read_file", "list_files", "zip_files"} {
 		if _, ok := r.tools[name]; !ok {
 			t.Errorf("missing tool %q in DefaultTools", name)
 		}

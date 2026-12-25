@@ -95,5 +95,6 @@ func DefaultTools() []Tool {
 		NewSendFileTool(),
 		NewReadFileTool(),
 		NewListFilesTool(),
+		NewZipFilesTool(),
 	}
 }
