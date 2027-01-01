@@ -22,6 +22,7 @@ import (
 // Client wraps an OpenAI chat completions client with project defaults.
 type Client struct {
 	inner           *openai.Client
+	baseURL         string
 	model           string
 	maxTokens       int64
 	systemPrompt    string
@@ -53,6 +54,7 @@ func NewClient(apiKey, baseURL, model, systemPrompt, cacheKeyPrefix string, maxT
 	inner := openai.NewClient(opts...)
 	return &Client{
 		inner:           &inner,
+		baseURL:         baseURL,
 		model:           model,
 		maxTokens:       int64(maxTokens),
 		systemPrompt:    systemPrompt,
@@ -276,4 +278,43 @@ func WithSteerDrainer(requestContext context.Context, fn SteerDrainer) context.C
 func steerDrainerFromContext(requestContext context.Context) SteerDrainer {
 	fn, _ := requestContext.Value(steerDrainerKey{}).(SteerDrainer)
 	return fn
+}
+
+type sessionIDKey struct{}
+
+// WithSessionID returns a context carrying a stable per-conversation
+// provider session ID. Providers such as CommandCode require it (sent as
+// the CommandCode-Session-Id header) on every request of a conversation.
+func WithSessionID(requestContext context.Context, sessionID string) context.Context {
+	return context.WithValue(requestContext, sessionIDKey{}, sessionID)
+}
+
+// sessionIDFromContext returns the session ID carried by requestContext, if any.
+func sessionIDFromContext(requestContext context.Context) string {
+	sessionID, _ := requestContext.Value(sessionIDKey{}).(string)
+	return sessionID
+}
+
+// isCommandCodeBaseURL reports whether baseURL points at the CommandCode
+// provider API, which requires the CommandCode-Session-Id header.
+func isCommandCodeBaseURL(baseURL string) bool {
+	return strings.Contains(strings.ToLower(baseURL), "commandcode.ai")
+}
+
+// sessionHeaderValue bounds a session ID to the provider's 256-character
+// printable-ASCII limit.
+func sessionHeaderValue(sessionID string) string {
+	if len(sessionID) > 256 {
+		return sessionID[:256]
+	}
+	return sessionID
+}
+
+// sessionHeaderOptions returns the per-request CommandCode-Session-Id
+// header option for sessionID when this client talks to CommandCode.
+func (client *Client) sessionHeaderOptions(sessionID string) []option.RequestOption {
+	if sessionID == "" || !isCommandCodeBaseURL(client.baseURL) {
+		return nil
+	}
+	return []option.RequestOption{option.WithHeader("CommandCode-Session-Id", sessionHeaderValue(sessionID))}
 }

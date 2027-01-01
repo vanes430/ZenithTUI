@@ -117,6 +117,9 @@ func (mediaClient *MediaClient) AnalyzeImage(requestContext context.Context, dat
 	httpRequest.Header.Set("Authorization", "Bearer "+mediaClient.apiKey)
 	httpRequest.Header.Set("anthropic-version", "2023-06-01")
 	httpRequest.Header.Set("Content-Type", "application/json")
+	if sessionID := sessionIDFromContext(requestContext); sessionID != "" && isCommandCodeBaseURL(mediaClient.baseURL) {
+		httpRequest.Header.Set("CommandCode-Session-Id", sessionHeaderValue(sessionID))
+	}
 
 	response, err := mediaClient.http.Do(httpRequest)
 	if err != nil {

@@ -41,6 +41,7 @@ const maxToolCallsPerTurn = 10
 func (client *Client) Reply(requestContext context.Context, userID, memory string, historyMessages []history.Message) (*Result, error) {
 	messages := buildMessages(client.effectiveSystemPrompt(), memory, historyMessages)
 	toolSpecs := client.tools.Specs()
+	sessionOptions := client.sessionHeaderOptions(client.CacheKey(userID))
 
 	var promptTokens, cachedTokens, completionTokens int64
 	executedToolCalls := 0
@@ -75,7 +76,7 @@ func (client *Client) Reply(requestContext context.Context, userID, memory strin
 			obs("REQ", client.model, fmt.Sprintf("%d msgs", len(messages)), requestJSON)
 		}
 		started := time.Now()
-		completion, err := client.inner.Chat.Completions.New(requestContext, params)
+		completion, err := client.inner.Chat.Completions.New(requestContext, params, sessionOptions...)
 		if err != nil {
 			return nil, fmt.Errorf("ai: chat completion: %w", err)
 		}

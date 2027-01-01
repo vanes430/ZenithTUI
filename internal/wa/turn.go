@@ -43,6 +43,9 @@ func (client *Client) processUser(requestContext context.Context, userID, displa
 	var reply string
 	var steered []string
 	err := client.historyStore.WithUserLock(userID, func() error {
+		// One stable provider session ID per conversation (per-user history
+		// key), inherited by compaction, Reply, tools, and media calls.
+		requestContext = ai.WithSessionID(requestContext, client.ai.CacheKey(userID))
 		memory, err := client.historyStore.LoadMemory(userID)
 		if err != nil {
 			return err

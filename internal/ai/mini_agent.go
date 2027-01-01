@@ -46,7 +46,7 @@ func (client *Client) summarizeMiniAgent(requestContext context.Context, model, 
 		params.ReasoningEffort = shared.ReasoningEffort(client.reasoningEffort)
 	}
 
-	completion, err := client.inner.Chat.Completions.New(requestContext, params)
+	completion, err := client.inner.Chat.Completions.New(requestContext, params, client.sessionHeaderOptions(sessionIDFromContext(requestContext))...)
 	if err != nil {
 		return "", fmt.Errorf("ai: %s completion: %w", kind, err)
 	}

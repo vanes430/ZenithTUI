@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"zenith-tui/internal/ai"
 	"zenith-tui/internal/history"
 )
 
@@ -29,6 +30,7 @@ func (client *Client) CompactUser(requestContext context.Context, target string)
 			mid := len(historyMessages) / 2
 			older, keep = historyMessages[:mid], historyMessages[mid:]
 		}
+		requestContext = ai.WithSessionID(requestContext, client.ai.CacheKey(target))
 		newMem, err := client.ai.Compact(requestContext, memory, older)
 		if err != nil {
 			return err

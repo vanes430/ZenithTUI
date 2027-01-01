@@ -27,6 +27,7 @@ type aiClient interface {
 	Reply(requestContext context.Context, userID, memory string, historyMessages []history.Message) (*ai.Result, error)
 	Compact(requestContext context.Context, existingMemory string, older []history.Message) (string, error)
 	EstimateContextTokens(memory string, historyMessages []history.Message) int
+	CacheKey(userID string) string
 }
 
 // mediaClient is the subset of *ai.MediaClient used for image analysis.

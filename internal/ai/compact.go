@@ -63,7 +63,7 @@ func (client *Client) Compact(requestContext context.Context, existingMemory str
 		params.ReasoningEffort = shared.ReasoningEffort(client.reasoningEffort)
 	}
 
-	completion, err := client.inner.Chat.Completions.New(requestContext, params)
+	completion, err := client.inner.Chat.Completions.New(requestContext, params, client.sessionHeaderOptions(sessionIDFromContext(requestContext))...)
 	if err != nil {
 		return "", fmt.Errorf("ai: compact completion: %w", err)
 	}
