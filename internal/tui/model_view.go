@@ -52,7 +52,7 @@ func (model Model) layoutDims() (width, height, leftWidth, rightWidth, bottomHei
 		height = 40
 	}
 	leftWidth, rightWidth = splitWidths(width)
-	bottomHeight = 4
+	bottomHeight = 5
 	mainHeight = height - tabHeight - bottomHeight - model.footerHeight()
 	if mainHeight < 4 {
 		mainHeight = height - tabHeight - model.footerHeight()
@@ -96,7 +96,11 @@ func (model Model) View() tea.View {
 	if model.activeTab == TabConfig {
 		model.renderConfig(canvas, 0, tabHeight, width, model.contentHeight(height))
 	} else if model.activeTab == TabManage {
-		model.renderManage(canvas, 0, tabHeight, width, model.contentHeight(height))
+		if model.manageNotes.open {
+			model.renderManageNotes(canvas, 0, tabHeight, width, model.contentHeight(height))
+		} else {
+			model.renderManage(canvas, 0, tabHeight, width, model.contentHeight(height))
+		}
 	} else if model.activeTab == TabPrompts {
 		model.renderPrompts(canvas, 0, tabHeight, width, model.contentHeight(height))
 	} else if model.activeTab == TabAIRaw {
@@ -214,10 +218,13 @@ func (model Model) footerText() string {
 		}
 		return base
 	case TabManage:
-		if model.manageCol == 1 {
-			return "Alt+1..5 tabs  ·  Tab users  ·  ↑/↓ select  ·  Enter/Space lock/unlock  ·  / search  ·  r refresh  ·  Ctrl+C quit"
+		if model.manageNotes.open {
+			return "Group notes  ·  Ctrl+S save  ·  Ctrl+X clear  ·  Esc close  ·  arrows move  ·  PgUp/PgDn scroll"
 		}
-		return "Alt+1..5 tabs  ·  Tab groups  ·  ↑/↓ select  ·  c compact  ·  d delete  ·  / search  ·  r refresh  ·  Ctrl+C quit"
+		if model.manageCol == 1 {
+			return "Alt+1..5 tabs  ·  Tab users  ·  ↑/↓ select  ·  Enter/Space lock/unlock  ·  n notes  ·  / search  ·  s sort  ·  o order  ·  r refresh  ·  Ctrl+C quit"
+		}
+		return "Alt+1..5 tabs  ·  Tab groups  ·  ↑/↓ select  ·  c compact  ·  d delete  ·  / search  ·  s sort  ·  o order  ·  r refresh  ·  Ctrl+C quit"
 	case TabPrompts:
 		return "Alt+1..5 tabs  ·  Tab file  ·  Ctrl+S save  ·  Alt+C copy  ·  Ctrl+C quit"
 	case TabAIRaw:

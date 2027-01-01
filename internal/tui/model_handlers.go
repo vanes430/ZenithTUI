@@ -27,6 +27,8 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		model.stats.startTime = model.startedAt
 		model.statsLoaded = true
 		return model, tickEvery(time.Second)
+	case serverActionResultMsg:
+		return model.handleServerActionResult(message)
 	case compactResultMsg:
 		if message.err != nil {
 			model.addLog("err", "compact: "+message.err.Error())
@@ -43,6 +45,12 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		return model.handleManageToggle(message)
 	case manageActionResultMsg:
 		return model.handleManageAction(message)
+	case manageNotesLoadedMsg:
+		return model.handleManageNotesLoaded(message)
+	case manageNotesSavedMsg:
+		return model.handleManageNotesSaved(message)
+	case manageNotesClearedMsg:
+		return model.handleManageNotesCleared(message)
 	case configLoadedMsg:
 		return model.handleConfigLoaded(message)
 	case configSavedMsg:
@@ -114,6 +122,10 @@ func (model *Model) apply(event Event) {
 		model.addLogLink("info", "WhatsApp pairing QR received — Scan QR: [ Click Here ]", model.qrLink)
 	case StatusEvent:
 		model.status = typedEvent.Status
+		if typedEvent.Status == StatusDisconnected && strings.EqualFold(typedEvent.Detail, "backend disconnected") {
+			model.serverRunning = false
+			model.serverBusy = false
+		}
 		if typedEvent.Status == StatusConnected {
 			model.qrLink = ""
 		}

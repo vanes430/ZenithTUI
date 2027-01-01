@@ -1,81 +1,155 @@
 package tui
 
-import (
-	"sort"
-	"strings"
+// Manage tab sort modes, cycled per column with "s" (or by clicking the sort
+// pill on a card's top border); "o" toggles ascending/descending.
+const (
+	manageUserSortSmart    = "smart"
+	manageUserSortMessages = "messages"
+	manageUserSortTokens   = "tokens"
+	manageUserSortName     = "name"
+	manageUserSortRecent   = "recent"
+
+	manageGroupSortName   = "name"
+	manageGroupSortStatus = "status"
+	manageGroupSortUsers  = "users"
 )
 
-// sortManageUsers orders the Manage Users list in place: DMs first
-// (Messages descending, UserID ascending on ties), then group-scoped users
-// clustered by group ID. Groups are ordered by entry count descending,
-// then total Messages descending, then group name (via groups) / group ID
-// ascending; within a group, users sort by Messages descending, then
-// UserID ascending. Group membership is resolved from the sanitized
-// UserID's prefix before the last "__", exactly as filtering/rendering do.
-func sortManageUsers(users []ManageUserItem, groups []ManageGroupItem) {
-	groupStats := make(map[string]struct {
-		count, msgs int
-	})
-	type annotated struct {
-		user  ManageUserItem
-		group string
+var (
+	manageUserSortModes = []string{
+		manageUserSortSmart,
+		manageUserSortMessages,
+		manageUserSortTokens,
+		manageUserSortName,
+		manageUserSortRecent,
 	}
-	ann := make([]annotated, len(users))
-	for i, user := range users {
-		raw := sanitizeText(user.UserID)
-		gid := ""
-		if index := strings.LastIndex(raw, "__"); index >= 0 {
-			gid = raw[:index]
-		}
-		ann[i] = annotated{user: user, group: gid}
-		if gid != "" {
-			groupStat := groupStats[gid]
-			groupStat.count++
-			groupStat.msgs += user.Messages
-			groupStats[gid] = groupStat
+	manageGroupSortModes = []string{
+		manageGroupSortName,
+		manageGroupSortStatus,
+		manageGroupSortUsers,
+	}
+)
+
+// manageUserSortLabel returns the short label shown in the sort pill.
+func manageUserSortLabel(mode string) string {
+	switch mode {
+	case manageUserSortMessages:
+		return "msgs"
+	case manageUserSortTokens:
+		return "tokens"
+	case manageUserSortName:
+		return "name"
+	case manageUserSortRecent:
+		return "recent"
+	default:
+		return "smart"
+	}
+}
+
+// manageGroupSortLabel returns the short label shown in the sort pill.
+func manageGroupSortLabel(mode string) string {
+	switch mode {
+	case manageGroupSortStatus:
+		return "status"
+	case manageGroupSortUsers:
+		return "users"
+	default:
+		return "name"
+	}
+}
+
+// manageUserSortDefaultDesc reports whether a user sort mode starts
+// descending when selected: counts and recency descending, names ascending.
+func manageUserSortDefaultDesc(mode string) bool {
+	return mode != manageUserSortName
+}
+
+// manageGroupSortDefaultDesc reports whether a group sort mode starts
+// descending when selected: names ascending, status/users descending.
+func manageGroupSortDefaultDesc(mode string) bool {
+	return mode != manageGroupSortName
+}
+
+// manageSortArrow renders the direction indicator for a sort mode.
+func manageSortArrow(desc bool) string {
+	if desc {
+		return "↓"
+	}
+	return "↑"
+}
+
+// nextManageSortMode returns the next mode in the cycle, wrapping around.
+func nextManageSortMode(modes []string, current string) string {
+	for i, mode := range modes {
+		if mode == current {
+			return modes[(i+1)%len(modes)]
 		}
 	}
-	groupName := func(gid string) string {
-		keyID := gid
-		if i := strings.Index(keyID, "@"); i >= 0 {
-			keyID = keyID[:i]
-		}
-		for _, group := range groups {
-			jidID := group.JID
-			if i := strings.Index(jidID, "@"); i >= 0 {
-				jidID = jidID[:i]
-			}
-			if group.JID == gid || jidID == keyID {
-				return strings.ToLower(sanitizeText(group.Name))
-			}
-		}
-		return ""
+	return modes[0]
+}
+
+// cycleManageSort advances one column to its next sort mode with that mode's
+// default direction, then re-sorts both Manage lists.
+func (model *Model) cycleManageSort(column int) {
+	if column == 0 {
+		model.manageUserSort = nextManageSortMode(manageUserSortModes, model.manageUserSort)
+		model.manageUserSortDesc = manageUserSortDefaultDesc(model.manageUserSort)
+	} else {
+		model.manageGroupSort = nextManageSortMode(manageGroupSortModes, model.manageGroupSort)
+		model.manageGroupSortDesc = manageGroupSortDefaultDesc(model.manageGroupSort)
 	}
-	sort.SliceStable(ann, func(i, j int) bool {
-		first, second := ann[i], ann[j]
-		if (first.group == "") != (second.group == "") {
-			return first.group == ""
-		}
-		if first.group != "" && second.group != "" && first.group != second.group {
-			firstStat, secondStat := groupStats[first.group], groupStats[second.group]
-			if firstStat.count != secondStat.count {
-				return firstStat.count > secondStat.count
-			}
-			if firstStat.msgs != secondStat.msgs {
-				return firstStat.msgs > secondStat.msgs
-			}
-			firstName, secondName := groupName(first.group), groupName(second.group)
-			if firstName != secondName {
-				return firstName < secondName
-			}
-			return first.group < second.group
-		}
-		if first.user.Messages != second.user.Messages {
-			return first.user.Messages > second.user.Messages
-		}
-		return first.user.UserID < second.user.UserID
-	})
-	for i := range ann {
-		users[i] = ann[i].user
+	model.applyManageSort()
+}
+
+// toggleManageSortOrder flips the active column's sort direction.
+func (model *Model) toggleManageSortOrder(column int) {
+	if column == 0 {
+		model.manageUserSortDesc = !model.manageUserSortDesc
+	} else {
+		model.manageGroupSortDesc = !model.manageGroupSortDesc
 	}
+	model.applyManageSort()
+}
+
+// applyManageSort re-sorts both Manage lists in place using the current sort
+// modes while keeping the selected row (matched by UserID/JID) focused.
+func (model *Model) applyManageSort() {
+	selectedUserID := ""
+	if user, ok := model.selectedManageUser(); ok {
+		selectedUserID = user.UserID
+	}
+	selectedGroupJID := ""
+	if group, ok := model.selectedManageGroup(); ok {
+		selectedGroupJID = group.JID
+	}
+	sortManageUsers(model.manageUsers, model.manageGroups, model.manageUserSort, model.manageUserSortDesc)
+	sortManageGroups(model.manageGroups, model.manageUsers, model.manageGroupSort, model.manageGroupSortDesc)
+	if selectedUserID != "" {
+		for i, user := range model.filteredManageUsers() {
+			if user.UserID == selectedUserID {
+				model.manageUserFocus = i
+				break
+			}
+		}
+	}
+	if selectedGroupJID != "" {
+		for i, group := range model.filteredManageGroups() {
+			if group.JID == selectedGroupJID {
+				model.manageGroupFocus = i
+				break
+			}
+		}
+	}
+	model.clampManageState()
+	layout := model.manageLayout()
+	listHeight := 0
+	if layout.ok {
+		listHeight = layout.listHeight
+	}
+	if listHeight <= 0 {
+		return
+	}
+	userCount := len(model.filteredManageUsers())
+	model.manageUserScroll = ensureManageVisible(model.manageUserFocus, model.manageUserScroll, listHeight, userCount)
+	groupCount := len(model.filteredManageGroups())
+	model.manageGroupScroll = ensureManageVisible(model.manageGroupFocus, model.manageGroupScroll, listHeight, groupCount)
 }

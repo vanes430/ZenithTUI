@@ -13,6 +13,9 @@ import (
 // On the Prompts tab a left press inside the editor instead anchors a
 // Prompts drag selection (see handlePromptsMouseClick).
 func (model Model) handleMouseClick(message tea.MouseClickMsg) (tea.Model, tea.Cmd) {
+	if model.activeTab == TabManage && model.manageNotes.open {
+		return model, nil
+	}
 	if message.Button != tea.MouseLeft {
 		return model, nil
 	}
@@ -42,6 +45,9 @@ func (model Model) handleMouseClick(message tea.MouseClickMsg) (tea.Model, tea.C
 // to the Logs inner text bounds. On the Prompts tab it instead extends an
 // active Prompts drag selection, clamped to the editor text area.
 func (model Model) handleMouseMotion(message tea.MouseMotionMsg) (tea.Model, tea.Cmd) {
+	if model.activeTab == TabManage && model.manageNotes.open {
+		return model, nil
+	}
 	if model.activeTab == TabPrompts && model.promptsSelActive {
 		return model.handlePromptsMouseMotion(message)
 	}

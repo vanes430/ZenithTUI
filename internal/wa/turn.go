@@ -36,7 +36,7 @@ func sanitizeWorkspaceUser(userID string) string {
 
 // processUser serializes the AI turn per user via the history store lock:
 // append user message → call AI → append assistant reply → send → metrics.
-func (client *Client) processUser(requestContext context.Context, userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+func (client *Client) processUser(requestContext context.Context, userID, displayUser, actorName, actorNumber, actorRole string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
 	if displayUser == "" {
 		displayUser = userID
 	}
@@ -51,9 +51,15 @@ func (client *Client) processUser(requestContext context.Context, userID, displa
 		if err != nil {
 			return err
 		}
+		var notesStore *groupNotesStore
+		notesStartHash := ""
+		if replyTo.Server == types.GroupServer {
+			notesStore, notesStartHash, text = client.prepareGroupTurnNotes(requestContext, userID, replyTo, text)
+		}
 		userMsg := history.Message{Role: "user", Content: text, Timestamp: time.Now().UTC()}
 		inMem := append(historyMessages, userMsg)
-		if est := client.ai.EstimateContextTokens(memory, inMem); client.compactThreshold > 0 && est > client.compactThreshold {
+		est := client.ai.EstimateContextTokens(memory, inMem)
+		if client.compactThreshold > 0 && est > client.compactThreshold {
 			older, keep := history.SplitForCompaction(historyMessages, client.compactKeep)
 			if len(older) > 0 {
 				client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("ai: compacting %s (%d estimated tokens > %d)...", userID, est, client.compactThreshold), At: time.Now()})
@@ -105,6 +111,10 @@ func (client *Client) processUser(requestContext context.Context, userID, displa
 			client.sink.Emit(tui.AIRawEvent{At: time.Now(), User: displayUser, Direction: direction, Model: model, Summary: summary, Payload: payload})
 		})
 		replyCtx = tools.WithUserWorkspace(replyCtx, filepath.Join("data", "workspaces", sanitizeWorkspaceUser(userID)))
+		replyCtx = tools.WithGroupNotesActor(replyCtx, tools.GroupNotesActor{Name: actorName, Number: actorNumber, Role: actorRole})
+		if notesStore != nil {
+			replyCtx = tools.WithGroupNotesStore(replyCtx, notesStore)
+		}
 		replyCtx = tools.WithGroupMemberLister(replyCtx, func(lctx context.Context) ([]tools.GroupMember, error) {
 			if replyTo.Server != types.GroupServer {
 				return nil, fmt.Errorf("list_group_members is only available in group chats")
@@ -237,6 +247,7 @@ func (client *Client) processUser(requestContext context.Context, userID, displa
 				return err
 			}
 		}
+		client.saveGroupTurnNotesSHA(requestContext, userID, notesStore, notesStartHash)
 		reply = res.Reply
 		client.sink.Emit(tui.ChatEvent{User: displayUser, Role: "assistant", Content: res.Reply, Timestamp: time.Now()})
 

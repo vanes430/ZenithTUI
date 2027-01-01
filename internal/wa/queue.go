@@ -17,6 +17,9 @@ import (
 type pendingUser struct {
 	parts        []string
 	displayUser  string
+	actorName    string
+	actorNumber  string
+	actorRole    string
 	replyTo      types.JID
 	quotedID     string
 	quotedSender types.JID
@@ -28,6 +31,9 @@ type pendingUser struct {
 type userJob struct {
 	historyKey   string
 	displayUser  string
+	actorName    string
+	actorNumber  string
+	actorRole    string
 	replyTo      types.JID
 	text         string
 	quotedID     string
@@ -54,6 +60,9 @@ type userQueue struct {
 type steerJob struct {
 	text         string
 	displayUser  string
+	actorName    string
+	actorNumber  string
+	actorRole    string
 	replyTo      types.JID
 	historyKey   string
 	quotedID     string
@@ -63,7 +72,7 @@ type steerJob struct {
 
 // enqueueDebounced accumulates rapid-fire messages per user and flushes them
 // as one combined turn after the debounce window.
-func (client *Client) enqueueDebounced(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+func (client *Client) enqueueDebounced(userID, displayUser, actorName, actorNumber, actorRole string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
 	client.mu.Lock()
 	pending, ok := client.pending[userID]
 	if !ok {
@@ -72,6 +81,9 @@ func (client *Client) enqueueDebounced(userID, displayUser string, replyTo types
 	}
 	pending.parts = append(pending.parts, text)
 	pending.displayUser = displayUser
+	pending.actorName = actorName
+	pending.actorNumber = actorNumber
+	pending.actorRole = actorRole
 	pending.replyTo = replyTo
 	pending.quotedID = quotedID
 	pending.quotedSender = quotedSender
@@ -83,13 +95,14 @@ func (client *Client) enqueueDebounced(userID, displayUser string, replyTo types
 		client.mu.Lock()
 		parts := pending.parts
 		displayUser := pending.displayUser
+		actorName, actorNumber, actorRole := pending.actorName, pending.actorNumber, pending.actorRole
 		replyTo := pending.replyTo
 		quotedID := pending.quotedID
 		quotedSender := pending.quotedSender
 		quotedMsg := pending.quotedMsg
 		delete(client.pending, userID)
 		client.mu.Unlock()
-		client.enqueueUser(userID, displayUser, replyTo, strings.Join(parts, "\n"), quotedID, quotedSender, quotedMsg)
+		client.enqueueUser(userID, displayUser, actorName, actorNumber, actorRole, replyTo, strings.Join(parts, "\n"), quotedID, quotedSender, quotedMsg)
 	})
 	client.mu.Unlock()
 }
@@ -99,7 +112,7 @@ func (client *Client) enqueueDebounced(userID, displayUser string, replyTo types
 // turn is actively running, the message is instead buffered as a mid-turn
 // steer (see processUser) so the model sees it immediately on the next tool
 // round; group chats always use strict FIFO.
-func (client *Client) enqueueUser(userID, displayUser string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
+func (client *Client) enqueueUser(userID, displayUser, actorName, actorNumber, actorRole string, replyTo types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) {
 	client.queueMu.Lock()
 	queue, ok := client.userQueues[userID]
 	if !ok {
@@ -108,14 +121,14 @@ func (client *Client) enqueueUser(userID, displayUser string, replyTo types.JID,
 	}
 	if replyTo.Server != types.GroupServer && queue.running && queue.turnActive {
 		queue.steerSeq++
-		queue.steer = append(queue.steer, steerJob{text: text, displayUser: displayUser, replyTo: replyTo, historyKey: userID, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
+		queue.steer = append(queue.steer, steerJob{text: text, displayUser: displayUser, actorName: actorName, actorNumber: actorNumber, actorRole: actorRole, replyTo: replyTo, historyKey: userID, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
 		queue.steerSeen = queue.steerSeq
 		client.queueMu.Unlock()
 		client.sink.Emit(tui.LogEvent{Level: "info", Message: fmt.Sprintf("wa: steered private message for %s into running turn", userID), At: time.Now()})
 		client.emitWorkerStatus()
 		return
 	}
-	queue.jobs = append(queue.jobs, userJob{historyKey: userID, displayUser: displayUser, replyTo: replyTo, text: text, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
+	queue.jobs = append(queue.jobs, userJob{historyKey: userID, displayUser: displayUser, actorName: actorName, actorNumber: actorNumber, actorRole: actorRole, replyTo: replyTo, text: text, quotedID: quotedID, quotedSender: quotedSender, quotedMsg: quotedMsg})
 	if !queue.running {
 		queue.running = true
 		go client.drainUserQueue(userID, queue)
@@ -207,14 +220,14 @@ func (client *Client) processJobWithSlot(userID string, queue *userQueue, reques
 			// Undrained steer messages (e.g. arrived after the last
 			// tool round) become normal next-turn jobs.
 			for _, s := range queue.steer {
-				queue.jobs = append(queue.jobs, userJob{historyKey: s.historyKey, displayUser: s.displayUser, replyTo: s.replyTo, text: s.text, quotedID: s.quotedID, quotedSender: s.quotedSender, quotedMsg: s.quotedMsg})
+				queue.jobs = append(queue.jobs, userJob{historyKey: s.historyKey, displayUser: s.displayUser, actorName: s.actorName, actorNumber: s.actorNumber, actorRole: s.actorRole, replyTo: s.replyTo, text: s.text, quotedID: s.quotedID, quotedSender: s.quotedSender, quotedMsg: s.quotedMsg})
 			}
 			queue.steer = nil
 		}
 		client.queueMu.Unlock()
 		client.emitWorkerStatus()
 	}()
-	client.processUser(requestContext, job.historyKey, job.displayUser, job.replyTo, job.text, job.quotedID, job.quotedSender, job.quotedMsg)
+	client.processUser(requestContext, job.historyKey, job.displayUser, job.actorName, job.actorNumber, job.actorRole, job.replyTo, job.text, job.quotedID, job.quotedSender, job.quotedMsg)
 }
 
 // drainSteer returns the texts of all currently buffered steer messages for

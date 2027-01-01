@@ -94,12 +94,6 @@ func formatHOCONConfig(configuration *Config) string {
 	fmt.Fprintf(&b, "  max_logs = %d\n", configuration.TUI.MaxLogs)
 	b.WriteString("}\n\n")
 
-	b.WriteString("search {\n")
-	fmt.Fprintf(&b, "  url = %s\n", strconv.Quote(configuration.Search.URL))
-	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(configuration.Search.APIKey))
-	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(configuration.Search.Model))
-	b.WriteString("}\n\n")
-
 	b.WriteString("tinyfish {\n")
 	fmt.Fprintf(&b, "  api_key = %s\n", strconv.Quote(configuration.Tinyfish.APIKey))
 	b.WriteString("}\n\n")

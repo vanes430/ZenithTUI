@@ -11,6 +11,9 @@ import (
 // buttons, the [ ↓ Bottom ] pill, and the expand/collapse badges in the Logs
 // panel.
 func (model Model) handleMouse(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd) {
+	if model.activeTab == TabManage && model.manageNotes.open {
+		return model, nil
+	}
 	if message.Button == tea.MouseLeft && model.activeTab == TabPrompts && model.promptsSelActive {
 		if model.promptsSelDragging {
 			selected := model.promptsSelectedText()
@@ -130,6 +133,9 @@ func (model Model) handleMouse(message tea.MouseReleaseMsg) (tea.Model, tea.Cmd)
 // handleWheel scrolls the Logs panel with the mouse wheel, clamping to the
 // available scrollback.
 func (model Model) handleWheel(message tea.MouseWheelMsg) (tea.Model, tea.Cmd) {
+	if model.activeTab == TabManage && model.manageNotes.open {
+		return model.handleManageNotesWheel(message)
+	}
 	if model.activeTab == TabConfig {
 		return model.handleConfigWheel(message)
 	}

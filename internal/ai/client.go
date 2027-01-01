@@ -61,6 +61,7 @@ func NewClient(apiKey, baseURL, model, systemPrompt, cacheKeyPrefix string, maxT
 		tools: tools.NewRegistry(
 			chat.NewSendProgressTool(),
 			chat.NewListGroupMembersTool(),
+			chat.NewGroupNotesTool(),
 			files.NewCreateFileTool(),
 			files.NewEditFileTool(),
 			files.NewDeleteFileTool(),

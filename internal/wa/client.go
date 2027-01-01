@@ -18,6 +18,7 @@ import (
 
 	"zenith-tui/internal/ai"
 	"zenith-tui/internal/history"
+	"zenith-tui/internal/logfile"
 	"zenith-tui/internal/tui"
 )
 
@@ -95,6 +96,11 @@ type Client struct {
 	memberLabels     map[string]map[string]string
 	memberLabelsPath string
 
+	// groupNotesMu serializes reads/writes of per-group shared notes stored
+	// as markdown files under groupNotesDir (data/group_notes/<group>.md).
+	groupNotesMu  sync.Mutex
+	groupNotesDir string
+
 	// reminderMu guards reminders, remindersPath and reminderSeq.
 	reminderMu    sync.Mutex
 	reminders     []reminder
@@ -120,12 +126,13 @@ type Client struct {
 
 // NewClient creates a WhatsApp client. dbPath is the SQLite file backing the
 // whatsmeow device store; its parent directory is created if needed.
-func NewClient(requestContext context.Context, dbPath string, debounceMS int, aiClient aiClient, historyStore *history.Store, sink tui.EventChannel) (*Client, error) {
+func NewClient(requestContext context.Context, dbPath string, debounceMS int, aiClient aiClient, historyStore *history.Store, sink tui.EventChannel, fileLog *logfile.Writer) (*Client, error) {
+	installSignalLogger(sink, fileLog)
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		return nil, fmt.Errorf("wa: create db dir: %w", err)
 	}
 	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=synchronous(NORMAL)", dbPath)
-	container, err := sqlstore.New(requestContext, "sqlite", dsn, newSinkLogger(sink))
+	container, err := sqlstore.New(requestContext, "sqlite", dsn, newSinkLogger(sink, fileLog))
 	if err != nil {
 		return nil, fmt.Errorf("wa: open device store: %w", err)
 	}
@@ -134,7 +141,7 @@ func NewClient(requestContext context.Context, dbPath string, debounceMS int, ai
 		_ = container.Close()
 		return nil, fmt.Errorf("wa: get device: %w", err)
 	}
-	cli := whatsmeow.NewClient(device, newSinkLogger(sink))
+	cli := whatsmeow.NewClient(device, newSinkLogger(sink, fileLog))
 	client := &Client{
 		debounce:         time.Duration(debounceMS) * time.Millisecond,
 		ai:               aiClient,
@@ -148,6 +155,7 @@ func NewClient(requestContext context.Context, dbPath string, debounceMS int, ai
 		userQueues:       make(map[string]*userQueue),
 		memberLabels:     make(map[string]map[string]string),
 		memberLabelsPath: filepath.Join("data", "member_labels.json"),
+		groupNotesDir:    filepath.Join("data", "group_notes"),
 		userNames:        NewUserNames(filepath.Join("data", "user_names.json")),
 	}
 	client.userNames.SetErrorHandler(func(err error) {

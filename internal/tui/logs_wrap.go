@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -11,6 +12,14 @@ import (
 // formatLogLine renders one log entry with a muted timestamp, colored level
 // badge, and a message whose links/highlights get extra styling.
 func (model Model) formatLogLine(entry LogEvent, width int) string {
+	return model.formatLogLineWidths(entry, width, width)
+}
+
+// formatLogLineWidths renders one log entry wrapped with firstWidth for the
+// first visual line and restWidth for continuation lines. Expanded entries
+// pass a narrower firstWidth so the [collapse] badge can sit on the first
+// line without truncating any message text.
+func (model Model) formatLogLineWidths(entry LogEvent, firstWidth, restWidth int) string {
 	timestamp, badgeStr, msgStyle := logEntryStyle(entry)
 	isIn := strings.EqualFold(entry.Level, "in")
 	isBlocked := strings.EqualFold(entry.Level, "in_blocked")
@@ -19,9 +28,13 @@ func (model Model) formatLogLine(entry LogEvent, width int) string {
 
 	// Wrap the visible message to fit: width - timestamp - badge - spaces.
 	prefixWidth := lipgloss.Width(timestamp) + lipgloss.Width(badgeStr) + len(separator)
-	room := width - prefixWidth - 1
-	if room < 4 {
-		room = 4
+	firstRoom := firstWidth - prefixWidth - 1
+	if firstRoom < 4 {
+		firstRoom = 4
+	}
+	restRoom := restWidth - prefixWidth - 1
+	if restRoom < 4 {
+		restRoom = 4
 	}
 	const clickLabel = clickHereLabel
 	visMsg := sanitizeText(entry.Message)
@@ -46,12 +59,20 @@ func (model Model) formatLogLine(entry LogEvent, width int) string {
 			senderW = lipgloss.Width(senderRendered)
 		}
 		iconW := lipgloss.Width(iconPrefix)
-		bodyRoom := room - iconW - senderW
-		if bodyRoom < 4 {
-			bodyRoom = 4
+		firstBodyRoom := firstRoom - iconW - senderW
+		if firstBodyRoom < 4 {
+			firstBodyRoom = 4
 		}
-		wrapped := strings.Split(ansi.Wrap(body, bodyRoom, ""), "\n")
-		wrapped = appendRepeatSuffix(wrapped, suffixPlain, bodyRoom)
+		restBodyRoom := restRoom - iconW - senderW
+		if restBodyRoom < 4 {
+			restBodyRoom = 4
+		}
+		wrapped := wrapLogText(body, firstBodyRoom, restBodyRoom)
+		lastBodyRoom := restBodyRoom
+		if len(wrapped) == 1 {
+			lastBodyRoom = firstBodyRoom
+		}
+		wrapped = appendRepeatSuffix(wrapped, suffixPlain, lastBodyRoom)
 		indent := strings.Repeat(" ", prefixWidth)
 		lines := make([]string, 0, len(wrapped))
 		for i, part := range wrapped {
@@ -71,21 +92,29 @@ func (model Model) formatLogLine(entry LogEvent, width int) string {
 	if entry.Link != "" {
 		prefix, _, _ := strings.Cut(visMsg, clickLabel)
 		prefix = strings.TrimRight(prefix, " ")
-		wrapped = strings.Split(ansi.Wrap(prefix, room, ""), "\n")
+		wrapped = wrapLogText(prefix, firstRoom, restRoom)
 		last := wrapped[len(wrapped)-1]
+		lastRoom := restRoom
+		if len(wrapped) == 1 {
+			lastRoom = firstRoom
+		}
 		separator := ""
 		if last != "" {
 			separator = " "
 		}
-		if lipgloss.Width(last)+lipgloss.Width(separator)+lipgloss.Width(clickLabel) <= room {
+		if lipgloss.Width(last)+lipgloss.Width(separator)+lipgloss.Width(clickLabel) <= lastRoom {
 			wrapped[len(wrapped)-1] = last + separator + clickLabel
 		} else {
 			wrapped = append(wrapped, clickLabel)
 		}
 	} else {
-		wrapped = strings.Split(ansi.Wrap(visMsg, room, ""), "\n")
+		wrapped = wrapLogText(visMsg, firstRoom, restRoom)
 	}
-	wrapped = appendRepeatSuffix(wrapped, suffixPlain, room)
+	lastRoom := restRoom
+	if len(wrapped) == 1 {
+		lastRoom = firstRoom
+	}
+	wrapped = appendRepeatSuffix(wrapped, suffixPlain, lastRoom)
 	indent := strings.Repeat(" ", prefixWidth)
 	lines := make([]string, 0, len(wrapped))
 	for i, part := range wrapped {
@@ -115,6 +144,85 @@ func (model Model) formatLogLine(entry LogEvent, width int) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// wrapLogText wraps plain, whitespace-separated text into greedy word-wrapped
+// lines whose first line is limited to firstLimit columns and whose
+// continuation lines are limited to restLimit columns. Long words are hard
+// split on display-cell boundaries, so no runes are dropped.
+func wrapLogText(text string, firstLimit, restLimit int) []string {
+	if firstLimit < 1 {
+		firstLimit = 1
+	}
+	if restLimit < 1 {
+		restLimit = 1
+	}
+	lines := make([]string, 0, 1)
+	current := ""
+	currentWidth := 0
+	lineLimit := func() int {
+		if len(lines) == 0 {
+			return firstLimit
+		}
+		return restLimit
+	}
+	flush := func() {
+		lines = append(lines, current)
+		current = ""
+		currentWidth = 0
+	}
+	for _, word := range strings.Fields(text) {
+		for word != "" {
+			limit := lineLimit()
+			gap := 0
+			if currentWidth > 0 {
+				gap = 1
+			}
+			wordWidth := lipgloss.Width(word)
+			if currentWidth+gap+wordWidth <= limit {
+				if gap > 0 {
+					current += " "
+					currentWidth++
+				}
+				current += word
+				currentWidth += wordWidth
+				break
+			}
+			if currentWidth > 0 {
+				flush()
+				continue
+			}
+			prefix, rest := splitPlainByWidth(word, limit)
+			lines = append(lines, prefix)
+			word = rest
+		}
+	}
+	if current != "" || len(lines) == 0 {
+		lines = append(lines, current)
+	}
+	return lines
+}
+
+// splitPlainByWidth splits plain text into the longest prefix fitting within
+// limit display columns and the remainder. It always consumes at least one
+// rune so callers make progress even when a wide rune exceeds the limit.
+func splitPlainByWidth(text string, limit int) (string, string) {
+	if limit < 1 {
+		limit = 1
+	}
+	width := 0
+	for i, char := range text {
+		charWidth := runeWidth(char)
+		if width+charWidth > limit {
+			if i == 0 {
+				_, size := utf8.DecodeRuneInString(text)
+				return text[:size], text[size:]
+			}
+			return text[:i], text[i:]
+		}
+		width += charWidth
+	}
+	return text, ""
 }
 
 // renderInLogMessage renders an incoming user message as an optional wide

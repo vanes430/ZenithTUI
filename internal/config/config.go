@@ -15,7 +15,6 @@ type Config struct {
 	History     History
 	Prompt      Prompt
 	TUI         TUI
-	Search      Search
 	Tinyfish    Tinyfish
 	Media       Media
 	Sandbox     Sandbox
@@ -74,12 +73,6 @@ type TUI struct {
 	MaxLogs int
 }
 
-type Search struct {
-	URL    string
-	APIKey string
-	Model  string
-}
-
 type Tinyfish struct {
 	APIKey string
 }
@@ -128,11 +121,6 @@ func Load(path string) (*Config, error) {
 		},
 		TUI: TUI{
 			MaxLogs: appConfig.GetInt("tui.max_logs"),
-		},
-		Search: Search{
-			URL:    appConfig.GetString("search.url"),
-			APIKey: appConfig.GetString("search.api_key"),
-			Model:  appConfig.GetString("search.model"),
 		},
 		Tinyfish: Tinyfish{
 			APIKey: appConfig.GetString("tinyfish.api_key"),

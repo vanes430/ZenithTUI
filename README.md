@@ -57,6 +57,34 @@ CGO_ENABLED=0 go vet ./...
 CGO_ENABLED=0 go build -o ./zenith ./cmd/zenith
 ```
 
+## Server & TUI terpisah (ala OpenCode `serve`/`attach`)
+
+Default `./zenith` tetap jalan seperti sebelumnya (supervisor: spawn/attach
+server background via Unix socket `data/zenith.sock`, lalu tampilkan panel;
+tutup panel tidak mematikan server).
+
+Server HTTP mandiri (foreground, untuk attach dari terminal/mesin lain):
+
+```sh
+./zenith -mode serve -host 127.0.0.1 -port 4096
+# bind non-localhost wajib password:
+./zenith -mode serve -host 0.0.0.0 -port 4096 -password rahasia
+```
+
+TUI sebagai client murni ke server yang sedang jalan (tidak spawn/stop server):
+
+```sh
+./zenith -mode attach -server http://127.0.0.1:4096
+./zenith -mode attach -server http://10.0.0.5:4096 -password rahasia
+```
+
+API HTTP: `GET /api/info`, `POST /api/rpc/{method}` (body = params JSON;
+method: `ping`, `reconnect`, `disconnect`, `sessions`, `reset`, `compact`,
+`reset_metrics`, `manage_data`, `toggle_group`, `shutdown`), dan stream
+event SSE di `GET /event`. Server juga tetap mendengarkan Unix socket yang
+sama (`-socket`), jadi panel lokal `supervisor`/`tui` bisa attach ke server
+yang sama. Hentikan server lokal dengan `./zenith -mode stop`.
+
 ## Directory Layout
 
 ```text

@@ -6,19 +6,25 @@ import (
 	"strings"
 	"time"
 
+	signalLog "go.mau.fi/libsignal/logger"
 	waLog "go.mau.fi/whatsmeow/util/log"
 
+	"zenith-tui/internal/logfile"
 	"zenith-tui/internal/tui"
 )
 
 // sinkLogger adapts waLog.Logger to the TUI event sink. Sub-loggers share the
-// same sink; nothing is ever written to stdout/stderr.
+// same sink; nothing is ever written to stdout/stderr. Lines filtered out of
+// the TUI are written to fileLog so they remain available for debugging.
 type sinkLogger struct {
-	sink tui.EventChannel
+	sink    tui.EventChannel
+	fileLog *logfile.Writer
 }
 
 // newSinkLogger returns a waLog.Logger that emits every log line to sink.
-func newSinkLogger(sink tui.EventChannel) waLog.Logger { return &sinkLogger{sink: sink} }
+func newSinkLogger(sink tui.EventChannel, fileLog *logfile.Writer) waLog.Logger {
+	return &sinkLogger{sink: sink, fileLog: fileLog}
+}
 
 // logFormatted emits one formatted log line to the TUI sink at level.
 func (l *sinkLogger) logFormatted(level, format string, args ...any) {
@@ -34,10 +40,15 @@ func (l *sinkLogger) Warnf(format string, args ...any) { l.logFormatted("warn", 
 // Infof logs an info-level message.
 func (l *sinkLogger) Infof(format string, args ...any) { l.logFormatted("info", format, args...) }
 
-// Debugf logs a humanized debug-level message, dropping pure noise.
+// Debugf logs a humanized debug-level message, dropping pure noise from the
+// TUI while preserving the raw line in the log file.
 func (l *sinkLogger) Debugf(format string, args ...any) {
-	message, ok := humanizeDebug(fmt.Sprintf(format, args...))
+	rawMessage := fmt.Sprintf(format, args...)
+	message, ok := humanizeDebug(rawMessage)
 	if !ok {
+		if l.fileLog != nil {
+			l.fileLog.WriteLine("debug", rawMessage, time.Now())
+		}
 		return
 	}
 	l.logFormatted("debug", "%s", message)
@@ -130,5 +141,61 @@ func humanizeDebug(message string) (string, bool) {
 
 // Sub returns a child logger writing to the same sink.
 func (l *sinkLogger) Sub(module string) waLog.Logger {
-	return &sinkLogger{sink: l.sink}
+	return &sinkLogger{sink: l.sink, fileLog: l.fileLog}
 }
+
+// signalLogSink adapts libsignal's global logger to the TUI event sink.
+// libsignal's default logger writes to stdout with fmt.Println, which corrupts
+// the Bubble Tea terminal rendering (e.g. "Unable to verify ciphertext mac"
+// errors from SessionCipher).
+type signalLogSink struct {
+	sink    tui.EventChannel
+	fileLog *logfile.Writer
+}
+
+// installSignalLogger routes libsignal's global logger into sink. It must be
+// called before any WhatsApp session/decrypt work starts.
+func installSignalLogger(sink tui.EventChannel, fileLog *logfile.Writer) {
+	var loggable signalLog.Loggable = &signalLogSink{sink: sink, fileLog: fileLog}
+	signalLog.Setup(&loggable)
+}
+
+// emit sends one libsignal log line to the TUI sink, never stdout.
+func (l *signalLogSink) emit(level, caller, message string) {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		return
+	}
+	l.sink.Emit(tui.LogEvent{Level: level, Message: signalLogMessage(caller, message), At: time.Now()})
+}
+
+// Debug keeps libsignal debug chatter (ciphertext bodies and session dumps)
+// out of the TUI like the whatsmeow noise filter, but records it in the log
+// file for diagnosis.
+func (l *signalLogSink) Debug(caller, message string) {
+	if l.fileLog == nil {
+		return
+	}
+	l.fileLog.WriteLine("debug", signalLogMessage(caller, message), time.Now())
+}
+
+// signalLogMessage formats a caller-prefixed libsignal log message.
+func signalLogMessage(caller, message string) string {
+	message = strings.TrimSpace(message)
+	if caller != "" {
+		return "signal " + caller + ": " + message
+	}
+	return "signal: " + message
+}
+
+// Info logs an info-level libsignal message.
+func (l *signalLogSink) Info(caller, message string) { l.emit("info", caller, message) }
+
+// Warning logs a warning-level libsignal message.
+func (l *signalLogSink) Warning(caller, message string) { l.emit("warn", caller, message) }
+
+// Error logs an error-level libsignal message.
+func (l *signalLogSink) Error(caller, message string) { l.emit("error", caller, message) }
+
+// Configure accepts libsignal logger configuration; filtering is fixed here.
+func (l *signalLogSink) Configure(_ string) {}

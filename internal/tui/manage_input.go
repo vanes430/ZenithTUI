@@ -80,6 +80,14 @@ func (model Model) handleManageKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd)
 		if model.manageCol == 0 {
 			return model.activateManageButton("delete")
 		}
+	case "s":
+		model.cycleManageSort(model.manageCol)
+	case "o":
+		model.toggleManageSortOrder(model.manageCol)
+	case "n":
+		if model.manageCol == 1 {
+			return model.openManageNotes()
+		}
 	case "r":
 		return model.activateManageButton("refresh")
 	case "pgup":
@@ -157,6 +165,14 @@ func (model Model) handleManageMouse(message tea.MouseReleaseMsg) (tea.Model, te
 	for _, button := range model.manageButtons(layout) {
 		if message.Y == button.hit.y && message.X >= button.hit.x && message.X < button.hit.x+button.hit.width {
 			return model.activateManageButton(button.action)
+		}
+	}
+	for _, column := range []int{0, 1} {
+		pill := model.manageSortPill(layout, layout.x, layout.y, layout.width, column)
+		if pill.ok && message.Y == pill.hit.y && message.X >= pill.hit.x && message.X < pill.hit.x+pill.hit.width {
+			model.manageCol = column
+			model.cycleManageSort(column)
+			return model, nil
 		}
 	}
 	if message.Y < layout.listY || message.Y >= layout.listY+layout.listHeight {
@@ -267,6 +283,19 @@ func (model Model) manageButtons(layout manageGeometry) []manageButton {
 	pillWidth := lipgloss.Width(rendered)
 	if pillWidth <= layout.rightWidth {
 		x := layout.rightX + layout.rightWidth - pillWidth
+		notesFg := color.Color(cIndigo)
+		if !hasGroup {
+			notesFg = cDim
+		}
+		notesRendered := renderPill(cPillBg, notesFg, false, "[n] Notes")
+		notesWidth := lipgloss.Width(notesRendered)
+		if layout.rightX+notesWidth+1 <= x {
+			buttons = append(buttons, manageButton{
+				action:   "notes",
+				rendered: notesRendered,
+				hit:      buttonHit{x: layout.rightX, y: layout.btnY, width: notesWidth},
+			})
+		}
 		buttons = append(buttons, manageButton{
 			action:   "toggle",
 			rendered: rendered,

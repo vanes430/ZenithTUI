@@ -38,6 +38,11 @@ type Model struct {
 	// onDisconnect is invoked by the disconnect console command and button.
 	onDisconnect func()
 
+	// onStartServer/onStopServer control the background server process from
+	// the Start Server and Stop Server action buttons.
+	onStartServer func() error
+	onStopServer  func() error
+
 	// onSessions returns a formatted session listing for the sessions command.
 	onSessions func() (string, error)
 
@@ -62,6 +67,11 @@ type Model struct {
 	botNumber string
 	qrLink    string // api.qrserver.com link for the pairing QR
 	qrSize    string
+
+	// serverRunning reports whether the background server is attached;
+	// serverBusy is true while a Start/Stop Server action is in flight.
+	serverRunning bool
+	serverBusy    bool
 
 	// Console input state.
 	input []rune
@@ -188,22 +198,30 @@ type Model struct {
 
 	// Manage tab state. manageUsers/manageGroups are loaded lazily when the
 	// tab is opened and refreshed by the Refresh button.
-	onManageData      func() ([]ManageUserItem, []ManageGroupItem, error)
-	onToggleGroup     func(jid string) (bool, error)
-	manageUsers       []ManageUserItem
-	manageGroups      []ManageGroupItem
-	manageUserFocus   int
-	manageGroupFocus  int
-	manageUserScroll  int
-	manageGroupScroll int
-	manageCol         int // 0 = Users, 1 = Groups
-	manageLoaded      bool
-	manageLoading     bool
-	manageErr         string
-	manageStatus      string
-	manageStatusErr   bool
-	manageSearch      string // active Manage live filter query
-	manageSearching   bool   // true while typing in the Manage search bar
+	onManageData        func() ([]ManageUserItem, []ManageGroupItem, error)
+	onToggleGroup       func(jid string) (bool, error)
+	manageUsers         []ManageUserItem
+	manageGroups        []ManageGroupItem
+	manageUserFocus     int
+	manageGroupFocus    int
+	manageUserScroll    int
+	manageGroupScroll   int
+	manageCol           int // 0 = Users, 1 = Groups
+	manageLoaded        bool
+	manageLoading       bool
+	manageErr           string
+	manageStatus        string
+	manageStatusErr     bool
+	manageSearch        string // active Manage live filter query
+	manageSearching     bool   // true while typing in the Manage search bar
+	manageUserSort      string // Users sort mode (smart/messages/tokens/name/recent)
+	manageUserSortDesc  bool   // true when the Users primary sort is descending
+	manageGroupSort     string // Groups sort mode (name/status/users)
+	manageGroupSortDesc bool   // true when the Groups primary sort is descending
+	onManageNotesLoad   func(jid string) (string, error)
+	onManageNotesSave   func(jid, content string) error
+	onManageNotesClear  func(jid string) error
+	manageNotes         manageNotesState
 
 	startedAt time.Time
 
@@ -215,17 +233,23 @@ type Model struct {
 // background goroutines write to; it must be drained by WaitForEvent.
 func NewModel(events EventChannel, maxLogs int) Model {
 	return Model{
-		maxLogs:      maxLogs,
-		events:       events,
-		status:       StatusDisconnected,
-		width:        120,
-		height:       40,
-		qrSize:       defaultQRSize,
-		startedAt:    time.Now(),
-		expandedLogs: make(map[int]bool),
-		logFilter:    "all",
-		aiRawFilter:  "all",
-		cmdHistIdx:   -1,
+		maxLogs:       maxLogs,
+		events:        events,
+		status:        StatusDisconnected,
+		serverRunning: true,
+		width:         120,
+		height:        40,
+		qrSize:        defaultQRSize,
+		startedAt:     time.Now(),
+		expandedLogs:  make(map[int]bool),
+		logFilter:     "all",
+		aiRawFilter:   "all",
+		cmdHistIdx:    -1,
+
+		manageUserSort:      manageUserSortSmart,
+		manageUserSortDesc:  true,
+		manageGroupSort:     manageGroupSortName,
+		manageGroupSortDesc: false,
 	}
 }
 

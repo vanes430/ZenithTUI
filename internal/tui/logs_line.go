@@ -121,22 +121,23 @@ func collapsedLogLine(entry LogEvent, width int) (line string, badgeColumn, badg
 // lines with a right-aligned [collapse] badge on the first line, returning its
 // hit box.
 func (model Model) expandedLogLayout(entry LogEvent, width int) (lines []string, badgeColumn, badgeWidth int) {
-	lines = strings.Split(model.formatLogLine(entry, width), "\n")
 	collapseBadge := renderPill(cPillBg, cMuted, false, "[collapse]")
 	cbw := lipgloss.Width(collapseBadge)
-	if width < cbw {
-		return lines, -1, 0
+	if width < cbw+2 {
+		return strings.Split(model.formatLogLine(entry, width), "\n"), -1, 0
 	}
-	padW := width - cbw
-	switch {
-	case padW > 1:
-		lines[0] = fitStyled(lines[0], padW-1) + " " + collapseBadge
-	case padW == 1:
-		lines[0] = fitStyled(lines[0], 1) + collapseBadge
-	default:
-		lines[0] = collapseBadge
+	// Reserve the badge column and the separating space on the first line by
+	// wrapping that line narrower, so no text is truncated when the badge is
+	// appended. Continuation lines keep the full panel width.
+	contentWidth := width - cbw - 1
+	lines = strings.Split(model.formatLogLineWidths(entry, contentWidth, width), "\n")
+	if lipgloss.Width(lines[0]) > contentWidth {
+		// Very narrow panel: the line prefix alone does not fit beside the
+		// badge. Keep the full-width wrap instead of dropping text.
+		return strings.Split(model.formatLogLine(entry, width), "\n"), -1, 0
 	}
-	return lines, padW, cbw
+	lines[0] = fitStyled(lines[0], contentWidth) + " " + collapseBadge
+	return lines, contentWidth + 1, cbw
 }
 
 // appendRepeatSuffix appends suffixPlain intact to the last wrapped line

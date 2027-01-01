@@ -76,6 +76,9 @@ func (client *Client) handleMessage(event *events.Message) {
 	if event.Message == nil {
 		return
 	}
+	if client.handleGroupNotesCommand(requestContext, info, event) {
+		return
+	}
 	text := extractText(event.Message)
 	// Media is registered for on-demand download (never auto-downloaded):
 	// direct image/sticker/document take precedence, otherwise a quoted
@@ -221,8 +224,8 @@ func (client *Client) handleMessage(event *events.Message) {
 	client.sink.Emit(tui.ChatEvent{User: displayUser, Role: "user", Content: resolvedText, Timestamp: time.Now()})
 
 	if client.debounce > 0 {
-		client.enqueueDebounced(historyKey, displayUser, replyTo, wrapped, quotedID, replyQuotedSender, quotedMsg)
+		client.enqueueDebounced(historyKey, displayUser, name, number, senderRole, replyTo, wrapped, quotedID, replyQuotedSender, quotedMsg)
 		return
 	}
-	client.enqueueUser(historyKey, displayUser, replyTo, wrapped, quotedID, replyQuotedSender, quotedMsg)
+	client.enqueueUser(historyKey, displayUser, name, number, senderRole, replyTo, wrapped, quotedID, replyQuotedSender, quotedMsg)
 }

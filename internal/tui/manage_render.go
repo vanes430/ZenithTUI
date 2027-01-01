@@ -142,45 +142,16 @@ func (model Model) renderManage(canvas *grid, x, y, width, height int) {
 		canvas.panel(x, y, width, height, "")
 	}
 
-	if model.manageSearching || model.manageSearch != "" {
-		label := "/ " + sanitizeText(model.manageSearch)
-		if model.manageSearching {
-			label += "█"
-		}
-		searchPill := renderPill(cIndigo, cBg, model.manageSearching, label)
-		// On the Users card's top border, clamped so it never crosses the
-		// 1-column gap into the Groups card.
-		cardLeft, cardRight := x, x+width-1
-		if layout.ok {
-			cardLeft, cardRight = layout.leftCardX, layout.leftCardX+layout.leftCardWidth-1
-		}
-		if maxWidth := cardRight - (cardLeft + 2) - 1; maxWidth > 0 {
-			if lipgloss.Width(searchPill) > maxWidth {
-				searchPill = truncateStyled(searchPill, maxWidth)
-			}
-			canvas.put(cardLeft+2, y, searchPill)
-		}
+	if searchPill := model.manageSearchPill(layout, x, y, width); searchPill.ok {
+		canvas.put(searchPill.hit.x, searchPill.hit.y, searchPill.rendered)
 	}
-	if model.manageStatus != "" {
-		foreground := color.Color(cEmerald)
-		if model.manageStatusErr {
-			foreground = cRose
-		}
-		pill := renderPill(cPillBg, foreground, false, " "+sanitizeText(model.manageStatus)+" ")
-		// On the Groups card's top border (the shared area's top-right when
-		// the layout is too small for two cards), clear of the bottom buttons.
-		cardLeft, cardRight := x, x+width-1
-		if layout.ok {
-			cardLeft, cardRight = layout.rightCardX, layout.rightCardX+layout.rightCardWidth-1
-		}
-		if maxWidth := cardRight - cardLeft - 2; maxWidth > 0 {
-			pillWidth := lipgloss.Width(pill)
-			if pillWidth > maxWidth {
-				pill = truncateStyled(pill, maxWidth)
-				pillWidth = lipgloss.Width(pill)
-			}
-			if startX := cardRight - pillWidth + 1; startX >= cardLeft+1 {
-				canvas.put(startX, y, pill)
+	if statusPill := model.manageStatusPill(layout, x, y, width); statusPill.ok {
+		canvas.put(statusPill.hit.x, statusPill.hit.y, statusPill.rendered)
+	}
+	if layout.ok {
+		for column := 0; column < 2; column++ {
+			if sortPill := model.manageSortPill(layout, x, y, width, column); sortPill.ok {
+				canvas.put(sortPill.hit.x, sortPill.hit.y, sortPill.rendered)
 			}
 		}
 	}

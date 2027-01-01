@@ -63,6 +63,61 @@ func GroupMemberListerFromContext(requestContext context.Context) GroupMemberLis
 	return fn
 }
 
+// MaxGroupNotesChars caps the shared group notes file size in runes so the
+// notes injected into every group turn stay bounded.
+const MaxGroupNotesChars = 12000
+
+// GroupNotesActor identifies the sender interacting with group_notes.
+type GroupNotesActor struct {
+	Name   string
+	Number string
+	Role   string // "superadmin", "admin", "member", or ""
+}
+
+// CanEditAll reports whether the actor is a group admin or superadmin.
+func (actor GroupNotesActor) CanEditAll() bool {
+	return actor.Role == "superadmin" || actor.Role == "admin"
+}
+
+type groupNotesActorKey struct{}
+
+// WithGroupNotesActor returns a context carrying the current sender identity
+// for group_notes permission checks.
+func WithGroupNotesActor(requestContext context.Context, actor GroupNotesActor) context.Context {
+	return context.WithValue(requestContext, groupNotesActorKey{}, actor)
+}
+
+// GroupNotesActorFromContext returns the group_notes sender identity, if any.
+func GroupNotesActorFromContext(requestContext context.Context) GroupNotesActor {
+	actor, _ := requestContext.Value(groupNotesActorKey{}).(GroupNotesActor)
+	return actor
+}
+
+// GroupNotesStore persists the shared persistent notes for the current group
+// chat (like a shared AGENTS.md). It is only wired for group chats.
+type GroupNotesStore interface {
+	Load(requestContext context.Context) (string, error)
+	Append(requestContext context.Context, content string) (string, error)
+	Replace(requestContext context.Context, content string) (string, error)
+	Clear(requestContext context.Context) error
+	UpsertMember(requestContext context.Context, name, number, content string) (string, error)
+}
+
+type groupNotesStoreKey struct{}
+
+// WithGroupNotesStore returns a context carrying store as the current group's
+// notes store.
+func WithGroupNotesStore(requestContext context.Context, store GroupNotesStore) context.Context {
+	return context.WithValue(requestContext, groupNotesStoreKey{}, store)
+}
+
+// GroupNotesStoreFromContext returns the group notes store carried by
+// requestContext, or nil outside group chats.
+func GroupNotesStoreFromContext(requestContext context.Context) GroupNotesStore {
+	store, _ := requestContext.Value(groupNotesStoreKey{}).(GroupNotesStore)
+	return store
+}
+
 type userWorkspaceKey struct{}
 
 // WithUserWorkspace returns a context carrying rootDir as the caller's isolated

@@ -29,6 +29,11 @@ func prettyPrintJSON(raw string) string {
 	return buf.String()
 }
 
+// maxToolCallsPerTurn caps executed tool calls in one AI turn. Calls beyond
+// the limit are cancelled with a system notice so the model can summarize and
+// continue on the next user prompt instead of looping or crashing the turn.
+const maxToolCallsPerTurn = 10
+
 // Reply generates an assistant response for userID given the stored history
 // (excluding the newest user message, which must already be appended by the
 // caller) and the user's persisted memory. The history slice must be stable
@@ -38,6 +43,8 @@ func (client *Client) Reply(requestContext context.Context, userID, memory strin
 	toolSpecs := client.tools.Specs()
 
 	var promptTokens, cachedTokens, completionTokens int64
+	executedToolCalls := 0
+	limitNoticeSent := false
 
 	for {
 		if err := requestContext.Err(); err != nil {
@@ -100,12 +107,44 @@ func (client *Client) Reply(requestContext context.Context, userID, memory strin
 		}
 
 		messages = append(messages, choice.Message.ToParam())
+		cancelledAny := false
 		for _, tc := range choice.Message.ToolCalls {
+			if executedToolCalls >= maxToolCallsPerTurn {
+				cancelledAny = true
+				result := "error: tool call cancelled: reached the limit of 10 tool calls for this turn; continue in the next user prompt"
+				if obs := tools.ToolObserverFromContext(requestContext); obs != nil {
+					obs(tc.Function.Name, tc.Function.Arguments, result)
+				}
+				messages = append(messages, openai.ToolMessage(result, tc.ID))
+				continue
+			}
+			executedToolCalls++
 			result := client.tools.Execute(requestContext, tc.Function.Name, json.RawMessage(tc.Function.Arguments))
 			if obs := tools.ToolObserverFromContext(requestContext); obs != nil {
 				obs(tc.Function.Name, tc.Function.Arguments, result)
 			}
 			messages = append(messages, openai.ToolMessage(result, tc.ID))
+		}
+		if cancelledAny && limitNoticeSent {
+			// The model ignored the limit notice and still asked for tools;
+			// finish gracefully instead of looping forever.
+			fallback := strings.TrimSpace(choice.Message.Content)
+			if fallback == "" {
+				fallback = "Tool call limit reached (10 tool calls per turn). Some tool work is still pending; send a follow-up message to continue."
+			}
+			return &Result{
+				Reply:            fallback,
+				PromptTokens:     promptTokens,
+				CachedTokens:     cachedTokens,
+				CompletionTokens: completionTokens,
+			}, nil
+		}
+		if cancelledAny {
+			limitNoticeSent = true
+			messages = append(messages, openai.SystemMessage(
+				"Tool call limit reached: tool call #11 was cancelled (maximum 10 tool calls per turn). "+
+					"Please reply now with a concise summary of the tool calls/work completed so far, mention anything still pending, "+
+					"and continue the remaining tool work on the next user prompt."))
 		}
 		// Private-chat mid-turn steering: surface any user messages that
 		// arrived while this turn was running tools so the model adapts

@@ -43,6 +43,8 @@ func (model Model) activateManageButton(action string) (tea.Model, tea.Cmd) {
 			out, err := handler(id)
 			return manageActionResultMsg{action: "delete", user: id, out: out, err: err}
 		}
+	case "notes":
+		return model.openManageNotes()
 	case "toggle":
 		group, ok := model.selectedManageGroup()
 		if !ok {

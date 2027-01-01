@@ -104,6 +104,14 @@ func manageUserLabel(primary, nameLabel, sublabel string) string {
 	return label
 }
 
+// formatManageNotesChars renders a compact group-notes character count.
+func formatManageNotesChars(count int) string {
+	if count < 1000 {
+		return fmt.Sprintf("%d", count)
+	}
+	return fmt.Sprintf("%.1fk", float64(count)/1000)
+}
+
 // renderManageGroupRow renders one selectable group row with its sanitized
 // name, a dim 4-digit JID suffix, and an unlocked/locked badge right-aligned
 // to width, truncating only the name so the suffix and badge stay visible.
@@ -115,11 +123,14 @@ func (model Model) renderManageGroupRow(item ManageGroupItem, selected, activeCo
 	if name == "" {
 		name = "group"
 	}
-	var badge string
+	badge := ""
+	if item.NotesChars > 0 {
+		badge = lipgloss.NewStyle().Foreground(cIndigo).Render("▤"+formatManageNotesChars(item.NotesChars)) + " "
+	}
 	if item.Unlocked {
-		badge = lipgloss.NewStyle().Foreground(cEmerald).Render("● open")
+		badge += lipgloss.NewStyle().Foreground(cEmerald).Render("● open")
 	} else {
-		badge = lipgloss.NewStyle().Foreground(cMuted).Render("○ locked")
+		badge += lipgloss.NewStyle().Foreground(cMuted).Render("○ locked")
 	}
 	badgeWidth := lipgloss.Width(badge)
 	nameStyle := lipgloss.NewStyle().Foreground(cText)

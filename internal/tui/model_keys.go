@@ -99,6 +99,9 @@ func (model Model) handleKey(message tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return model.handleConfigKey(message)
 	}
 	if model.activeTab == TabManage {
+		if model.manageNotes.open {
+			return model.handleManageNotesKey(message)
+		}
 		return model.handleManageKey(message)
 	}
 	if model.activeTab == TabPrompts {

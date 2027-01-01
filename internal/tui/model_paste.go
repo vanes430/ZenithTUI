@@ -16,7 +16,12 @@ func (model Model) handlePaste(message tea.PasteMsg) (tea.Model, tea.Cmd) {
 		return model.handleConfigPaste(message.Content)
 	case TabPrompts:
 		return model.handlePromptsPaste(message.Content)
-	case TabManage, TabAIRaw:
+	case TabManage:
+		if model.manageNotes.open {
+			return model.handleManageNotesPaste(message.Content)
+		}
+		return model, nil
+	case TabAIRaw:
 		return model, nil
 	default:
 		flat := flattenPaste(message.Content)

@@ -20,9 +20,11 @@ type ManageUserItem struct {
 
 // ManageGroupItem is one group row in the Manage tab's Groups column.
 type ManageGroupItem struct {
-	JID      string
-	Name     string
-	Unlocked bool
+	JID          string
+	Name         string
+	Unlocked     bool
+	NotesChars   int
+	NotesUpdated string
 }
 
 // manageDataMsg carries the async result of a Manage tab refresh.
@@ -90,9 +92,10 @@ func (model Model) handleManageData(message manageDataMsg) (tea.Model, tea.Cmd) 
 		return model, nil
 	}
 	users := message.users
-	sortManageUsers(users, message.groups)
+	sortManageUsers(users, message.groups, model.manageUserSort, model.manageUserSortDesc)
 	model.manageUsers = users
 	model.manageGroups = message.groups
+	sortManageGroups(model.manageGroups, model.manageUsers, model.manageGroupSort, model.manageGroupSortDesc)
 	model.manageLoaded = true
 	model.manageErr = ""
 	model.clampManageState()

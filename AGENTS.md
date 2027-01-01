@@ -14,6 +14,17 @@ chat/session monitor, logs, and cache-hit metrics.
 - Entrypoint: `cmd/zenith/main.go`, flag `-config` (default `config.conf`).
   `./start.sh` builds `./zenith`, runs it, and restarts it in a loop when it
   exits with code **42** (the TUI restart action; see Graceful shutdown).
+- Process modes (OpenCode-style server/TUI split): `-mode supervisor`
+  (default; spawns/attaches the detached background server over the Unix
+  socket, then runs the panel), `-mode serve` (foreground server on Unix
+  socket + HTTP API at `-host`/`-port`, default `127.0.0.1:4096`:
+  `GET /api/info`, `POST /api/rpc/{method}`, SSE `GET /event`; basic-auth
+  `-username`/`-password`, required for non-loopback binds), `-mode server`
+  (server, Unix IPC only — what the supervisor spawns), `-mode tui`
+  (panel attached to the local Unix server, or offline with Start Server),
+  `-mode attach -server http://host:port` (panel as a pure HTTP client of
+  an external `serve` backend; never spawns/stops it), `-mode stop`.
+  HTTP and Unix transports share one RPC handler and one event backlog.
 
 ## Tech Stack
 
@@ -44,14 +55,15 @@ internal/config/            HOCON-only config: Load (parse+validate, fail fast) 
 internal/prompt/            LoadSystem (byte-stable prompt text) + HotPrompt (mtime hot-reload)
 internal/history/           Per-user JSON chat history + memory (see paths below)
 internal/ai/
-  client.go                 OpenAI SDK v3 client, prompt-cache keying, tool loop (max 5 rounds), mini-agents
+  client.go reply.go        OpenAI SDK v3 client, prompt-cache keying, tool loop (max 10 tool calls/turn; 11th cancelled with system summary notice), mini-agents
   media.go                  MediaClient: Anthropic-compatible POST {base_url}/messages for image analysis
+internal/ipc/               Unix-socket Hub (JSON-lines RPC + event backlog) + HTTPServer (`/api/info`, `/api/rpc/{method}`, SSE `/event`) + HTTPClient (attach-mode transport, reconnecting SSE)
+internal/logfile/           Append-only backend log writer (`data/zenith.log`)
 internal/tools/             Model-callable tools — one file per tool, plus registry and context plumbing
   registry.go               Tool/Registry: sorted Names()/Specs() (byte-stable), Execute() returns "error: ..." strings
   context.go                ctx-carried ProgressSender / ToolObserver / GroupMemberLister / UserWorkspace / FileSender / ReminderSetter / ReminderLister / ReminderCanceller / SandboxLimits / MediaDownloader + GroupMember / Reminder types
   sandbox.go                resolveSandboxPath (strict in-workspace; rejects traversal/symlink escape) + atomicWriteFile
-  browser_search.go         browser_search tool (web search endpoint, optional summarizer cleaner)
-  browser_fetch.go          browser_fetch tool (TinyFish fetch API, optional summarizer cleaner)
+  web/                      browser_search (Parallel MCP + TinyFish combined), browser_fetch (TinyFish)
   image_vision.go           image_vision tool (sandbox-first, legacy data/temp/ fallback)
   send_progress.go          send_progress tool (intermediate WhatsApp progress message)
   list_group_members.go     list_group_members tool (required case-insensitive regex + admin status)
@@ -87,9 +99,10 @@ config.example.conf         Template HOCON config — copy to config.conf (gitig
 start.sh                    Build + run loop (restart on exit 42; prompt to re-run on other errors)
 data/                       Runtime data (gitignored)
   wa.db                     WhatsApp device store (whatsapp.db_path in the example config)
-  history/<sanitized_user>/history.json   chat history <sanitized_user>/memory.json   compaction memory
+  history/<sanitized_user>/history.json   chat history <sanitized_user>/memory.json   compaction memory   group_notes.sha  last seen group notes hash
   whitelist.json           _sender/group whitelist (path hardcoded in main)
   reminders.json            persisted one-time chat reminders (reminder tool)
+  group_notes/<group>.md    shared per-group persistent notes (group_notes tool; <group>.md.bak backup and <group>.md.meta.json last-editor/time metadata)
   metrics.json              persisted prompt-cache counters (5s auto-save; `reset metrics` zeroes)
   temp/<historyKey>/        legacy downloaded images/stickers (image_vision fallback)
   workspaces/<sanitized_user>/   isolated per-user file-tool sandbox (data/workspaces/<user>/; download_media saves under incoming/)
@@ -114,12 +127,15 @@ byte-stable for prompt caching.
 - Always registered (`tools.DefaultTools()`, wired in `ai.NewClient`):
   `send_progress`, `list_group_members`, `create_file`, `edit_file`,
   `delete_file`, `send_file`, `read_file`, `list_files`, `zip_files`,
-  `reminder`, `download_media`.
-- Conditionally registered in `cmd/zenith/main.go`:
-  - `browser_search` only when `search.url != ""` (POST endpoint, Bearer
-    `search.api_key`, payload model `search.model`; `query` required,
-    `max_results` clamped 1–10 default 5, 20s timeout; result passed through
-    the `SummarizeSearch` cleaner, raw results on cleaner failure).
+  `reminder`, `download_media`, `group_notes`.
+- Registered in `cmd/zenith/main.go`:
+  - `browser_search` always (concurrently queries keyless Parallel public
+    MCP `https://mcp.parallel.ai/mcp` and, when `tinyfish.api_key` is set,
+    TinyFish Search `https://api.search.tinyfish.ai`; `query` required,
+    `max_results` clamped 1–10 default 5 per provider, 25s timeout; merged
+    results passed through the `SummarizeSearch` cleaner, raw results on
+    cleaner failure; final results cached in-memory 5 min, per-provider 429
+    cooldown 5 min).
   - `browser_fetch` only when `tinyfish.api_key != ""` (POST
     `https://api.fetch.tinyfish.ai`, `X-API-Key`, 1–5 `urls`, markdown,
     50s timeout; cleaned when text > 2000 chars or a `goal` is given;
@@ -130,6 +146,30 @@ byte-stable for prompt caching.
 - Tool execution failures are returned to the model as `error: ...` tool
   results (`Registry.Execute`) instead of aborting the turn; each call is
   reported to the `ToolObserver` (logged by `internal/wa`).
+- `group_notes`: group-chat-only shared persistent markdown notes stored at
+  `data/group_notes/<group>.md` (like a shared AGENTS.md). `action` is
+  `read` (default), `append`, `replace`, or `clear`; `content` is required for
+  `append`/`replace` and capped at 12000 runes. Permissions: admins/superadmins
+  can append/replace/clear (carefully, preserving useful info; `.bak` backup is
+  written before replace/clear); regular members can only `read` or `append`
+  notes about themselves via atomic `UpsertMember` (stored as
+  `- Name (Number): ...` using WhatsApp-derived identity; replace/clear
+  denied). Notes are NOT injected into prompts; instead each session stores
+  the SHA-256 of the notes it last saw
+  (`history/<sanitized_user>/group_notes.sha`) and, on the next group turn,
+  if the latest notes hash differs, a `<group_notes_notice>` tag is inserted
+  into the incoming XML telling the model to call `group_notes` action=`read`
+  (including the last change time/editor from `<group>.md.meta.json` when
+  available). The hash is updated after a successful turn (or refreshed when
+  this session modified notes). Admin commands in groups: `/notes` shows notes and
+  `/resetnotes` clears them (admin/superadmin only). In private chats the tool
+  errors as unavailable. Context plumbing is `tools.GroupNotesStore` +
+  `tools.GroupNotesActor` wired in `internal/wa/turn.go`; storage is in
+  `internal/wa/group_notes.go`, commands in `group_notes_commands.go`, and
+  per-session hash in `internal/history/group_notes.go`. The Manage tab Groups
+  column shows a `▤<chars>` notes indicator; `n` ([n] Notes button) opens the
+  async notes viewer/editor (`Ctrl+S` save, `Ctrl+X` clear twice-confirm, `Esc`
+  close with unsaved guard).
 - `list_group_members`: `regex` is **required** and case-insensitive
   (`(?i)` prefix), matched against formatted lines
   `<number> - <name> [admin]` / `[superadmin]`; `limit` default 30, clamped
@@ -250,9 +290,9 @@ summaries (e.g. `wa: handshake authenticated`, `sync: requesting app state (...)
   00:30–16:30), `whatsapp` (db_path, debounce_ms, qr_size; empty qr_size
   defaults to `300x300`), `history` (dir, max_messages,
   compact_threshold_tokens default 100000, compact_keep_tokens default
-  20000), `prompt` (system_file), `tui` (max_logs, must be >= 1), `search`
-  (url, api_key, model), `tinyfish` (api_key), `media` (base_url, api_key,
-  model), `sandbox` (max_mb default 10, temp_ttl_hours default 24 —
+  20000), `prompt` (system_file), `tui` (max_logs, must be >= 1), `tinyfish`
+  (api_key; also used for TinyFish web search when set), `media` (base_url,
+  api_key, model), `sandbox` (max_mb default 10, temp_ttl_hours default 24 —
   optional section; drives the 1-minute sandbox auto-cleanup and the
   `list_files` quota summary).
 - QR pairing: whatsmeow QR codes arrive as `tui.QRCodeEvent`; the TUI builds
@@ -284,7 +324,13 @@ elevated surfaces (pills, inputs, cards) carry Dracula backgrounds.
   chat levels `in`/`out`/`in_blocked`) coalesce into one row with an `x2`/`x3`
   counter instead of new rows.
 - **Manage**: `/` toggles live search over both columns; a vertical column
-  divider (`│` with `┬`/`┴` caps) separates sessions from groups.
+  divider (`│` with `┬`/`┴` caps) separates sessions from groups. `s` cycles
+  the active column's sort mode (Users: smart/messages/tokens/name/recent;
+  Groups: name/status/users), `o` toggles ascending/descending, and the
+  clickable `[s]` pill on each card's top border shows the current sort.
+  Groups show `▤<chars>` notes size when notes exist; `n` or `[n] Notes` opens
+  the full-screen group notes editor (Ctrl+S save, Ctrl+X clear with 5s
+  repeat confirmation, Esc close with dirty guard, paste and wheel scroll).
 - **Config**: `api_key` fields are masked (`Ctrl+R` reveals/hides); typed
   inputs replace free text for bools (Space/←/→/Enter toggles `[x] true`) and
   the `reasoning_effort` enum (←/→ cycles). Config load/save and Prompts
