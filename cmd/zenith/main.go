@@ -26,6 +26,7 @@ type runOptions struct {
 
 func main() {
 	configPath := flag.String("config", "config.conf", "path to HOCON config file")
+	serveFlag := flag.Bool("serve", false, "start/attach background server and serve Web UI over HTTP")
 	mode := flag.String("mode", "supervisor", "run mode: supervisor (background server + TUI panel), serve (server + HTTP API), server (server, unix IPC only), tui, attach (TUI client for a serve backend), or stop")
 	socketPath := flag.String("socket", filepath.Join("data", "zenith.sock"), "IPC unix socket path for server/tui modes")
 	host := flag.String("host", "127.0.0.1", "bind host for -mode serve")
@@ -34,6 +35,24 @@ func main() {
 	username := flag.String("username", "zenith", "HTTP basic-auth username for serve/attach")
 	password := flag.String("password", "", "HTTP basic-auth password for serve/attach (required when -host is not loopback)")
 	flag.Parse()
+
+	if *serveFlag {
+		bindHost := *host
+		hostSet := false
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name == "host" {
+				hostSet = true
+			}
+		})
+		if !hostSet {
+			bindHost = "0.0.0.0"
+		}
+		if err := runWebServe(*configPath, *socketPath, bindHost, *port, *username, *password); err != nil {
+			fmt.Fprintf(os.Stderr, "zenith-tui: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	options := runOptions{
 		configPath: *configPath,

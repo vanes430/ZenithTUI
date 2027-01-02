@@ -101,6 +101,10 @@ func (client *Client) processUser(requestContext context.Context, userID, displa
 		stopTyping := client.startTypingPresence(requestContext, replyTo)
 		defer stopTyping()
 		replyCtx := tools.WithProgressSender(requestContext, func(pctx context.Context, message string) error {
+			limit := client.maxProgressTokenLimit()
+			if est := ai.EstimateTokens(message); est > limit {
+				return fmt.Errorf("progress message too long: estimated ~%d tokens exceeds progress limit %d; resend as one short sentence", est, limit)
+			}
 			if err := client.sendReply(pctx, replyTo, message, quotedID, quotedSender, quotedMsg); err != nil {
 				return err
 			}

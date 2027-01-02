@@ -55,7 +55,8 @@ internal/config/            HOCON-only config: Load (parse+validate, fail fast) 
 internal/prompt/            LoadSystem (byte-stable prompt text) + HotPrompt (mtime hot-reload)
 internal/history/           Per-user JSON chat history + memory (see paths below)
 internal/ai/
-  client.go reply.go        OpenAI SDK v3 client, prompt-cache keying, tool loop (max 10 tool calls/turn; 11th cancelled with system summary notice), mini-agents
+  client.go reply.go reply_guard.go
+                            OpenAI SDK v3 client, prompt-cache keying, tool loop (max 10 tool calls/turn; 11th cancelled with system summary notice), mini-agents, long-reply guard
   media.go                  MediaClient: Anthropic-compatible POST {base_url}/messages for image analysis
 internal/ipc/               Unix-socket Hub (JSON-lines RPC + event backlog) + HTTPServer (`/api/info`, `/api/rpc/{method}`, SSE `/event`) + HTTPClient (attach-mode transport, reconnecting SSE)
 internal/logfile/           Append-only backend log writer (`data/zenith.log`)
@@ -199,6 +200,17 @@ byte-stable for prompt caching.
   `image_vision` or process documents with `read_file`/`zip_files`.
 - `send_progress`: requires `message`; sends via the context
   `ProgressSender` (wired in `queue.go` to WhatsApp + a TUI chat event).
+  Progress text estimated over 300 tokens (or the tighter configured
+  reply cap) is rejected before sending and returned to the model as a
+  tool error so it can resend a shorter update.
+- Long-reply guard (`openai.max_reply_tokens`, default 1000 estimated
+  tokens via the `len(text)/4` heuristic): a final chat reply over the
+  limit is withheld from WhatsApp in `ai.Reply`, fed back to the model
+  as a `<system_guard>` system message, and regenerated concisely with
+  tools disabled (max 2 retries, then truncated to the limit with a
+  notice). Rejected text is never sent to WhatsApp and never persisted
+  to history. `wa.sendReply` truncates any remaining oversized outgoing
+  text as a last-resort guard.
 - File tools (`create_file`, `edit_file`, `delete_file`, `read_file`,
   `list_files`, `send_file`, `zip_files`, `download_media`) operate only
   inside the caller's isolated per-user workspace
@@ -283,7 +295,7 @@ summaries (e.g. `wa: handshake authenticated`, `sync: requesting app state (...)
   copy `config.example.conf` to `config.conf` and fill in values. Never
   commit `config.conf` or anything under `data/`.
 - Sections in `config.example.conf` / `internal/config`: `openai`
-  (api_key, base_url, model, max_tokens, prompt_cache_key_prefix,
+  (api_key, base_url, model, max_tokens, max_reply_tokens (default 1000; long-reply guard), prompt_cache_key_prefix,
   reasoning_effort), `command_code` (enabled, base_url, api_key, model,
   model_peak_time, model_off_peak, reasoning_effort — when enabled it
   overrides the OpenAI endpoint/model, picking peak/off-peak by UTC window

@@ -21,6 +21,7 @@ A pure-Go (`CGO_ENABLED=0`) WhatsApp AI bot with a full-screen Bubble Tea v2 ter
   - Atomic JSON writes (temp file + `fsync` + rename).
 - **Tools & Mini-Agents**
   - `send_progress` — intermediate quoted progress updates during multi-step tool calls.
+  - **Long-Reply Guard** — final chat replies estimated over `openai.max_reply_tokens` (default 1000) are withheld from WhatsApp, returned to the model as a `<system_guard>` system message, and regenerated concisely (tools disabled, max 2 retries, then truncated); `send_progress` messages are capped tighter (300 tokens), and any remaining oversized outgoing text is truncated at the WhatsApp send layer as a last resort.
   - `browser_search` — web search cleaned by a dedicated search-cleaner mini-agent.
   - `browser_fetch` — URL extraction via TinyFish Fetch API cleaned by a fetch-cleaner mini-agent.
   - `image_vision` — image-only vision tool powered by Anthropic `/messages` (`data/temp/` scoped).

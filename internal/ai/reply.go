@@ -46,6 +46,12 @@ func (client *Client) Reply(requestContext context.Context, userID, memory strin
 	var promptTokens, cachedTokens, completionTokens int64
 	executedToolCalls := 0
 	limitNoticeSent := false
+	// Long-reply guard: a final answer estimated over the reply token
+	// limit is withheld from WhatsApp, fed back to the model as a
+	// <system_guard> system message, and regenerated concisely with
+	// tools disabled (see reply_guard.go).
+	guardRetries := 0
+	forceFinalRound := false
 
 	for {
 		if err := requestContext.Err(); err != nil {
@@ -62,7 +68,7 @@ func (client *Client) Reply(requestContext context.Context, userID, memory strin
 		if client.reasoningEffort != "" {
 			params.ReasoningEffort = shared.ReasoningEffort(client.reasoningEffort)
 		}
-		if len(toolSpecs) > 0 {
+		if len(toolSpecs) > 0 && !forceFinalRound {
 			params.Tools = toolSpecs
 		}
 
@@ -99,8 +105,20 @@ func (client *Client) Reply(requestContext context.Context, userID, memory strin
 			for _, ch := range completion.Choices {
 				b.WriteString(ch.Message.Content)
 			}
+			content := b.String()
+			limit := client.replyTokenLimit()
+			if est := EstimateTokens(content); est > limit {
+				if guardRetries < maxReplyGuardRetries {
+					guardRetries++
+					forceFinalRound = true
+					messages = append(messages, choice.Message.ToParam())
+					messages = append(messages, openai.SystemMessage(replyTooLongSystemXML(est, limit)))
+					continue
+				}
+				content = TruncateToTokens(content, limit)
+			}
 			return &Result{
-				Reply:            b.String(),
+				Reply:            content,
 				PromptTokens:     promptTokens,
 				CachedTokens:     cachedTokens,
 				CompletionTokens: completionTokens,

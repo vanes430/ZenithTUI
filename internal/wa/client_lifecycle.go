@@ -91,6 +91,15 @@ func (client *Client) SetCompaction(thresholdTokens, keepTokens int) {
 	client.compactKeep = keepTokens
 }
 
+// SetMaxReplyTokens configures the outgoing long-reply guard: chat text
+// estimated over limit tokens is truncated at the WhatsApp send layer
+// (and, for final AI replies, regenerated concisely first — see
+// internal/ai reply guard). A limit <= 0 falls back to
+// ai.DefaultMaxReplyTokens.
+func (client *Client) SetMaxReplyTokens(limit int) {
+	client.maxReplyTokens = limit
+}
+
 // Disconnect safely disconnects WhatsApp (when connected) and reports the
 // disconnected state to the TUI. It does not stop the TUI or the process.
 // Calls are serialized with Reconnect; if the client was never started (no

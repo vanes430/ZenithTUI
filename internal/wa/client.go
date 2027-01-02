@@ -84,6 +84,10 @@ type Client struct {
 	compactThreshold int
 	compactKeep      int
 
+	// maxReplyTokens caps outgoing WhatsApp text via the long-reply guard
+	// (0 falls back to ai.DefaultMaxReplyTokens).
+	maxReplyTokens int
+
 	// groupWhitelistMu guards whitelist, groupWhitelist, whitelistEnabled and
 	// whitelistPath.
 	groupWhitelistMu sync.Mutex

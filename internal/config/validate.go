@@ -12,6 +12,12 @@ func (configuration *Config) validateConfig() error {
 	if configuration.OpenAI.MaxTokens < 0 {
 		return fmt.Errorf("config: openai.max_tokens must be >= 0")
 	}
+	if configuration.OpenAI.MaxReplyTokens < 0 {
+		return fmt.Errorf("config: openai.max_reply_tokens must be >= 0")
+	}
+	if configuration.OpenAI.MaxReplyTokens == 0 {
+		configuration.OpenAI.MaxReplyTokens = 1000
+	}
 	if configuration.OpenAI.PromptCacheKeyPrefix == "" {
 		return fmt.Errorf("config: openai.prompt_cache_key_prefix must not be empty")
 	}

@@ -134,6 +134,7 @@ func buildAIClient(appConfig *config.Config, systemPrompt string) (*ai.Client, e
 		modelName, reasoningEffort, _ = selectCommandCodeModel(appConfig.CommandCode, time.Now())
 	}
 	aiClient := ai.NewClient(apiKey, baseURL, modelName, systemPrompt, appConfig.OpenAI.PromptCacheKeyPrefix, appConfig.OpenAI.MaxTokens, reasoningEffort)
+	aiClient.SetMaxReplyTokens(appConfig.OpenAI.MaxReplyTokens)
 	promptsDir := promptDir(appConfig)
 	compactPrompt, err := loadOptionalPrompt(filepath.Join(promptsDir, "compact.md"))
 	if err != nil {
@@ -186,6 +187,7 @@ func configureWAClient(waClient *wa.Client, aiClient *ai.Client, appConfig *conf
 		return err
 	}
 	waClient.SetCompaction(appConfig.History.CompactThresholdTokens, appConfig.History.CompactKeepTokens)
+	waClient.SetMaxReplyTokens(appConfig.OpenAI.MaxReplyTokens)
 	waClient.SetSandboxLimits(appConfig.Sandbox.MaxMB, appConfig.Sandbox.TempTTLHours)
 	if appConfig.Media.BaseURL != "" && appConfig.Media.Model != "" {
 		mediaPrompt, err := loadOptionalPrompt(filepath.Join(promptsDir, "media_analyzer.md"))

@@ -30,6 +30,10 @@ type Client struct {
 	reasoningEffort string
 	tools           *tools.Registry
 
+	// maxReplyTokens caps outgoing chat replies via the long-reply guard;
+	// <= 0 falls back to DefaultMaxReplyTokens.
+	maxReplyTokens int
+
 	compactModel       string
 	searchCleanerModel string
 	fetchCleanerModel  string
@@ -102,6 +106,14 @@ func (client *Client) SetMiniModels(compactModel, searchCleanerModel, fetchClean
 	client.compactModel = compactModel
 	client.searchCleanerModel = searchCleanerModel
 	client.fetchCleanerModel = fetchCleanerModel
+}
+
+// SetMaxReplyTokens configures the long-reply guard: final chat replies
+// estimated over limit tokens are withheld from WhatsApp and regenerated
+// concisely (see reply_guard.go). A limit <= 0 falls back to
+// DefaultMaxReplyTokens.
+func (client *Client) SetMaxReplyTokens(limit int) {
+	client.maxReplyTokens = limit
 }
 
 // SetMiniPrompts configures the system prompts used by the tools-free

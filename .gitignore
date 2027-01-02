@@ -22,3 +22,6 @@ __pycache__/
 # Local agent skills
 .agents/
 skills-lock.json
+
+# Web UI dependencies
+web/node_modules/

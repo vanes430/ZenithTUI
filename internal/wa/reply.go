@@ -11,6 +11,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 
+	"zenith-tui/internal/ai"
 	"zenith-tui/internal/tui"
 )
 
@@ -48,8 +49,40 @@ func (client *Client) startTypingPresence(requestContext context.Context, to typ
 	}
 }
 
-// sendReply delivers an assistant message to a WhatsApp chat.
+// maxProgressTokens caps intermediate send_progress messages, which must
+// stay much shorter than a final reply.
+const maxProgressTokens = 300
+
+// maxReplyTokenLimit returns the configured outgoing-text cap, falling
+// back to ai.DefaultMaxReplyTokens when unset.
+func (client *Client) maxReplyTokenLimit() int {
+	if client.maxReplyTokens <= 0 {
+		return ai.DefaultMaxReplyTokens
+	}
+	return client.maxReplyTokens
+}
+
+// maxProgressTokenLimit returns the send_progress cap: the reply cap
+// itself when it is tighter, otherwise maxProgressTokens.
+func (client *Client) maxProgressTokenLimit() int {
+	if limit := client.maxReplyTokenLimit(); limit < maxProgressTokens {
+		return limit
+	}
+	return maxProgressTokens
+}
+
+// sendReply delivers an assistant message to a WhatsApp chat. Outgoing
+// text estimated over the reply token limit is truncated first so an
+// oversized message never reaches WhatsApp (last-resort guard behind
+// the AI-layer regeneration in internal/ai).
 func (client *Client) sendReply(requestContext context.Context, to types.JID, text, quotedID string, quotedSender types.JID, quotedMsg *waE2E.Message) error {
+	limit := client.maxReplyTokenLimit()
+	if est := ai.EstimateTokens(text); est > limit {
+		text = ai.TruncateToTokens(text, limit)
+		if client.sink != nil {
+			client.sink.Emit(tui.LogEvent{Level: "warn", Message: fmt.Sprintf("wa: outgoing message to %s exceeded %d estimated tokens (~%d); truncated before sending", to.String(), limit, est), At: time.Now()})
+		}
+	}
 	mentioned := extractOutgoingMentions(text)
 	var message *waE2E.Message
 	if quotedID == "" && len(mentioned) == 0 {

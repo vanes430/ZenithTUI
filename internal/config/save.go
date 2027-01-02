@@ -59,6 +59,7 @@ func formatHOCONConfig(configuration *Config) string {
 	fmt.Fprintf(&b, "  base_url = %s\n", strconv.Quote(configuration.OpenAI.BaseURL))
 	fmt.Fprintf(&b, "  model = %s\n", strconv.Quote(configuration.OpenAI.Model))
 	fmt.Fprintf(&b, "  max_tokens = %d\n", configuration.OpenAI.MaxTokens)
+	fmt.Fprintf(&b, "  max_reply_tokens = %d\n", configuration.OpenAI.MaxReplyTokens)
 	fmt.Fprintf(&b, "  prompt_cache_key_prefix = %s\n", strconv.Quote(configuration.OpenAI.PromptCacheKeyPrefix))
 	fmt.Fprintf(&b, "  reasoning_effort = %s\n", strconv.Quote(configuration.OpenAI.ReasoningEffort))
 	b.WriteString("}\n\n")

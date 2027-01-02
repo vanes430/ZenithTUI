@@ -48,6 +48,7 @@ type OpenAI struct {
 	BaseURL              string
 	Model                string
 	MaxTokens            int
+	MaxReplyTokens       int
 	PromptCacheKeyPrefix string
 	ReasoningEffort      string
 }
@@ -93,6 +94,7 @@ func Load(path string) (*Config, error) {
 			BaseURL:              appConfig.GetString("openai.base_url"),
 			Model:                appConfig.GetString("openai.model"),
 			MaxTokens:            appConfig.GetInt("openai.max_tokens"),
+			MaxReplyTokens:       hoconIntegerWithDefault(appConfig, "openai.max_reply_tokens", 1000),
 			PromptCacheKeyPrefix: appConfig.GetString("openai.prompt_cache_key_prefix"),
 			ReasoningEffort:      appConfig.GetString("openai.reasoning_effort"),
 		},
